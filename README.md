@@ -9,7 +9,7 @@ direction and review of its author.</sub>
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.yuroyami/imagekodec)](https://central.sonatype.com/artifact/io.github.yuroyami/imagekodec)
 [![CI](https://img.shields.io/github/actions/workflow/status/yuroyami/ImageKodec/ci.yml?branch=main&label=CI)](https://github.com/yuroyami/ImageKodec/actions/workflows/ci.yml)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **[Documentation](https://yuroyami.github.io/ImageKodec/)**: guides with examples, plus the
@@ -52,7 +52,7 @@ The optional modules are `imagekodec-compose` and `imagekodec-coil`, at the same
 > Linux, Windows, tvOS, watchOS, androidNative or wasmWasi resolves the core and then fails to
 > resolve them. Keep them out of any source set that includes those targets.
 
-The optional modules depend on Compose Multiplatform `1.13.0-rc01`, so dependency resolution
+The optional modules depend on Compose Multiplatform `1.13.0`, so dependency resolution
 can raise the Compose version of your app to that release. On Android they need `compileSdk` 37.1
 or newer.
 
@@ -179,12 +179,12 @@ every feature of each format.
 
 ## Platforms
 
-The core builds for 22 targets:
+The core builds for 21 targets:
 
 | Family | Targets |
 | --- | --- |
 | Android, JVM | Android (minSdk 21), `jvm` (Java 11 or newer) |
-| Apple | `iosArm64`, `iosSimulatorArm64`, `iosX64`, `macosArm64`, `tvosArm64`, `tvosSimulatorArm64`, `watchosArm32`, `watchosArm64`, `watchosDeviceArm64`, `watchosSimulatorArm64` |
+| Apple | `iosArm64`, `iosSimulatorArm64`, `iosX64`, `macosArm64`, `tvosArm64`, `tvosSimulatorArm64`, `watchosArm64`, `watchosDeviceArm64`, `watchosSimulatorArm64` |
 | Other native | `linuxX64`, `linuxArm64`, `mingwX64`, `androidNativeArm32`, `androidNativeArm64`, `androidNativeX64`, `androidNativeX86` |
 | Web | `js`, `wasmJs`, `wasmWasi` |
 

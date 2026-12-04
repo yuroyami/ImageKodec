@@ -12,6 +12,17 @@ reviewable in the diff.
 
 ## [Unreleased]
 
+### Changed
+
+- ImageKodec is built with Kotlin 2.5.0, and the Compose and Coil modules depend on Compose Multiplatform 1.13.0.
+  The klibs for iOS, macOS, Linux, Windows, JS and Wasm now have ABI version 2.5.0, so a project that uses
+  them needs Kotlin 2.5.0 or newer. The JVM and Android artifacts still work with Kotlin 2.4.
+
+### Removed
+
+- The watchOS arm32 artifacts. Kotlin 2.5.0 no longer builds the `watchosArm32` target. Apple Watch Series 3
+  and older used it.
+
 ## [0.4.0] - 2026-11-22
 
 ### Added

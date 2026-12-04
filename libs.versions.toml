@@ -5,9 +5,9 @@ archivekodec = "0.2.0"
 skiko = "0.156.1"
 coil = "3.6.3"
 # The sample's Material 3. The toolchain cannot map every Compose version to a Material 3 version, so it is set here.
-composeMaterial3 = "1.13.0-rc01"
+composeMaterial3 = "1.13.0"
 # Android host tests of the Android image conversions (#90).
-robolectric = "4.18"
+robolectric = "4.19-beta-1"
 
 [libraries] ######################################################################################
 # imagekodec: DEFLATE, zlib and CRC-32.

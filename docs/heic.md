@@ -334,7 +334,7 @@ must read the first frame as the primary item.
 
 ## Platforms
 
-The module builds for the same 22 targets as the core. CI runs its tests on the JVM, linuxX64, the
+The module builds for the same 21 targets as the core. CI runs its tests on the JVM, linuxX64, the
 Apple targets of the core's matrix, JS, wasmJs and wasmWasi.
 
 ## Patents

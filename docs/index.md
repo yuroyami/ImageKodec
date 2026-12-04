@@ -31,7 +31,7 @@ commonMain.dependencies {
 }
 ```
 
-The Compose and Coil bindings are separate, optional modules that build for 7 of the 22 targets
+The Compose and Coil bindings are separate, optional modules that build for 7 of the 21 targets
 of the core. Read [Compose and Coil](compose-and-coil.md) before you add them.
 
 ## Decode something
