@@ -16,6 +16,8 @@ dependencies:
   - $compose.runtime
   - $compose.foundation
   - $compose.ui
+  # The hand-off from KiteBitmap's pixels to an ImageBitmap.
+  - $libs.kitecanvas.pixels.compose
 
 # The Android conversion runs on the JVM through Robolectric's native graphics (#90).
 test-dependencies@android:

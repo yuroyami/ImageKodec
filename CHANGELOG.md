@@ -17,6 +17,10 @@ reviewable in the diff.
 - ImageKodec is built with Kotlin 2.5.0, and the Compose and Coil modules depend on Compose Multiplatform 1.13.0.
   The klibs for iOS, macOS, Linux, Windows, JS and Wasm now have ABI version 2.5.0, so a project that uses
   them needs Kotlin 2.5.0 or newer. The JVM and Android artifacts still work with Kotlin 2.4.
+- `imagekodec-compose` and `imagekodec-coil` hand their pixels to Compose, Android and Skia through
+  KiteCanvas 0.1.0 (`kitecanvas-pixels-compose`, and `kitecanvas-pixels-skia` outside Android). The Coil
+  image on the JVM, iOS, macOS and the web is now premultiplied, like the Compose image, so both modules
+  give the same pixels for one decoded bitmap.
 
 ### Removed
 

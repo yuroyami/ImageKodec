@@ -1,13 +1,11 @@
 package io.github.yuroyami.imagekodec.compose
 
-import android.graphics.Bitmap
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap
+import io.github.yuroyami.kitecanvas.pixels.AlphaKind
+import io.github.yuroyami.kitecanvas.pixels.PixelBuffer
+import io.github.yuroyami.kitecanvas.pixels.compose.toImageBitmap
 
-/**
- * Android path. `createBitmap(IntArray, …)` takes non-premultiplied ARGB color
- * ints, exactly [KiteBitmap]'s layout, and premultiplies internally.
- */
+/** Android path: KiteCanvas copies the straight ARGB ints into an `android.graphics.Bitmap`. */
 public actual fun KiteBitmap.toImageBitmap(): ImageBitmap =
-    Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
+    PixelBuffer.ofInts(argb, width, height, AlphaKind.Straight).toImageBitmap()

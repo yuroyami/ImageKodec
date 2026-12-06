@@ -24,6 +24,12 @@ dependencies:
   - $compose.runtime
   - $compose.foundation
   - $compose.ui
+  # The hand-off from KiteBitmap's pixels to an Android Bitmap.
+  - $libs.kitecanvas.pixels.compose
+
+# The hand-off from KiteBitmap's pixels to a Skia Bitmap.
+dependencies@skiko:
+  - $libs.kitecanvas.pixels.skia
 
 # The Android conversion runs on the JVM through Robolectric's native graphics (#90).
 test-dependencies@android:
@@ -32,6 +38,8 @@ test-dependencies@android:
 test-dependencies@jvm:
   # HeifBuilder, for the HEIF files of the tests.
   - //imagekodec-testkit
+  # The KiteCanvas test pattern and pixel checks.
+  - $libs.kitecanvas.pixels.testkit
   # Skiko native runtimes for headless tests. YAML has no host condition, so all six are listed.
   # Skiko loads only the one that matches the host.
   - $libs.skiko.awt.runtime.macos.arm64
