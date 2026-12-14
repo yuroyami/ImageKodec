@@ -27,7 +27,7 @@ which supplies DEFLATE, zlib, LZW, PackBits, Zstandard and LZMA.
 
 ```kotlin
 commonMain.dependencies {
-    implementation("io.github.yuroyami:imagekodec:0.4.0")
+    implementation("io.github.yuroyami:imagekodec:0.5.0")
 }
 ```
 

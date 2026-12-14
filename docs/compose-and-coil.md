@@ -54,11 +54,14 @@ in the `imagekodec-heic` module. Neither binding depends on it: add it and call
 reports an `UnsupportedImageException` to `onError`, and `KiteImageDecoder.Factory` leaves the file
 to the platform decoder of Coil.
 
-Three more declarations are public, for code that runs its own decode:
+Four more declarations are public, for code that runs its own decode:
 
 - an overload of `KiteImage` that takes a `KiteBitmap`
-- `KiteAnimatedImage`, which takes a `KiteAnimation`
+- `KiteAnimatedImage`, which takes a `KiteAnimation` or a `KiteAnimationBitmaps`
 - `KiteBitmap.toImageBitmap()`
+- `KiteAnimationBitmaps`, the converted frames of one animation. Players that share one instance
+  convert each frame once. When the last of them leaves the composition, every frame but the first
+  is dropped.
 
 ## Use it with Coil
 
@@ -107,11 +110,23 @@ composable. Coil's memory cache holds an animation when its decoded frames fit u
 64 MiB, and `KiteImageDecoder.Factory(maxCacheableAnimationBytes = ...)` changes that limit. A
 larger animation decodes again from the disk cache instead of evicting everything else.
 
+An image that is already in the memory cache draws in the first frame of `KiteAsyncImage`, with no
+placeholder frame before it. Every `KiteAsyncImage` that shows one cached animation shares one set
+of converted frames. The cache counts the decoded frames and one converted frame.
+
 `ImageRequest.Builder.maxFrames(n)` decodes at most `n` frames of an animation, and `maxFrames(1)`
 returns its first frame as a still. The count is part of the memory cache key, so a still never
 answers a request for the animation. `KiteAsyncImage(animate = false)` asks for one frame this
 way, so a grid of paused thumbnails decodes one frame of each. Turning `animate` on requests the
 rest while that frame stays up.
+
+A `Decoder.Factory` that wraps `KiteImageDecoder` sets the count for one decode on the options with
+`Extras.Builder.maxFrames(n)`. It leaves the memory cache key alone:
+
+```kotlin
+val fewer = options.copy(extras = Extras.Builder(options.extras).maxFrames(n).build())
+KiteImageDecoder.Factory().create(result, fewer, imageLoader)
+```
 
 ### Sizing
 
@@ -119,6 +134,7 @@ rest while that frame stays up.
 `ContentScale.None`. `Fit` and `Inside` request `Scale.FIT`, and the other content scales request
 `Scale.FILL`. A size and a scale set on the request take precedence. The decoder follows the sizing
 rules of Coil, including one defined side and `maxBitmapSize`. It box-filters still images and
-every animation frame to those dimensions, and it never upscales. A still goes through
+every animation frame to those dimensions, and it never upscales. An animation goes through
+`ImageKodec.decodeAnimationDownscaledTo`, so its full-size frames never all exist at once. A still goes through
 `ImageKodec.decodeDownscaledTo` at that size, so a JPEG, JPEG 2000, JPEG XR or HEIC or AVIF grid
 reduces while it decodes, and a cancelled request stops it at the decoder's next step.

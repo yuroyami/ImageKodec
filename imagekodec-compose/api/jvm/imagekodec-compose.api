@@ -1,5 +1,11 @@
 public final class io/github/yuroyami/imagekodec/compose/KiteAnimatedImageKt {
 	public static final fun KiteAnimatedImage-_kETKwk (Lio/github/yuroyami/imagekodec/KiteAnimation;Ljava/lang/String;Landroidx/compose/ui/Modifier;Landroidx/compose/ui/Alignment;Landroidx/compose/ui/layout/ContentScale;FLandroidx/compose/ui/graphics/ColorFilter;IZLandroidx/compose/runtime/Composer;II)V
+	public static final fun KiteAnimatedImage-_kETKwk (Lio/github/yuroyami/imagekodec/compose/KiteAnimationBitmaps;Ljava/lang/String;Landroidx/compose/ui/Modifier;Landroidx/compose/ui/Alignment;Landroidx/compose/ui/layout/ContentScale;FLandroidx/compose/ui/graphics/ColorFilter;IZLandroidx/compose/runtime/Composer;II)V
+}
+
+public final class io/github/yuroyami/imagekodec/compose/KiteAnimationBitmaps {
+	public static final field $stable I
+	public fun <init> (Lio/github/yuroyami/imagekodec/KiteAnimation;)V
 }
 
 public final class io/github/yuroyami/imagekodec/compose/KiteImageComposableKt {

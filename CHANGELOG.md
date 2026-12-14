@@ -12,8 +12,32 @@ reviewable in the diff.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
+### Added
+
+- `ImageKodec.decodeAnimationDownscaledTo` decodes an animation at a smaller size and scales each
+  frame while it decodes. Only the scaled frames stay in memory. The pixels equal those of
+  `decodeAnimation(...).downscaledTo(...)` (#193).
+- `Extras.Builder.maxFrames(n)` sets the frame count on the options of one decode, for a
+  `Decoder.Factory` that wraps `KiteImageDecoder` (#194).
+- `KiteAnimationBitmaps` holds the converted frames of one animation, and a `KiteAnimatedImage`
+  overload plays it. Players that share one instance convert each frame once (#192).
+
+### Fixed
+
+- `KiteAsyncImage` drew an empty frame before an image that was already in the memory cache (#191).
+- `KiteAsyncImage` never got a memory cache hit for an image smaller than its slot. A request with
+  no precision now uses `Precision.INEXACT`, as Coil's `AsyncImage` does (#195).
+- `KiteImageDecoder` decoded every frame of an animation at full size before it scaled them. A
+  480 by 480 GIF of 100 frames in a 64 px slot held about 92 MB at once (#193).
+- Each `KiteAsyncImage` of one cached animation converted every frame again (#192).
+
 ### Changed
 
+- `KiteAnimationImage.size` counts one converted frame on top of the decoded frames. Every
+  `KiteAsyncImage` that shows the image shares that frame. The other converted frames are dropped
+  when no `KiteAsyncImage` shows the image (#192).
 - ImageKodec is built with Kotlin 2.5.0, and the Compose and Coil modules depend on Compose Multiplatform 1.13.0.
   The klibs for iOS, macOS, Linux, Windows, JS and Wasm now have ABI version 2.5.0, so a project that uses
   them needs Kotlin 2.5.0 or newer. The JVM and Android artifacts still work with Kotlin 2.4.
