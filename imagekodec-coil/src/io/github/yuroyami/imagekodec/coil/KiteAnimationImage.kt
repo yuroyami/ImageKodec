@@ -43,3 +43,6 @@ public class KiteAnimationImage(
 
 /** Platform bitmap-backed [coil3.Image] from a [KiteBitmap] (static path). */
 internal expect fun KiteBitmap.toCoilImage(shareable: Boolean): Image
+
+/** Whether a memory-cached image can draw before its request ends: not an Android hardware bitmap (#191). */
+internal expect fun Image.isPeekable(): Boolean

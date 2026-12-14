@@ -17,16 +17,22 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import coil3.Image
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.compose.asPainter
 import coil3.compose.rememberConstraintsSizeResolver
+import coil3.memory.MemoryCache
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.ImageResult
+import coil3.request.Options
 import coil3.request.SuccessResult
+import coil3.request.transformations
+import coil3.size.Precision
 import coil3.size.Scale
+import coil3.size.Size
 import coil3.size.SizeResolver
 import io.github.yuroyami.imagekodec.compose.KiteAnimatedImage
 
@@ -103,15 +109,20 @@ public fun KiteAsyncImage(
         val setSize = model !is ImageRequest || model.defined.sizeResolver == null
         val setScale = model !is ImageRequest || model.defined.scale == null
         val setFrames = firstFrameOnly && (model !is ImageRequest || model.maxFrames == Int.MAX_VALUE)
-        if (model is ImageRequest && !setSize && !setScale && !setFrames) return@remember model
+        // As in AsyncImage: a cached image smaller than the slot still serves it (#195).
+        val setPrecision = model !is ImageRequest || model.defined.precision == null
+        if (model is ImageRequest && !setSize && !setScale && !setFrames && !setPrecision) return@remember model
         val builder = if (model is ImageRequest) model.newBuilder() else ImageRequest.Builder(context).data(model)
         if (setSize) builder.size(if (contentScale == ContentScale.None) SizeResolver.ORIGINAL else sizeResolver)
         if (setScale) {
             builder.scale(if (contentScale == ContentScale.Fit || contentScale == ContentScale.Inside) Scale.FIT else Scale.FILL)
         }
         if (setFrames) builder.maxFrames(1)
+        if (setPrecision) builder.precision(Precision.INEXACT)
         builder.build()
     }
+    // An image already in the memory cache draws in the first frame, not after the request (#191).
+    val cached = remember(request, imageLoader) { imageLoader.cachedImage(request) }
 
     LaunchedEffect(request, imageLoader) {
         val r = imageLoader.execute(request)
@@ -124,9 +135,14 @@ public fun KiteAsyncImage(
         }
     }
 
-    when (val r = result) {
-        is SuccessResult -> {
-            val image = r.image
+    val r = result
+    val image = when (r) {
+        is SuccessResult -> r.image
+        null -> cached
+        else -> null
+    }
+    when {
+        image != null -> {
             if (image is KiteAnimationImage) {
                 KiteAnimatedImage(
                     animation = image.animation,
@@ -151,10 +167,32 @@ public fun KiteAsyncImage(
                 )
             }
         }
-        is ErrorResult -> PainterOrEmpty(error ?: r.image?.asPainter(context, filterQuality),
+        r is ErrorResult -> PainterOrEmpty(error ?: r.image?.asPainter(context, filterQuality),
             contentDescription, chainedModifier, alignment, contentScale, alpha, colorFilter)
         else -> PainterOrEmpty(placeholder, contentDescription, chainedModifier, alignment, contentScale, alpha, colorFilter)
     }
+}
+
+/**
+ * The image the memory cache holds for [request], read as Coil reads it before a decode, or null.
+ * It skips Coil's size check, so the request still runs and replaces it when Coil decodes again.
+ * A key built wrongly only misses.
+ */
+private fun ImageLoader.cachedImage(request: ImageRequest): Image? {
+    val cache = memoryCache ?: return null
+    val r = request.newBuilder().defaults(defaults).build()
+    if (!r.memoryCachePolicy.readEnabled) return null
+    val key = r.memoryCacheKey?.let { MemoryCache.Key(it, r.memoryCacheKeyExtras) } ?: run {
+        // A transformed image is keyed by the size that layout has not given yet.
+        if (r.transformations.isNotEmpty()) return null
+        val options = Options(
+            r.context, Size.ORIGINAL, r.scale, r.precision, r.diskCacheKey, r.fileSystem,
+            r.memoryCachePolicy, r.diskCachePolicy, r.networkCachePolicy, r.extras,
+        )
+        val data = components.map(r.data, options)
+        MemoryCache.Key(components.key(data, options) ?: return null, r.memoryCacheKeyExtras)
+    }
+    return cache[key]?.image?.takeIf { it.isPeekable() }
 }
 
 @Composable
