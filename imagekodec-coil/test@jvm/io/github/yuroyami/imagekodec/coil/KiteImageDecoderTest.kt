@@ -1,6 +1,7 @@
 package io.github.yuroyami.imagekodec.coil
 
 import coil3.BitmapImage
+import coil3.Extras
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.request.ImageRequest
@@ -109,6 +110,28 @@ class KiteImageDecoderTest {
         assertIs<KiteAnimationImage>(playingAgain.image)
 
         assertFailsWith<IllegalArgumentException> { ImageRequest.Builder(context).maxFrames(0) }
+    }
+
+    @Test
+    fun aWrappingFactoryLowersTheFrameCountThroughTheOptions() {
+        // An app's own factory picks the frame count per file and hands the decode to ours (#194).
+        val inner = KiteImageDecoder.Factory()
+        val seen = mutableListOf<Int>()
+        val wrapping = coil3.decode.Decoder.Factory { result, options, imageLoader ->
+            val fewer = options.copy(extras = Extras.Builder(options.extras).maxFrames(1).build())
+            seen += fewer.maxFrames
+            inner.create(result, fewer, imageLoader)
+        }
+        val loader = ImageLoader.Builder(context).components { add(wrapping) }.build()
+
+        val result = assertIs<SuccessResult>(runBlocking {
+            loader.execute(ImageRequest.Builder(context).data(hex(ANIM_KEEP_2F)).build())
+        })
+        assertEquals(listOf(1), seen)
+        // One frame of the animation comes back as a still: the first frame, red.
+        assertEquals(0xFFFF0000.toInt(), assertIs<BitmapImage>(result.image).bitmap.getColor(0, 0))
+
+        assertFailsWith<IllegalArgumentException> { Extras.Builder().maxFrames(0) }
     }
 
     @Test

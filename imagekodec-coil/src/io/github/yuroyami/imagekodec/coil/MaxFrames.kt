@@ -19,9 +19,24 @@ import coil3.request.Options
  */
 @Throws(IllegalArgumentException::class)
 public fun ImageRequest.Builder.maxFrames(maxFrames: Int): ImageRequest.Builder {
-    require(maxFrames >= 1) { "maxFrames must be at least 1, was $maxFrames" }
-    extras[maxFramesKey] = maxFrames
+    extras.maxFrames(maxFrames)
     return memoryCacheKeyExtra(MAX_FRAMES_CACHE_KEY, if (maxFrames == Int.MAX_VALUE) null else maxFrames.toString())
+}
+
+/**
+ * Decode at most [maxFrames] frames, set on the extras of [Options] or of a request.
+ * A [coil3.decode.Decoder.Factory] that wraps [KiteImageDecoder] uses it to lower the
+ * frame count of one decode: `options.copy(extras = Extras.Builder(options.extras).maxFrames(n).build())`.
+ *
+ * It leaves the memory cache key alone. To build a request, use
+ * [ImageRequest.Builder.maxFrames], which also adds the count to the key.
+ *
+ * @throws IllegalArgumentException if [maxFrames] is less than 1
+ */
+@Throws(IllegalArgumentException::class)
+public fun Extras.Builder.maxFrames(maxFrames: Int): Extras.Builder {
+    require(maxFrames >= 1) { "maxFrames must be at least 1, was $maxFrames" }
+    return set(maxFramesKey, maxFrames)
 }
 
 /** How many frames of an animated image this request decodes at most; every frame by default. */
