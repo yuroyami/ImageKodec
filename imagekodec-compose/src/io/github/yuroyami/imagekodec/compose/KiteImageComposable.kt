@@ -113,7 +113,7 @@ public fun KiteImage(
     filterQuality: FilterQuality = DrawScope.DefaultFilterQuality,
 ) {
     FramePlayer(
-        frames = remember(bitmap) { FrameBitmaps(KiteAnimation(bitmap.width, bitmap.height, listOf(KiteFrame(bitmap, 0, 0)), 1)) },
+        frames = remember(bitmap) { KiteAnimationBitmaps(KiteAnimation(bitmap.width, bitmap.height, listOf(KiteFrame(bitmap, 0, 0)), 1)) },
         contentDescription = contentDescription,
         modifier = modifier,
         alignment = alignment,
@@ -238,7 +238,7 @@ internal fun DecodedImage(
             withContext(Dispatchers.Default) {
                 val decoded = decode(data, if (animate) Int.MAX_VALUE else 1, bounds) { ensureActive() }
                 val first = decoded.animation.frames[0].bitmap.toPreparedImageBitmap()
-                DecodeState.Ready(data, decode, FrameBitmaps(decoded.animation, first), complete = animate, bounds, decoded.reduced)
+                DecodeState.Ready(data, decode, KiteAnimationBitmaps(decoded.animation, first), complete = animate, bounds, decoded.reduced)
             }.also {
                 value = it
                 shown = it
@@ -293,7 +293,7 @@ private sealed interface DecodeState {
     class Ready(
         val data: ByteArray,
         val decode: AnimationDecoder,
-        val frames: FrameBitmaps,
+        val frames: KiteAnimationBitmaps,
         val complete: Boolean,
         val bounds: DrawBounds,
         val reduced: Boolean,

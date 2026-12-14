@@ -145,7 +145,7 @@ public fun KiteAsyncImage(
         image != null -> {
             if (image is KiteAnimationImage) {
                 KiteAnimatedImage(
-                    animation = image.animation,
+                    bitmaps = image.bitmaps,
                     contentDescription = contentDescription,
                     modifier = chainedModifier,
                     alignment = alignment,

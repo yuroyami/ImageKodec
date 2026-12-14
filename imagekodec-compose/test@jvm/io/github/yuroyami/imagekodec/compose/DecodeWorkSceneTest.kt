@@ -180,7 +180,7 @@ class DecodeWorkSceneTest {
         ImageComposeScene(width = 64, height = 64) {
             FramePlayer(
                 frames = remember {
-                    FrameBitmaps(animation, convert = { threads += Thread.currentThread(); it.toPreparedImageBitmap() })
+                    KiteAnimationBitmaps(animation, convert = { threads += Thread.currentThread(); it.toPreparedImageBitmap() })
                 },
                 contentDescription = null,
                 modifier = Modifier.size(64.dp),

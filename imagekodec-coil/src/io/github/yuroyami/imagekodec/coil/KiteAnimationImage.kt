@@ -4,6 +4,7 @@ import coil3.Canvas
 import coil3.Image
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
+import io.github.yuroyami.imagekodec.compose.KiteAnimationBitmaps
 
 /**
  * A [coil3.Image] carrying a full decoded [animation]. Coil's own machinery
@@ -18,8 +19,11 @@ import io.github.yuroyami.imagekodec.KiteBitmap
  * pixel bytes fit under its `maxCacheableAnimationBytes` threshold, which turns
  * a scroll-back in a list into a memory-cache hit instead of a full re-decode.
  * Oversized animations stay unshareable so one huge GIF can't evict the whole
- * cache. [size] reports the exact pixel-byte footprint so Coil's LRU accounting
- * stays honest either way.
+ * cache. [size] counts the decoded pixels and one converted frame, the first,
+ * which stays while no player shows the animation.
+ *
+ * Every [KiteAsyncImage] that shows this image shares one set of converted frames,
+ * so a frame converts once while any of them plays it (#192).
  */
 public class KiteAnimationImage(
     public val animation: KiteAnimation,
@@ -27,7 +31,10 @@ public class KiteAnimationImage(
 ) : Image {
 
     override val size: Long =
-        animation.frames.size.toLong() * animation.width * animation.height * 4
+        (animation.frames.size + 1L) * animation.width * animation.height * 4
+
+    /** The converted frames that every player of this image shares. */
+    internal val bitmaps: KiteAnimationBitmaps by lazy { KiteAnimationBitmaps(animation) }
 
     override val width: Int get() = animation.width
     override val height: Int get() = animation.height
