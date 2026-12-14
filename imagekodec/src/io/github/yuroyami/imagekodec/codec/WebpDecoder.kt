@@ -1,5 +1,8 @@
 package io.github.yuroyami.imagekodec.codec
 
+import io.github.yuroyami.imagekodec.internal.FrameHook
+import io.github.yuroyami.imagekodec.internal.ofCanvas
+import io.github.yuroyami.imagekodec.internal.ofFresh
 import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
@@ -32,14 +35,19 @@ internal object WebpDecoder {
     }
 
     /** Decodes the first [maxFrames] frames, calling [cancellationCheck] after each. */
-    fun decodeAnimation(data: ByteArray, maxFrames: Int = Int.MAX_VALUE, cancellationCheck: (() -> Unit)? = null): KiteAnimation {
+    fun decodeAnimation(
+        data: ByteArray,
+        maxFrames: Int = Int.MAX_VALUE,
+        cancellationCheck: (() -> Unit)? = null,
+        frameHook: FrameHook? = null,
+    ): KiteAnimation {
         val file = parse(data)
         if (!file.animated) {
             val still = decode(data)
             return KiteAnimation(
                 width = still.width,
                 height = still.height,
-                frames = listOf(KiteFrame(still, delayMillis = 0, delayRawCentiseconds = 0)),
+                frames = listOf(KiteFrame(frameHook.ofFresh(still), delayMillis = 0, delayRawCentiseconds = 0)),
                 loopCount = 1,
             )
         }
@@ -74,7 +82,7 @@ internal object WebpDecoder {
             val millis = if (frame.durationMillis <= 10) 100 else frame.durationMillis
             out.add(
                 KiteFrame(
-                    bitmap = KiteBitmap(w, h, canvas.copyOf()),
+                    bitmap = frameHook.ofCanvas(w, h, canvas),
                     delayMillis = millis,
                     delayRawCentiseconds = (frame.durationMillis + 5) / 10,
                 ),

@@ -12,6 +12,7 @@ import coil3.request.maxBitmapSize
 import io.github.yuroyami.imagekodec.ColorTarget
 import io.github.yuroyami.imagekodec.ImageFormat
 import io.github.yuroyami.imagekodec.ImageKodec
+import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.downscaledTo
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -88,24 +89,38 @@ public class KiteImageDecoder(
             return DecodeResult(image = bitmap.toCoilImage(shareable = true), isSampled = sampled)
         }
         // A request for fewer frames, such as a paused thumbnail's, decodes no more than those.
+        if (info != null) {
+            // Each frame scales as it decodes, so the full-size frames never all exist (#193).
+            val (width, height) = targetSize(info.displayWidth, info.displayHeight)
+            val scaled = try {
+                ImageKodec.decodeAnimationDownscaledTo(
+                    bytes, width, height, applyOrientation = true, maxFrames = options.maxFrames,
+                    colorTarget = colorTarget, cancellationCheck = check,
+                )
+            } catch (_: IllegalArgumentException) {
+                // The header promises a larger picture than the file holds: decode it in full.
+                null
+            }
+            if (scaled != null) return result(scaled, sampled = width < info.displayWidth || height < info.displayHeight)
+        }
         val animation = ImageKodec.decodeAnimation(
             bytes, applyOrientation = true, maxFrames = options.maxFrames, colorTarget = colorTarget, cancellationCheck = check,
         )
         val (width, height) = targetSize(animation.width, animation.height)
         val sampled = width < animation.width || height < animation.height
+        return result(if (sampled) animation.downscaledTo(width, height) else animation, sampled)
+    }
 
-        if (animation.isAnimated) {
-            val anim = if (sampled) animation.downscaledTo(width, height) else animation
-            val pixelBytes = anim.frames.size.toLong() * anim.width * anim.height * 4
-            return DecodeResult(
-                image = KiteAnimationImage(anim, shareable = pixelBytes <= maxCacheableAnimationBytes),
-                isSampled = sampled,
-            )
+    /** [animation], already at its drawn size, as Coil's result: a still for one frame. */
+    private fun result(animation: KiteAnimation, sampled: Boolean): DecodeResult {
+        if (!animation.isAnimated) {
+            return DecodeResult(image = animation.frames.first().bitmap.toCoilImage(shareable = true), isSampled = sampled)
         }
-
-        val original = animation.frames.first().bitmap
-        val bitmap = if (sampled) original.downscaledTo(width, height) else original
-        return DecodeResult(image = bitmap.toCoilImage(shareable = true), isSampled = sampled)
+        val pixelBytes = animation.frames.size.toLong() * animation.width * animation.height * 4
+        return DecodeResult(
+            image = KiteAnimationImage(animation, shareable = pixelBytes <= maxCacheableAnimationBytes),
+            isSampled = sampled,
+        )
     }
 
     /**

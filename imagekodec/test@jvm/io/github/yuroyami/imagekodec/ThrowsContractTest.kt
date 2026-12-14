@@ -38,6 +38,7 @@ class ThrowsContractTest {
         declares(ImageKodec::class.java, "decodeDownscaledTo", ex, bytes, int, int, boolean, target, check)
         declares(ImageKodec::class.java, "decodeJpegComponents", ex, bytes, int, check)
         declares(ImageKodec::class.java, "decodeAnimation", ex, bytes, boolean, int, target, Function0::class.java)
+        declares(ImageKodec::class.java, "decodeAnimationDownscaledTo", ex, bytes, int, int, boolean, int, target, Function0::class.java)
         declares(CcittFax::class.java, "decode", ex, bytes, int, CcittOptions::class.java)
     }
 
@@ -52,6 +53,7 @@ class ThrowsContractTest {
         declares(ImageKodec::class.java, "decodeDownscaledTo", ex, bytes, int, int, boolean, target, check)
         declares(ImageKodec::class.java, "decodeJpegComponents", ex, bytes, int, check)
         declares(ImageKodec::class.java, "decodeAnimation", ex, bytes, boolean, int, target, Function0::class.java)
+        declares(ImageKodec::class.java, "decodeAnimationDownscaledTo", ex, bytes, int, int, boolean, int, target, Function0::class.java)
         declares(KiteBitmap16::class.java, "get", ex, int, int, int)
         declares(ImageKodec::class.java, "encodeGif", ex, KiteBitmap::class.java, boolean)
         declares(ImageKodec::class.java, "encodeGif", ex, KiteAnimation::class.java, boolean)

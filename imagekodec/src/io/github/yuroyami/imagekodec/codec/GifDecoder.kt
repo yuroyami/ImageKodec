@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec.codec
 
+import io.github.yuroyami.imagekodec.internal.FrameHook
+import io.github.yuroyami.imagekodec.internal.ofCanvas
 import io.github.yuroyami.archivekodec.ArchiveException
 import io.github.yuroyami.archivekodec.codec.lzw.Lzw
 import io.github.yuroyami.archivekodec.codec.lzw.LzwOptions
@@ -49,6 +51,7 @@ internal object GifDecoder {
         data: ByteArray,
         maxFrames: Int,
         cancellationCheck: (() -> Unit)? = null,
+        frameHook: FrameHook? = null,
     ): KiteAnimation {
         val r = ByteReader(data)
 
@@ -145,7 +148,7 @@ internal object GifDecoder {
                     }
                     frames.add(
                         KiteFrame(
-                            bitmap = KiteBitmap(width, height, canvas.copyOf()),
+                            bitmap = frameHook.ofCanvas(width, height, canvas),
                             delayMillis = if (delayCs <= 1) 100 else delayCs * 10,
                             delayRawCentiseconds = delayCs,
                         ),

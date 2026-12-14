@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec.codec.jxl
 
+import io.github.yuroyami.imagekodec.internal.FrameHook
+import io.github.yuroyami.imagekodec.internal.ofFresh
 import io.github.yuroyami.imagekodec.ColorProfile
 import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageFormat
@@ -222,7 +224,7 @@ internal object JxlDecoder {
     }
 
     /** Every frame a viewer shows, the first [maxFrames] of them, with how long each stays. */
-    fun decodeAnimation(data: ByteArray, maxFrames: Int, cancellationCheck: (() -> Unit)?): KiteAnimation {
+    fun decodeAnimation(data: ByteArray, maxFrames: Int, cancellationCheck: (() -> Unit)?, frameHook: FrameHook? = null): KiteAnimation {
         val s = open(data)
         val h = s.header
         val animation = h.animation
@@ -242,7 +244,7 @@ internal object JxlDecoder {
                 millis = if (stored <= 10) 100 else stored
                 centiseconds = (stored + 5) / 10
             }
-            out.add(KiteFrame(if (blackChannel(h) >= 0) cmyk(s, color, extra) else toBitmap(h, color, extra), millis, centiseconds))
+            out.add(KiteFrame(frameHook.ofFresh(if (blackChannel(h) >= 0) cmyk(s, color, extra) else toBitmap(h, color, extra)), millis, centiseconds))
             if (out.size < count) cancellationCheck?.invoke()
             // The count is of the frames whose headers are there. A file cut before its last frame fails on the next one.
             out.size < maxFrames

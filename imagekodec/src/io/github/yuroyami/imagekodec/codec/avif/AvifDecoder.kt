@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec.codec.avif
 
+import io.github.yuroyami.imagekodec.internal.FrameHook
+import io.github.yuroyami.imagekodec.internal.ofFresh
 import io.github.yuroyami.imagekodec.AuxiliaryImage
 import io.github.yuroyami.imagekodec.BandScaler
 import io.github.yuroyami.imagekodec.ColorProfile
@@ -211,15 +213,15 @@ internal object AvifDecoder {
      * coded at another size than the first, which AV1 allows mid-sequence, is scaled to the first
      * frame's size, as a player shows every frame in one window.
      */
-    fun decodeAnimation(data: ByteArray, maxFrames: Int, cancellationCheck: (() -> Unit)?): KiteAnimation =
-        labelled(data) { animation(data, maxFrames, cancellationCheck) }
+    fun decodeAnimation(data: ByteArray, maxFrames: Int, cancellationCheck: (() -> Unit)?, frameHook: FrameHook? = null): KiteAnimation =
+        labelled(data) { animation(data, maxFrames, cancellationCheck, frameHook) }
 
-    private fun animation(data: ByteArray, maxFrames: Int, cancellationCheck: (() -> Unit)?): KiteAnimation {
+    private fun animation(data: ByteArray, maxFrames: Int, cancellationCheck: (() -> Unit)?, frameHook: FrameHook?): KiteAnimation {
         val p = plan(data, probing = false)
         val track = p.track
         if (track == null) {
             // A still checks as decode does, once a row of superblocks of each picture it is made of (#170).
-            val still = render(p, wide = false, cancellationCheck).bitmap
+            val still = frameHook.ofFresh(render(p, wide = false, cancellationCheck).bitmap)
             return KiteAnimation(still.width, still.height, listOf(KiteFrame(still, delayMillis = 0, delayRawCentiseconds = 0)), loopCount = 1)
         }
         p.unsupported?.let { throw UnsupportedImageException(it) }
@@ -253,7 +255,7 @@ internal object AvifDecoder {
             var bitmap = convert(colorPlanes, alphaPlanes, p.premultiplied, p.cicp ?: AvifCicp(2, 2, 2, colorPlanes.fullRange), wide = false).bitmap
             if (bitmap.width != p.width || bitmap.height != p.height) bitmap = resampled(bitmap, p.width, p.height)
             p.crop?.let { bitmap = cropped(bitmap, it) }
-            bitmaps += bitmap
+            bitmaps += frameHook.ofFresh(bitmap)
         }
         val timescale = if (track.timescale > 0) track.timescale else 1L
         val frames = bitmaps.mapIndexed { rank, bitmap ->

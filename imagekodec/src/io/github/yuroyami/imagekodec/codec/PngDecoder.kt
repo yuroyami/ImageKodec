@@ -1,5 +1,8 @@
 package io.github.yuroyami.imagekodec.codec
 
+import io.github.yuroyami.imagekodec.internal.FrameHook
+import io.github.yuroyami.imagekodec.internal.ofCanvas
+import io.github.yuroyami.imagekodec.internal.ofFresh
 import io.github.yuroyami.archivekodec.ArchiveException
 import io.github.yuroyami.archivekodec.checksum.Crc32
 import io.github.yuroyami.archivekodec.codec.deflate.Inflate
@@ -116,7 +119,12 @@ internal object PngDecoder {
      * each composited frame and may throw to abandon a decode whose result no
      * longer matters.
      */
-    fun decodeAnimation(data: ByteArray, maxFrames: Int = Int.MAX_VALUE, cancellationCheck: (() -> Unit)? = null): KiteAnimation {
+    fun decodeAnimation(
+        data: ByteArray,
+        maxFrames: Int = Int.MAX_VALUE,
+        cancellationCheck: (() -> Unit)? = null,
+        frameHook: FrameHook? = null,
+    ): KiteAnimation {
         val png = parse(data, wantAnimation = true, maxFrames = maxFrames)
 
         if (png.frames.isEmpty()) {
@@ -124,7 +132,7 @@ internal object PngDecoder {
             return KiteAnimation(
                 width = png.width,
                 height = png.height,
-                frames = listOf(KiteFrame(still, delayMillis = 0, delayRawCentiseconds = 0)),
+                frames = listOf(KiteFrame(frameHook.ofFresh(still), delayMillis = 0, delayRawCentiseconds = 0)),
                 loopCount = 1,
             )
         }
@@ -148,7 +156,7 @@ internal object PngDecoder {
 
             out.add(
                 KiteFrame(
-                    bitmap = KiteBitmap(png.width, png.height, canvas.copyOf()),
+                    bitmap = frameHook.ofCanvas(png.width, png.height, canvas),
                     delayMillis = frame.delayMillis,
                     delayRawCentiseconds = frame.delayCentiseconds,
                 ),

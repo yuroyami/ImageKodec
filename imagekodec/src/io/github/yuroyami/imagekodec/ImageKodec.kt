@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.cancellable
 import io.github.yuroyami.imagekodec.internal.Tiles
 import io.github.yuroyami.imagekodec.codec.BmpDecoder
@@ -1986,4 +1987,67 @@ public object ImageKodec {
         val orientation = probeOrNull(data)?.orientation ?: Orientation.Normal
         return animation.oriented(orientation)
     }
+
+    /**
+     * [data] as an animation at exactly [width] by [height], each frame scaled as it decodes (#193).
+     * The result equals `decodeAnimation(data, applyOrientation, maxFrames, colorTarget,
+     * cancellationCheck).downscaledTo(width, height)`, pixel for pixel. Only the scaled frames stay in
+     * memory, where [decodeAnimation] keeps every frame at full size.
+     *
+     * [width] and [height] are the size after [applyOrientation], as in [decodeDownscaledTo]. GIF,
+     * APNG, animated WebP, AVIF and HEIC sequences and animated JPEG XL scale frame by frame; any
+     * other image decodes in full and then scales.
+     *
+     * @throws IllegalArgumentException if [maxFrames] is less than 1, or if [width] or [height] is
+     *   not positive or is larger than the animation
+     */
+    @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    public fun decodeAnimationDownscaledTo(
+        data: ByteArray,
+        width: Int,
+        height: Int,
+        applyOrientation: Boolean = false,
+        maxFrames: Int = Int.MAX_VALUE,
+        colorTarget: ColorTarget = ColorTarget.Source,
+        cancellationCheck: (() -> Unit)? = null,
+    ): KiteAnimation {
+        require(maxFrames >= 1) { "maxFrames must be at least 1, was $maxFrames" }
+        require(width >= 1 && height >= 1) { "downscale target must be positive: ${width}x$height" }
+        fun inFull() = decodeAnimation(data, applyOrientation, maxFrames, colorTarget, cancellationCheck).downscaledTo(width, height)
+
+        val format = detect(data)
+        val info = probeOrNull(data)
+        if (info == null || info.frameCount < 2 || format !in FRAME_BY_FRAME) return inFull()
+        val orientation = if (applyOrientation) info.orientation else Orientation.Normal
+        // Frames scale in the orientation they are stored in and turn last, as decodeDownscaledTo
+        // does: the area filter moves the same pixels in either order.
+        val storedWidth = if (orientation.swapsAxes) height else width
+        val storedHeight = if (orientation.swapsAxes) width else height
+        // A target the header cannot hold is the caller's fault or a damaged header. The full path
+        // tells the two apart, as an IllegalArgumentException or an ImageDecodeException.
+        if (storedWidth > info.width || storedHeight > info.height) return inFull()
+        val converter = conversion(data, 0, colorTarget)?.converter
+        val hook: FrameHook = { frame ->
+            // A canvas other than the header's would scale to other pixels than the full path.
+            if (frame.width != info.width || frame.height != info.height) throw CanvasMismatch()
+            val converted = converter?.let { applied(it, frame) } ?: frame
+            converted.downscaledTo(storedWidth, storedHeight)
+        }
+        val decoded = try {
+            when (format) {
+                ImageFormat.GIF -> GifDecoder.decode(data, maxFrames, cancellationCheck, hook)
+                ImageFormat.PNG -> PngDecoder.decodeAnimation(data, maxFrames, cancellationCheck, hook)
+                ImageFormat.WEBP -> WebpDecoder.decodeAnimation(data, maxFrames, cancellationCheck, hook)
+                ImageFormat.JXL -> JxlDecoder.decodeAnimation(data, maxFrames, cancellationCheck, hook)
+                else -> AvifDecoder.decodeAnimation(data, maxFrames, cancellationCheck, hook)
+            }
+        } catch (_: CanvasMismatch) {
+            return inFull()
+        }
+        return KiteAnimation(storedWidth, storedHeight, decoded.frames, decoded.loopCount).oriented(orientation)
+    }
+
+    private val FRAME_BY_FRAME = setOf(ImageFormat.GIF, ImageFormat.PNG, ImageFormat.WEBP, ImageFormat.AVIF, ImageFormat.HEIC, ImageFormat.JXL)
+
+    private class CanvasMismatch : RuntimeException()
 }
