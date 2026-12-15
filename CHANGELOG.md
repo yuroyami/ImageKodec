@@ -12,6 +12,13 @@ reviewable in the diff.
 
 ## [Unreleased]
 
+### Changed
+
+- The build moves to the Kotlin Toolchain 0.15.0. The Wasm artifacts are `<artifact>-wasm-js`
+  and `<artifact>-wasm-wasi` again, instead of `<artifact>-wasmjs` and `<artifact>-wasmwasi`.
+  Gradle consumers find them through the module metadata. Only a direct dependency on the old
+  artifact ID breaks.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added
