@@ -11,6 +11,7 @@ import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteFrame
+import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.Codec
 import org.jetbrains.skia.Data
 import kotlin.io.encoding.Base64
@@ -46,7 +47,8 @@ class AnimationLoopSceneTest {
     }
 
     private fun checkPlayback(animation: KiteAnimation, samples: List<Pair<Long, Boolean>>) {
-        ImageComposeScene(width = 64, height = 64) {
+        // The clock jumps far past real time, so the player looks at every frame instead of sleeping.
+        ImageComposeScene(width = 64, height = 64, coroutineContext = Dispatchers.Unconfined + PlaybackDelay {}) {
             KiteAnimatedImage(animation, contentDescription = null, modifier = Modifier.size(64.dp))
         }.use { scene ->
             // Start the effect and its frame clock at time zero before advancing it.

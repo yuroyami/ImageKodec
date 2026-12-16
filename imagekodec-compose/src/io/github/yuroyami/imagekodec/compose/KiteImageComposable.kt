@@ -44,11 +44,14 @@ import kotlin.math.ceil
  * that layout, as [contentScale] fits it, through `ImageKodec.decodeDownscaledTo`:
  * a JPEG, JPEG 2000 or JPEG XR reduces inside its inverse transform, and a HEIC
  * or AVIF grid one row of tiles at a time, so a large photo shown small never
- * exists at full size. When the layout later gives it a larger box, it decodes
- * again at the new size. A decode stops once the composable leaves composition or
- * [data] changes: a still at the decoder's next step, such as a row of JPEG
- * blocks or a HEIC tile, and an animation between frames, so a list scrolled past
- * large images does not queue their abandoned decodes ahead of the visible ones.
+ * exists at full size. An animation decodes at that size too, through
+ * `ImageKodec.decodeAnimationDownscaledTo`, which scales each frame as it is made.
+ * When the layout later gives an image a larger box, it decodes again at the new
+ * size, and an animation then starts again from its first frame. A decode stops
+ * once the composable leaves composition or [data] changes: a still at the
+ * decoder's next step, such as a row of JPEG blocks or a HEIC tile, and an
+ * animation between frames, so a list scrolled past large images does not queue
+ * their abandoned decodes ahead of the visible ones.
  *
  * HEIC (HEVC) needs the `imagekodec-heic` module and a call to
  * `ImageKodecHeic.install()` at startup, which this module does not make; without
@@ -194,10 +197,20 @@ internal fun displayDecoder(colorTarget: ColorTarget): AnimationDecoder = { data
         val still = KiteAnimation(bitmap.width, bitmap.height, listOf(KiteFrame(bitmap, delayMillis = 0, delayRawCentiseconds = 0)), loopCount = 1)
         DisplayImage(still, reduced = size.width < info.displayWidth || size.height < info.displayHeight)
     } else {
-        val animation = ImageKodec.decodeAnimation(
-            data, applyOrientation = true, maxFrames = maxFrames, colorTarget = colorTarget, cancellationCheck = cancellationCheck,
-        )
-        DisplayImage(animation, reduced = false)
+        // An animation also decodes at the size it draws at, one frame at a time (#196).
+        val size = info?.let { bounds.sizeFor(it.displayWidth, it.displayHeight) }
+        val reduced = info != null && size != null && (size.width < info.displayWidth || size.height < info.displayHeight)
+        val animation = if (reduced) {
+            ImageKodec.decodeAnimationDownscaledTo(
+                data, size.width, size.height, applyOrientation = true, maxFrames = maxFrames,
+                colorTarget = colorTarget, cancellationCheck = cancellationCheck,
+            )
+        } else {
+            ImageKodec.decodeAnimation(
+                data, applyOrientation = true, maxFrames = maxFrames, colorTarget = colorTarget, cancellationCheck = cancellationCheck,
+            )
+        }
+        DisplayImage(animation, reduced)
     }
 }
 
@@ -258,7 +271,7 @@ internal fun DecodedImage(
             if (held == null) value = DecodeState.Loading
             load(snapshotFlow { drawBounds.value }.filterNotNull().first()) ?: return@produceState
         }
-        // A still decoded smaller than the image decodes again when its box grows past the one it was decoded for.
+        // An image decoded smaller than it is decodes again when its box grows past the one it was decoded for.
         if (!ready.reduced) return@produceState
         snapshotFlow { drawBounds.value }.filterNotNull().collect { bounds ->
             if (ready.reduced && bounds.grewFrom(ready.bounds)) ready = load(bounds) ?: ready

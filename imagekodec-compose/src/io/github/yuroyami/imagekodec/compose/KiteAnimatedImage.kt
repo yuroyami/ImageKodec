@@ -19,6 +19,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
 import io.github.yuroyami.imagekodec.KiteAnimation
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 
 /**
  * Play an already-decoded [KiteAnimation]: the one frame loop shared by
@@ -30,8 +34,10 @@ import io.github.yuroyami.imagekodec.KiteAnimation
  * animation's cumulative delays (not chained `delay()` calls), so scheduling
  * latency never accumulates: playback can't drift slow over long loops, and a
  * janky UI skips frames like every browser does instead of slowing the GIF
- * down. Honors per-frame delays, the NETSCAPE loop count (0 = forever), and
- * holds the last frame once a finite loop completes.
+ * down. Between frames the player sleeps and wakes shortly before the next one
+ * is due, so a frame that stays up for 100 ms does not ask for every display
+ * frame of a 120 Hz screen. Honors per-frame delays, the NETSCAPE loop count
+ * (0 = forever), and holds the last frame once a finite loop completes.
  *
  * Frames convert to [ImageBitmap] on `Dispatchers.Default`, in order and ahead of
  * playback, once each per call, so the thread that draws never pays for the copy.
@@ -149,10 +155,11 @@ internal fun FramePlayer(
 }
 
 /**
- * Shows, on every frame of the clock, the frame due at the time elapsed since the
- * first one showed, or the newest converted frame when the due one is not ready.
+ * Shows the frame due at the time elapsed since the first one showed, or the newest
+ * converted frame when the due one is not ready. Between frames it sleeps until shortly
+ * before the next one is due, so a frame that stays up keeps no display frames busy (#197).
  */
-private suspend fun play(frames: KiteAnimationBitmaps, show: (Int) -> Unit) {
+internal suspend fun play(frames: KiteAnimationBitmaps, show: (Int) -> Unit) {
     val animation = frames.animation
     val last = animation.frames.lastIndex
     // frameEnds[i] = cumulative time at which frame i stops showing.
@@ -164,9 +171,12 @@ private suspend fun play(frames: KiteAnimationBitmaps, show: (Int) -> Unit) {
         frameEnds[i] = acc
     }
     val loopMillis = acc
+    val sleep: suspend (Long) -> Unit = currentCoroutineContext()[PlaybackDelay]?.sleep ?: { delay(it) }
 
     val startNanos = withFrameNanos { it }
     while (true) {
+        // Time left until the shown frame ends, or 0 to look again at the next display frame.
+        var leftMillis = 0L
         val settled = withFrameNanos { now ->
             val elapsedMillis = (now - startNanos) / 1_000_000
             // Every delay zero leaves nothing meaningful to play, and a finite loop that
@@ -179,12 +189,29 @@ private suspend fun play(frames: KiteAnimationBitmaps, show: (Int) -> Unit) {
                 val t = elapsedMillis % loopMillis
                 var i = 0
                 while (frameEnds[i] <= t) i++
+                leftMillis = frameEnds[i] - t
                 i
             }
             val shown = minOf(due, frames.ready - 1)
             show(shown)   // same value writes don't recompose
+            // A frame still converting can become ready at any display frame.
+            if (shown != due) leftMillis = 0L
             holding && shown == due
         }
         if (settled) return
+        // The frame time is the start of the display frame, a little before this code runs, so
+        // waking early by a margin keeps the switch on the first display frame after the end.
+        if (leftMillis > WAKE_MARGIN_MILLIS) sleep(leftMillis - WAKE_MARGIN_MILLIS)
     }
+}
+
+/** How long before a frame ends the player wakes to watch the display frames for it. */
+private const val WAKE_MARGIN_MILLIS = 12L
+
+/**
+ * Replaces the sleep of [play] between frames. A seam for tests whose frame clock does not
+ * follow real time: they pass one that returns at once, or one that moves their own clock.
+ */
+internal class PlaybackDelay(val sleep: suspend (Long) -> Unit) : AbstractCoroutineContextElement(PlaybackDelay) {
+    companion object Key : CoroutineContext.Key<PlaybackDelay>
 }

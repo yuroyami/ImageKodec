@@ -18,6 +18,15 @@ reviewable in the diff.
   and `<artifact>-wasm-wasi` again, instead of `<artifact>-wasmjs` and `<artifact>-wasmwasi`.
   Gradle consumers find them through the module metadata. Only a direct dependency on the old
   artifact ID breaks.
+- The players of `KiteAnimatedImage`, `KiteImage` and `KiteAsyncImage` sleep while a frame stays up
+  and wake shortly before the next one is due. Before, they asked for every display frame: a GIF
+  with 100 ms delays on a 120 Hz screen woke 12 times for each frame it showed (#197).
+
+### Fixed
+
+- `KiteImage(data)` decoded every frame of an animation at full size, whatever the size of its slot.
+  It now decodes each frame at the slot size through `ImageKodec.decodeAnimationDownscaledTo`, as it
+  does a still image (#196).
 
 ## [0.5.0] - 2026-12-14
 
