@@ -81,6 +81,9 @@ internal class HevcDecoder(keepOutput: Boolean = false, private val stats: IntAr
     private var skipping = false
     private val done = ArrayList<DecodedPicture>()
 
+    /** Runs with each picture's coded size before the picture decodes, and may throw to refuse it. */
+    var pictureCheck: ((width: Int, height: Int) -> Unit)? = null
+
     /** Decodes the NAL unit of [bytes] from [from] to [to]. [cancel] runs once per CTB row. */
     fun decodeNal(bytes: ByteArray, from: Int, to: Int, cancel: (() -> Unit)?) {
         val rbsp = unescapeNal(bytes, from, to)
@@ -97,6 +100,7 @@ internal class HevcDecoder(keepOutput: Boolean = false, private val stats: IntAr
                     skipping = pictureOrder == null
                     if (pictureOrder == null) return
                     poc = pictureOrder
+                    pictureCheck?.invoke(h.sps.width, h.sps.height)
                     // 8.1.3: three separate colour planes are three monochrome pictures, each decoded alone.
                     val decoders = Array(if (h.sps.separateColourPlane) 3 else 1) { k -> PictureDecoder(h.sps, h.pps, k).also { it.stats = stats } }
                     picture = decoders

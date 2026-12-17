@@ -5,6 +5,7 @@ import io.github.yuroyami.imagekodec.HeifCodec
 import io.github.yuroyami.imagekodec.HeifCodecInfo
 import io.github.yuroyami.imagekodec.HeifCodecSession
 import io.github.yuroyami.imagekodec.HeifEncoder
+import io.github.yuroyami.imagekodec.HeifPictureCheck
 import io.github.yuroyami.imagekodec.HeifPlanes
 import io.github.yuroyami.imagekodec.ImageDecodeException
 import kotlin.concurrent.atomics.AtomicReference
@@ -103,13 +104,17 @@ internal object Av1Codec : HeifCodec {
 
     override fun open(configuration: ByteArray?): HeifCodecSession = open(configuration, 0, 0xFFFF, still = false)
 
+    override fun open(configuration: ByteArray?, check: HeifPictureCheck): HeifCodecSession =
+        open(configuration, 0, 0xFFFF, still = false, check)
+
     /**
      * A session at AV1 operating point [operatingPoint] (`a1op`), showing spatial layer [layer]
      * (`lsel`). A [still] session decodes one item; a sequence session decodes temporal units in order.
      */
-    fun open(configuration: ByteArray?, operatingPoint: Int, layer: Int, still: Boolean): HeifCodecSession {
+    fun open(configuration: ByteArray?, operatingPoint: Int, layer: Int, still: Boolean, check: HeifPictureCheck? = null): HeifCodecSession {
         val config = obus(configuration)
         val decoder = Av1Decoder(operatingPoint)
+        check?.let { c -> decoder.pictureCheck = { w, h -> c.beforePicture(w, h) } }
         if (!still) config?.takeIf { it.isNotEmpty() }?.let { decoder.configure(it) }
         return object : HeifCodecSession {
             override fun decode(sample: ByteArray, cancellationCheck: (() -> Unit)?): HeifPlanes? {

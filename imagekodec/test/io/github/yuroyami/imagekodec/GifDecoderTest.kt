@@ -259,6 +259,10 @@ class GifDecoderTest {
         bytes += byteArrayOf(0x3B)
         val e = assertFailsWith<ImageDecodeException> { ImageKodec.decodeAnimation(bytes) }
         assertTrue(e.message!!.contains("cannot come from"), "message should name the problem: ${e.message}")
+        // Scaled frames keep little memory, but every frame still composites onto the whole canvas.
+        for (side in listOf(1, 16)) {
+            assertFailsWith<ImageTooLargeException> { ImageKodec.decodeAnimationDownscaledTo(bytes, side, side) }
+        }
     }
 
     @Test

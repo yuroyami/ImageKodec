@@ -299,7 +299,8 @@ class JxlDecoderTest {
         var checks = 0
         val two = ImageKodec.decodeAnimation(data, maxFrames = 2) { checks++ }
         assertEquals(animation.frames.take(2).map { fnv(it.bitmap) }, two.frames.map { fnv(it.bitmap) })
-        assertEquals(1, checks)
+        // The check runs between the two frames and inside each frame (#199).
+        assertTrue(checks > 1, "$checks checks")
         // Nothing after the frames that were asked for is read.
         val cut = data.copyOf(data.size - 3)
         assertEquals(2, ImageKodec.decodeAnimation(cut, maxFrames = 2).frames.size)

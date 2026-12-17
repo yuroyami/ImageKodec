@@ -111,6 +111,11 @@ public abstract interface class io/github/yuroyami/imagekodec/HeifCodec {
 	public abstract fun getSampleEntryTypes ()Ljava/util/Set;
 	public abstract fun inspect ([B[B)Lio/github/yuroyami/imagekodec/HeifCodecInfo;
 	public abstract fun open ([B)Lio/github/yuroyami/imagekodec/HeifCodecSession;
+	public fun open ([BLio/github/yuroyami/imagekodec/HeifPictureCheck;)Lio/github/yuroyami/imagekodec/HeifCodecSession;
+}
+
+public final class io/github/yuroyami/imagekodec/HeifCodec$DefaultImpls {
+	public static fun open (Lio/github/yuroyami/imagekodec/HeifCodec;[BLio/github/yuroyami/imagekodec/HeifPictureCheck;)Lio/github/yuroyami/imagekodec/HeifCodecSession;
 }
 
 public final class io/github/yuroyami/imagekodec/HeifCodecInfo {
@@ -210,6 +215,10 @@ public final class io/github/yuroyami/imagekodec/HeifGainMap$Form : java/lang/En
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/imagekodec/HeifGainMap$Form;
 	public static fun values ()[Lio/github/yuroyami/imagekodec/HeifGainMap$Form;
+}
+
+public abstract interface class io/github/yuroyami/imagekodec/HeifPictureCheck {
+	public abstract fun beforePicture (II)V
 }
 
 public final class io/github/yuroyami/imagekodec/HeifPlanes {
@@ -423,6 +432,8 @@ public final class io/github/yuroyami/imagekodec/ImageKodec {
 	public final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
 	public static synthetic fun encodeWebp$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
 	public static synthetic fun encodeWebp$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public final fun framesThatFit ([B)I
+	public final fun framesThatFit ([BII)I
 	public final fun motionPhoto ([B)Lio/github/yuroyami/imagekodec/MotionPhotoInfo;
 	public final fun probe ([B)Lio/github/yuroyami/imagekodec/ImageInfo;
 	public final fun probeOrNull ([B)Lio/github/yuroyami/imagekodec/ImageInfo;
@@ -448,6 +459,11 @@ public final class io/github/yuroyami/imagekodec/ImageMetadata {
 	public final fun isEmpty ()Z
 	public fun toString ()Ljava/lang/String;
 	public final fun upright ()Lio/github/yuroyami/imagekodec/ImageMetadata;
+}
+
+public final class io/github/yuroyami/imagekodec/ImageTooLargeException : io/github/yuroyami/imagekodec/ImageDecodeException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
 public final class io/github/yuroyami/imagekodec/Jbig2EncodeOptions {

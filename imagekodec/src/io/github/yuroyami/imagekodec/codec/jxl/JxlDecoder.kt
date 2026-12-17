@@ -1,6 +1,8 @@
 package io.github.yuroyami.imagekodec.codec.jxl
 
+import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
+import io.github.yuroyami.imagekodec.internal.keptPixels
 import io.github.yuroyami.imagekodec.internal.ofFresh
 import io.github.yuroyami.imagekodec.ColorProfile
 import io.github.yuroyami.imagekodec.ImageDecodeException
@@ -229,11 +231,12 @@ internal object JxlDecoder {
         val h = s.header
         val animation = h.animation
         val count = if (animation == null) 1 else minOf(maxFrames, shownFrames(s))
-        if (!Budget.framesFitAbsolute(h.width, h.height, count)) {
-            jxlFail("$count frames of ${h.width} by ${h.height} pass the pixel ceiling")
-        }
+        // Every coded frame decodes, the hidden ones too, so the work check sums them all from the headers.
+        val guard = FrameGuard.absolute("JPEG XL", data.size, frameHook.keptPixels(h.width, h.height))
+        guard.keep(count, h.width, h.height)
+        guard.planTotal(count, codedPixels(s, count))
         val out = ArrayList<KiteFrame>(count)
-        frames(s, null) { color, extra, fh ->
+        frames(s, cancellationCheck, guard::add) { color, extra, fh ->
             var millis = 0
             var centiseconds = 0
             if (animation != null) {
@@ -302,18 +305,52 @@ internal object JxlDecoder {
     }
 
     /**
+     * The decoded pixels of every coded frame of [s] up to the [shown]th frame a viewer shows, from the
+     * frame headers alone. A header that fails to read ends the sum; the decode then fails on it.
+     */
+    private fun codedPixels(s: Stream, shown: Int): Long {
+        val h = s.header
+        var total = 0L
+        var seen = 0
+        try {
+            var at = s.firstFrame
+            var preview = h.havePreview
+            while (at < s.codestream.end) {
+                val br = JxlBitReader(s.codestream.data, at, s.codestream.end)
+                val fh = JxlFrameHeader.read(br, h, preview)
+                at = JxlToc.read(br, fh.numTocEntries).end
+                if (preview) {
+                    preview = false
+                    continue
+                }
+                total += fh.dim.xsizeUpsampled.toLong() * fh.dim.ysizeUpsampled
+                val regular = fh.type == JxlFrameHeader.REGULAR_FRAME || fh.type == JxlFrameHeader.SKIP_PROGRESSIVE
+                if (regular && (fh.duration != 0L || fh.isLast)) seen++
+                if (seen >= shown || fh.isLast) break
+            }
+        } catch (_: ImageDecodeException) {
+        }
+        return total
+    }
+
+    /**
      * Decodes the frames of [s] in order and gives [onFrame] each image a viewer shows:
      * the colour planes in the image's colour encoding, the extra planes and the header of
      * the frame that completed it. It stops when [onFrame] returns false.
      */
-    private fun frames(s: Stream, cancel: (() -> Unit)?, onFrame: (Array<JxlPlane>, Array<JxlPlane>, JxlFrameHeader) -> Boolean) {
+    private fun frames(
+        s: Stream,
+        cancel: (() -> Unit)?,
+        onDecode: ((Long) -> Unit)? = null,
+        onFrame: (Array<JxlPlane>, Array<JxlPlane>, JxlFrameHeader) -> Boolean,
+    ) {
         unsupported(s.header, s.icc)?.let { throw UnsupportedImageException(it) }
         val h = s.header
         // A frame may be smaller than the image, and it is blended into a canvas of the image's size.
         refusal(h, h.width, h.height)?.let { jxlFail("image of $it") }
         val cs = s.codestream
         val store = JxlFrameStore()
-        val decoder = JxlFrameDecoder(h, store, cs.data, cs.end, cancel)
+        val decoder = JxlFrameDecoder(h, store, cs.data, cs.end, cancel, onDecode)
         var at = s.firstFrame
         // The preview is a frame of its own before the image. Its table of contents says where it ends.
         if (h.havePreview) at = decoder.skip(at, preview = true)

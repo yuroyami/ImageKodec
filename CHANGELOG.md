@@ -12,7 +12,25 @@ reviewable in the diff.
 
 ## [Unreleased]
 
+### Added
+
+- `ImageTooLargeException`, a subtype of `ImageDecodeException`. An animation decode throws it when
+  its frames pass the memory limit or the work limit, so that an app can tell a file that is too
+  large from a damaged file (#199).
+- `ImageKodec.framesThatFit(data)` and `ImageKodec.framesThatFit(data, width, height)` give the
+  largest `maxFrames` that stays within the frame limits, from the header alone (#199).
+- `HeifCodec.open(configuration, check)` and `HeifPictureCheck`, in the experimental HEIF codec
+  interface. A codec session reports each picture before it decodes it, so that the core can refuse
+  a picture larger than the first one. The default ignores the check (#199).
+
 ### Changed
+
+- An animation decode now runs two checks instead of one: the frames it keeps must fit the memory
+  limit, and the pixels it decodes must fit a work limit of the input size, at most 2^30 pixels.
+  `decodeAnimationDownscaledTo` counts its scaled frames against the memory limit, so it accepts
+  much longer animations. The full decode accepts the same GIF, APNG and WebP files as before (#199).
+- `decodeAnimation` converts the colour and turns each frame as it decodes, so it no longer holds a
+  second set of frames for a moment (#199).
 
 - The build moves to the Kotlin Toolchain 0.15.0. The Wasm artifacts are `<artifact>-wasm-js`
   and `<artifact>-wasm-wasi` again, instead of `<artifact>-wasmjs` and `<artifact>-wasmwasi`.
@@ -24,6 +42,11 @@ reviewable in the diff.
 
 ### Fixed
 
+- `decodeAnimation` and `decodeAnimationDownscaledTo` refuse AVIF and HEIC sequences whose crop or
+  later pictures hide decode work, and JPEG XL files whose frames that are not shown hide decode
+  work. Such files decoded before (#199).
+- The alpha track of an AVIF or HEIC sequence and the frames of a JPEG XL animation now run the
+  cancellation check (#199).
 - `KiteImage(data)` decoded every frame of an animation at full size, whatever the size of its slot.
   It now decodes each frame at the slot size through `ImageKodec.decodeAnimationDownscaledTo`, as it
   does a still image (#196).

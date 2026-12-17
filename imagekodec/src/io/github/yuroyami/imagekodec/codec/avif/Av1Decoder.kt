@@ -54,6 +54,9 @@ internal class Av1Decoder(private val operatingPoint: Int = 0) {
     /** A caller's cancellation check, which each frame runs once a row of superblocks (#123). */
     var cancel: (() -> Unit)? = null
 
+    /** Runs with each frame's size before the frame decodes or is shown again, and may throw to refuse it. */
+    var pictureCheck: ((width: Int, height: Int) -> Unit)? = null
+
     /** The first frame [data]'s OBUs show; [data] may start with a sequence header or rely on an earlier one. */
     fun decode(data: ByteArray): Av1Picture {
         run(data)
@@ -184,6 +187,7 @@ internal class Av1Decoder(private val operatingPoint: Int = 0) {
         frameHeader = fh
         lastSize = fh.upscaledWidth to fh.frameHeight
         if (headersOnly) return
+        pictureCheck?.invoke(fh.upscaledWidth, fh.frameHeight)
         val cdfs = if (fh.primaryRefFrame == Av1FrameHeader.PRIMARY_REF_NONE) {
             Av1Cdfs.initial(fh.baseQIdx)
         } else {
@@ -373,7 +377,10 @@ internal class Av1Decoder(private val operatingPoint: Int = 0) {
                 refs.copy(idx, i)
             }
         }
-        if (picture != null && !headersOnly) output(fh, picture)
+        if (picture != null && !headersOnly) {
+            pictureCheck?.invoke(refs.upscaledWidth[idx], refs.frameHeight[idx])
+            output(fh, picture)
+        }
         frameHeader = null
     }
 

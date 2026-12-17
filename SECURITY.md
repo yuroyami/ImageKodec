@@ -41,10 +41,15 @@ null instead. Anything else from a decoder entry point is a bug worth reporting:
 - **Dimension and pixel-count ceilings** on every decoder.
 - **An input-relative budget**: declared dimensions are also checked against what
   the input size could plausibly produce, so a corrupt header in a small file
-  cannot reserve a large buffer. An animation must fit this budget for all its
-  frames together. WebP, AVIF, JPEG XL, fax-compressed TIFF, `CcittFax` and
-  `Jbig2Decoder` take only the pixel ceiling, because a valid file of those kinds
-  can need very few bytes for a large image, as a blank scanned page does.
+  cannot reserve a large buffer. WebP, AVIF, JPEG XL, fax-compressed TIFF,
+  `CcittFax` and `Jbig2Decoder` take only the pixel ceiling, because a valid file
+  of those kinds can need very few bytes for a large image, as a blank scanned
+  page does.
+- **Two frame checks on animations**: the frames that a decode keeps must fit the
+  pixel budget, and the pixels that it decodes, summed over every frame, must
+  stay within a work budget of the input size, at most 2^30 pixels. Hidden JPEG XL
+  frames, AVIF and HEIC crops, and later AVIF and HEIC pictures count toward the
+  work. `docs/limits.md` gives the numbers.
 - **Exact-size inflate caps** on PNG and TIFF: the expected decompressed size is
   computed from the headers and enforced during inflation, not after.
 - **Bounds-checked readers** throughout, so truncation surfaces as a decode error

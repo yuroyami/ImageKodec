@@ -61,13 +61,35 @@ ImageKodec does not do, and the bounds it puts on hostile input.
 - All image decoders cap their output at 2^28 pixels (about 1 GiB of ARGB).
 - WebP, AVIF, HEIC, JPEG XL, JPEG XR, fax-compressed TIFF, `CcittFax` and `Jbig2Decoder` use that ceiling alone.
   Constant VP8L pixels and fax reference rows can take no entropy bits, or one bit a row, so a
-  ratio to the input size would refuse valid files. The frames of a WebP, AVIF or JPEG XL
-  animation together must fit the same ceiling.
+  ratio to the input size would refuse valid files.
 - Other paths also keep a loose bound relative to the input: 4096 pixels for each input byte,
   scaled by eight divided by the stored bits per pixel for PNG and TIFF pixels smaller than a byte.
-  That bound can still refuse a file that compresses unusually well. PNG and GIF animations count
-  their full composited canvases against it.
+  That bound can still refuse a file that compresses unusually well.
 - JPEG 2000 probe and decode make the same size decision.
+
+## Animation frames
+
+An animation decode runs two checks. Both throw `ImageTooLargeException`, a subtype of
+`ImageDecodeException`, so that an app can tell a file that is too large from a damaged file.
+
+- **Kept check.** The frames that the result keeps, at their kept size, must fit the pixel cap
+  of the format. For GIF and APNG that cap is input-relative, as above. For WebP, AVIF, HEIC and
+  JPEG XL it is 2^28 pixels. A scaled decode keeps small frames, so it passes this check for
+  much longer animations.
+- **Work check.** The pixels that the decoder makes, summed over every frame, must stay within
+  4096 pixels for each input byte, scaled as above for packed samples. The floor is 2^20 pixels
+  for GIF and APNG and 2^28 pixels for the other formats. The ceiling is 2^30 pixels.
+
+The decoder counts the work as follows:
+
+- GIF, APNG and WebP: the whole canvas for each frame.
+- AVIF and HEIC: every picture the codec decodes or shows again, colour and alpha, at its coded
+  size before the crop. A picture larger than the first picture of the sequence is refused before
+  it decodes.
+- JPEG XL: every coded frame at its own size, also frames that a viewer does not show.
+
+A file that the full decode accepts is never refused by `decodeAnimationDownscaledTo`.
+`ImageKodec.framesThatFit` gives the largest `maxFrames` that fits, from the header alone.
 - The ceiling bounds the output size. It does not promise that a device has enough free memory.
 
 ## Probe

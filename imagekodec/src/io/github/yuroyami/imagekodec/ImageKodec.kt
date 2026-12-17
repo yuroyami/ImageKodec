@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.internal.Budget
+import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.cancellable
 import io.github.yuroyami.imagekodec.internal.Tiles
@@ -1941,6 +1943,10 @@ public object ImageKodec {
      * [applyOrientation] honours the EXIF orientation tag on every frame, the
      * same way [decode] does for a still.
      *
+     * An animation whose frames pass the memory limit or the work limit throws
+     * [ImageTooLargeException]. [framesThatFit] gives a [maxFrames] that fits, and
+     * [decodeAnimationDownscaledTo] keeps smaller frames.
+     *
      * @throws IllegalArgumentException if [maxFrames] is less than 1
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
@@ -1959,40 +1965,60 @@ public object ImageKodec {
         val deepStill = colorTarget is ColorTarget.Srgb &&
             (format == ImageFormat.PNG || format == ImageFormat.AVIF || format == ImageFormat.HEIC || format == ImageFormat.JXL) &&
             probeOrNull(data)?.let { it.frameCount == 1 && it.bitDepth > 8 } == true
-        val animation = when (if (deepStill) null else format) {
-            ImageFormat.GIF -> GifDecoder.decode(data, maxFrames, cancellationCheck)
-            ImageFormat.PNG -> PngDecoder.decodeAnimation(data, maxFrames, cancellationCheck)
-            ImageFormat.WEBP -> WebpDecoder.decodeAnimation(data, maxFrames, cancellationCheck)
-            ImageFormat.AVIF, ImageFormat.HEIC -> AvifDecoder.decodeAnimation(data, maxFrames, cancellationCheck)
-            ImageFormat.JXL -> JxlDecoder.decodeAnimation(data, maxFrames, cancellationCheck)
-            else -> {
-                // A still converts as decode converts it, CMYK ink included.
-                val single = decode(data, colorTarget = colorTarget, cancellationCheck = cancellationCheck)
-                return KiteAnimation(
-                    width = single.width,
-                    height = single.height,
-                    frames = listOf(KiteFrame(single, delayMillis = 0, delayRawCentiseconds = 0)),
-                    loopCount = 1,
-                ).let { if (applyOrientation) it.oriented(probeOrNull(data)?.orientation ?: Orientation.Normal) else it }
-            }
-        }.let { decoded ->
-            val converter = conversion(data, 0, colorTarget)?.converter ?: return@let decoded
-            KiteAnimation(
-                decoded.width, decoded.height,
-                decoded.frames.map { KiteFrame(applied(converter, it.bitmap) ?: it.bitmap, it.delayMillis, it.delayRawCentiseconds) },
-                decoded.loopCount,
-            )
+        if (deepStill || format !in FRAME_BY_FRAME) {
+            // A still converts as decode converts it, CMYK ink included.
+            val single = decode(data, colorTarget = colorTarget, cancellationCheck = cancellationCheck)
+            return KiteAnimation(
+                width = single.width,
+                height = single.height,
+                frames = listOf(KiteFrame(single, delayMillis = 0, delayRawCentiseconds = 0)),
+                loopCount = 1,
+            ).let { if (applyOrientation) it.oriented(probeOrNull(data)?.orientation ?: Orientation.Normal) else it }
         }
-        if (!applyOrientation) return animation
-        val orientation = probeOrNull(data)?.orientation ?: Orientation.Normal
-        return animation.oriented(orientation)
+        val info = probeOrNull(data)
+        if (format == ImageFormat.GIF && info != null) checkGifFrames(data, info, maxFrames, info.width, info.height)
+        val orientation = if (applyOrientation) info?.orientation ?: Orientation.Normal else Orientation.Normal
+        val converter = conversion(data, 0, colorTarget)?.converter
+        // Colour and orientation apply to each frame as it decodes, so no second set of frames exists.
+        val hook = if (converter == null && orientation == Orientation.Normal) null else FrameHook { frame ->
+            (converter?.let { applied(it, frame) } ?: frame).oriented(orientation)
+        }
+        val decoded = frames(format!!, data, maxFrames, cancellationCheck, hook)
+        if (!orientation.swapsAxes) return decoded
+        return KiteAnimation(decoded.height, decoded.width, decoded.frames, decoded.loopCount)
     }
 
     /**
+     * GIF has no frame table, so the probe's frame count lets both frame checks run before the first
+     * frame decodes. The decoder checks each frame again as it comes.
+     */
+    private fun checkGifFrames(data: ByteArray, info: ImageInfo, maxFrames: Int, keptWidth: Int, keptHeight: Int) {
+        // A canvas the input cannot hold fails in the decoder, with its own message.
+        if (!Budget.fits(info.width, info.height, data.size)) return
+        val n = minOf(info.frameCount, maxFrames)
+        FrameGuard.inputRelative("GIF", data.size, 8, keptWidth.toLong() * keptHeight).apply {
+            keep(n, info.width, info.height)
+            plan(n, info.width.toLong() * info.height)
+        }
+    }
+
+    /** The animation of [data], of a [format] in [FRAME_BY_FRAME], with [hook] run on each frame. */
+    private fun frames(format: ImageFormat, data: ByteArray, maxFrames: Int, cancel: (() -> Unit)?, hook: FrameHook?): KiteAnimation =
+        when (format) {
+            ImageFormat.GIF -> GifDecoder.decode(data, maxFrames, cancel, hook)
+            ImageFormat.PNG -> PngDecoder.decodeAnimation(data, maxFrames, cancel, hook)
+            ImageFormat.WEBP -> WebpDecoder.decodeAnimation(data, maxFrames, cancel, hook)
+            ImageFormat.JXL -> JxlDecoder.decodeAnimation(data, maxFrames, cancel, hook)
+            else -> AvifDecoder.decodeAnimation(data, maxFrames, cancel, hook)
+        }
+
+    /**
      * [data] as an animation at exactly [width] by [height], each frame scaled as it decodes (#193).
-     * The result equals `decodeAnimation(data, applyOrientation, maxFrames, colorTarget,
-     * cancellationCheck).downscaledTo(width, height)`, pixel for pixel. Only the scaled frames stay in
-     * memory, where [decodeAnimation] keeps every frame at full size.
+     * Whenever [decodeAnimation] accepts [data], the result equals `decodeAnimation(data,
+     * applyOrientation, maxFrames, colorTarget, cancellationCheck).downscaledTo(width, height)`, pixel
+     * for pixel. Only the scaled frames stay in memory, where [decodeAnimation] keeps every frame at
+     * full size. The memory limit counts the scaled frames, so this function also accepts longer
+     * animations that [decodeAnimation] refuses. The work limit is the same for both; see [framesThatFit].
      *
      * [width] and [height] are the size after [applyOrientation], as in [decodeDownscaledTo]. GIF,
      * APNG, animated WebP, AVIF and HEIC sequences and animated JPEG XL scale frame by frame; any
@@ -2026,25 +2052,63 @@ public object ImageKodec {
         // A target the header cannot hold is the caller's fault or a damaged header. The full path
         // tells the two apart, as an IllegalArgumentException or an ImageDecodeException.
         if (storedWidth > info.width || storedHeight > info.height) return inFull()
+        if (format == ImageFormat.GIF) checkGifFrames(data, info, maxFrames, storedWidth, storedHeight)
         val converter = conversion(data, 0, colorTarget)?.converter
-        val hook: FrameHook = { frame ->
+        val hook = FrameHook(storedWidth, storedHeight) { frame ->
             // A canvas other than the header's would scale to other pixels than the full path.
             if (frame.width != info.width || frame.height != info.height) throw CanvasMismatch()
             val converted = converter?.let { applied(it, frame) } ?: frame
-            converted.downscaledTo(storedWidth, storedHeight)
+            converted.downscaledTo(storedWidth, storedHeight).oriented(orientation)
         }
         val decoded = try {
-            when (format) {
-                ImageFormat.GIF -> GifDecoder.decode(data, maxFrames, cancellationCheck, hook)
-                ImageFormat.PNG -> PngDecoder.decodeAnimation(data, maxFrames, cancellationCheck, hook)
-                ImageFormat.WEBP -> WebpDecoder.decodeAnimation(data, maxFrames, cancellationCheck, hook)
-                ImageFormat.JXL -> JxlDecoder.decodeAnimation(data, maxFrames, cancellationCheck, hook)
-                else -> AvifDecoder.decodeAnimation(data, maxFrames, cancellationCheck, hook)
-            }
+            frames(format!!, data, maxFrames, cancellationCheck, hook)
         } catch (_: CanvasMismatch) {
             return inFull()
         }
-        return KiteAnimation(storedWidth, storedHeight, decoded.frames, decoded.loopCount).oriented(orientation)
+        return KiteAnimation(width, height, decoded.frames, decoded.loopCount)
+    }
+
+    /**
+     * The largest `maxFrames` with which [decodeAnimation] of [data] stays within the frame limits,
+     * or 0 when not even one frame fits. A still image gives 1.
+     *
+     * The count comes from the header, without a decode. A file whose frames hide more work than
+     * the header shows, such as a JPEG XL with frames that are not shown, can still be refused.
+     *
+     * @throws ImageDecodeException if [data] is not an image that [probe] reads
+     */
+    @Throws(ImageDecodeException::class)
+    public fun framesThatFit(data: ByteArray): Int = framesWithin(data, null, 0)
+
+    /**
+     * The largest `maxFrames` with which [decodeAnimationDownscaledTo] of [data] at [width] by
+     * [height] stays within the frame limits, or 0 when not even one frame fits. A still image gives 1.
+     * The count comes from the header, as for the other [framesThatFit].
+     *
+     * @throws IllegalArgumentException if [width] or [height] is not positive
+     * @throws ImageDecodeException if [data] is not an image that [probe] reads
+     */
+    @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    public fun framesThatFit(data: ByteArray, width: Int, height: Int): Int {
+        require(width >= 1 && height >= 1) { "downscale target must be positive: ${width}x$height" }
+        return framesWithin(data, width, height)
+    }
+
+    private fun framesWithin(data: ByteArray, width: Int?, height: Int): Int {
+        val info = probe(data)
+        if (info.frameCount < 2 || info.format !in FRAME_BY_FRAME) return 1
+        val canvas = info.width.toLong() * info.height
+        val kept = if (width == null) canvas else minOf(canvas, width.toLong() * height)
+        // Packed samples below a byte decode more pixels from each input byte.
+        val bits = if (info.bitDepth < 8) info.bitDepth else 8
+        val small = info.format == ImageFormat.GIF || info.format == ImageFormat.PNG
+        val keptCap = Budget.keptCap(data.size, bits, inputRelative = small)
+        val workCap = Budget.workCap(data.size, bits, if (small) Budget.MIN_PIXELS else Budget.MAX_PIXELS)
+        // AVIF and HEIC decode an alpha picture beside each colour picture.
+        val heif = info.format == ImageFormat.AVIF || info.format == ImageFormat.HEIC
+        val work = if (heif && info.hasAlpha) 2 * canvas else canvas
+        val fit = minOf(keptCap / kept, workCap / work, info.frameCount.toLong())
+        return fit.toInt()
     }
 
     private val FRAME_BY_FRAME = setOf(ImageFormat.GIF, ImageFormat.PNG, ImageFormat.WEBP, ImageFormat.AVIF, ImageFormat.HEIC, ImageFormat.JXL)

@@ -1,6 +1,8 @@
 package io.github.yuroyami.imagekodec.codec.avif
 
+import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
+import io.github.yuroyami.imagekodec.internal.keptPixels
 import io.github.yuroyami.imagekodec.internal.ofFresh
 import io.github.yuroyami.imagekodec.AuxiliaryImage
 import io.github.yuroyami.imagekodec.BandScaler
@@ -10,10 +12,12 @@ import io.github.yuroyami.imagekodec.HeifCodec
 import io.github.yuroyami.imagekodec.HeifCodecInfo
 import io.github.yuroyami.imagekodec.HeifCodecSession
 import io.github.yuroyami.imagekodec.HeifGainMap
+import io.github.yuroyami.imagekodec.HeifPictureCheck
 import io.github.yuroyami.imagekodec.HeifPlanes
 import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageFormat
 import io.github.yuroyami.imagekodec.ImageInfo
+import io.github.yuroyami.imagekodec.ImageTooLargeException
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
@@ -200,7 +204,11 @@ internal object AvifDecoder {
             val message = e.message ?: throw e
             if (!message.startsWith("AVIF") || AvifContainer.heifFormat(data) != ImageFormat.HEIC) throw e
             val text = "HEIC" + message.removePrefix("AVIF")
-            throw if (e is UnsupportedImageException) UnsupportedImageException(text, e) else ImageDecodeException(text, e)
+            throw when (e) {
+                is UnsupportedImageException -> UnsupportedImageException(text, e)
+                is ImageTooLargeException -> ImageTooLargeException(text, e)
+                else -> ImageDecodeException(text, e)
+            }
         }
     }
 
@@ -229,11 +237,13 @@ internal object AvifDecoder {
         val count = minOf(track.sizes.size, maxFrames)
         val width = p.crop?.get(2) ?: p.width
         val height = p.crop?.get(3) ?: p.height
-        if (!Budget.framesFitAbsolute(width, height, count)) {
-            throw ImageDecodeException("AVIF: $count frames of ${width}x$height exceed the output safety limit")
-        }
-        val color = TrackReader(c, track, cancellationCheck)
-        val alpha = p.alphaTrack?.let { TrackReader(c, it, null) }
+        // Each frame decodes and converts at its coded size, before the crop, so the work check counts that size.
+        val guard = FrameGuard.absolute("AVIF", data.size, frameHook.keptPixels(width, height))
+        guard.keep(count, width, height)
+        guard.plan(if (p.alphaTrack != null) 2 * count else count, p.width.toLong() * p.height)
+        val check = PictureCheck(guard, p.width, p.height)
+        val color = TrackReader(c, track, cancellationCheck, check)
+        val alpha = p.alphaTrack?.let { TrackReader(c, it, cancellationCheck, check) }
         val bitmaps = ArrayList<KiteBitmap>(count)
         var skipped = 0
         for (rank in 0 until count) {
@@ -276,8 +286,16 @@ internal object AvifDecoder {
      * order, and the codec's pictures wait in a queue, which holds no more than the codec's reorder
      * delay. [cancel] runs before each sample after the first, so once a frame.
      */
-    private class TrackReader(private val c: AvifContainer, val track: AvifTrack, private val cancel: (() -> Unit)?) {
-        private val session = sequenceDecoder(track)
+    private class TrackReader(
+        private val c: AvifContainer,
+        val track: AvifTrack,
+        private val cancel: (() -> Unit)?,
+        private val check: PictureCheck? = null,
+    ) {
+        private val session = trackCodec(track).let { codec ->
+            val config = configuration(track.properties, codec)
+            if (check == null) codec.open(config) else codec.open(config, check)
+        }
         private val queue = ArrayDeque<HeifPlanes>()
         private var nextSample = 0
         private var flushed = false
@@ -296,14 +314,38 @@ internal object AvifDecoder {
                     return null
                 }
             }
-            return planesOf(queue.removeFirst())
+            val picture = queue.removeFirst()
+            check?.afterDecode(picture.width, picture.height)
+            return planesOf(picture)
         }
     }
 
-    /** A codec session for the samples of [track], configured by its configuration property. */
-    private fun sequenceDecoder(track: AvifTrack): HeifCodecSession {
-        val codec = trackCodec(track)
-        return codec.open(configuration(track.properties, codec))
+    /**
+     * The picture check of one image sequence, shared by its colour and alpha tracks. A picture may be as
+     * large as the first one, [width] by [height], rounded up to whole 64-sample blocks as a codec may
+     * code it; a larger one is refused before it decodes. Every picture adds its size to [guard]'s work.
+     */
+    private class PictureCheck(private val guard: FrameGuard, width: Int, height: Int) : HeifPictureCheck {
+        private val maxWidth = (width + 63) and 63.inv()
+        private val maxHeight = (height + 63) and 63.inv()
+        private var reported = false
+
+        override fun beforePicture(width: Int, height: Int) {
+            reported = true
+            count(width, height)
+        }
+
+        /** A codec that does not report its pictures has each one counted after its decode. */
+        fun afterDecode(width: Int, height: Int) {
+            if (!reported) count(width, height)
+        }
+
+        private fun count(width: Int, height: Int) {
+            if (width <= 0 || height <= 0 || width > maxWidth || height > maxHeight) {
+                throw ImageTooLargeException("AVIF: a picture of $width by $height is larger than the first picture of the sequence")
+            }
+            guard.add(width.toLong() * height)
+        }
     }
 
     // ---- codecs -----------------------------------------------------------------------

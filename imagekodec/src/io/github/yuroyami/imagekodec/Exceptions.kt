@@ -24,3 +24,19 @@ public class UnsupportedImageException(
     message: String,
     cause: Throwable? = null,
 ) : ImageDecodeException(message, cause)
+
+/**
+ * The input is refused because decoding it would pass a size limit of ImageKodec, not because it is
+ * damaged. Today an animation throws it when its kept frames would pass the memory limit, or when its
+ * frames would take more decode work than the input size allows. `docs/limits.md` lists the limits.
+ *
+ * A caller can retry with a smaller `maxFrames`, which [ImageKodec.framesThatFit] gives, or with a
+ * scaled decode such as [ImageKodec.decodeAnimationDownscaledTo].
+ *
+ * Subtype of [ImageDecodeException] so callers who don't care about the
+ * distinction catch one type.
+ */
+public class ImageTooLargeException(
+    message: String,
+    cause: Throwable? = null,
+) : ImageDecodeException(message, cause)

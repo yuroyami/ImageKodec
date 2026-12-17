@@ -1,6 +1,8 @@
 package io.github.yuroyami.imagekodec.codec
 
+import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
+import io.github.yuroyami.imagekodec.internal.keptPixels
 import io.github.yuroyami.imagekodec.internal.ofCanvas
 import io.github.yuroyami.imagekodec.internal.ofFresh
 import io.github.yuroyami.archivekodec.ArchiveException
@@ -138,10 +140,10 @@ internal object PngDecoder {
         }
 
         val frames = if (png.frames.size > maxFrames) png.frames.subList(0, maxFrames) else png.frames
-        if (!Budget.framesFit(png.width, png.height, frames.size, data.size, png.bitDepth * png.channels)) {
-            throw ImageDecodeException(
-                "APNG: ${frames.size} frames of ${png.width}x${png.height} cannot come from ${data.size} bytes",
-            )
+        // Every frame composites onto the whole canvas, so both checks run before the canvas exists.
+        FrameGuard.inputRelative("APNG", data.size, png.bitDepth * png.channels, frameHook.keptPixels(png.width, png.height)).apply {
+            keep(frames.size, png.width, png.height)
+            plan(frames.size, png.width.toLong() * png.height)
         }
 
         val canvas = IntArray(png.width * png.height)   // starts fully transparent

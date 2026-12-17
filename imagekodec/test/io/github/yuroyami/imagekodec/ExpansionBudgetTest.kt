@@ -111,6 +111,9 @@ class ExpansionBudgetTest {
         val oversized = constantExtendedWebp(16384, 16384, listOf(-1, -1), true)
         val error = assertFailsWith<ImageDecodeException> { ImageKodec.decodeAnimation(oversized) }
         assertTrue("output safety limit" in error.message.orEmpty())
+        for (side in listOf(1, 16)) {
+            assertFailsWith<ImageTooLargeException> { ImageKodec.decodeAnimationDownscaledTo(oversized, side, side) }
+        }
     }
 
     @Test
@@ -138,12 +141,12 @@ class ExpansionBudgetTest {
     fun frameBudgetsCannotOverflowOrExceedTheAbsoluteCeiling() {
         assertTrue(Budget.fitsAbsolute(16384, 16384))
         assertTrue(!Budget.fitsAbsolute(16385, 16384))
-        assertTrue(Budget.framesFitAbsolute(4096, 4096, 16))
-        assertTrue(!Budget.framesFitAbsolute(4096, 4096, 17))
-        assertTrue(!Budget.framesFitAbsolute(Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE))
-        assertTrue(!Budget.framesFit(Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE))
-        assertTrue(!Budget.framesFitAbsolute(0, 1, 1))
-        assertTrue(!Budget.framesFitAbsolute(1, 1, 0))
+        assertTrue(Budget.framesFit(4096L * 4096, 16, Budget.MAX_PIXELS))
+        assertTrue(!Budget.framesFit(4096L * 4096, 17, Budget.MAX_PIXELS))
+        assertTrue(!Budget.framesFit(Long.MAX_VALUE, Int.MAX_VALUE, Budget.MAX_PIXELS))
+        assertTrue(!Budget.framesFit(Int.MAX_VALUE.toLong() * Int.MAX_VALUE, Int.MAX_VALUE, Long.MAX_VALUE))
+        assertTrue(!Budget.framesFit(0, 1, Budget.MAX_PIXELS))
+        assertTrue(!Budget.framesFit(1, 0, Budget.MAX_PIXELS))
     }
 
     @Test

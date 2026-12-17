@@ -49,6 +49,8 @@ internal class JxlFrameDecoder(
     private val limit: Int,
     /** A caller's cancellation check, run before each LF group and each group (#123). */
     private val cancel: (() -> Unit)? = null,
+    /** Runs before each frame decodes with its decoded pixels, hidden frames included, so a caller can count the work. */
+    private val onDecode: ((Long) -> Unit)? = null,
 ) {
     /** Reads the header of the frame at [at] and counts it, without its samples. Gives where the next frame starts. */
     fun skip(at: Int, preview: Boolean = false): Int {
@@ -77,6 +79,7 @@ internal class JxlFrameDecoder(
         if (dim.xsizePadded.toLong() * dim.ysizePadded > 2 * Budget.MAX_PIXELS) {
             jxlFail("frame padded to ${dim.xsizePadded} by ${dim.ysizePadded} passes the pixel ceiling")
         }
+        onDecode?.invoke(dim.xsizeUpsampled.toLong() * dim.ysizeUpsampled)
         count(fh, false)
         val toc = JxlToc.read(headerReader, fh.numTocEntries)
         if (toc.end > limit) jxlFail("data ends before the frame's sections")

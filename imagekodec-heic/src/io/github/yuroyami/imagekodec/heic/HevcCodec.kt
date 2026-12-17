@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec.heic
 import io.github.yuroyami.imagekodec.HeifCodec
 import io.github.yuroyami.imagekodec.HeifCodecInfo
 import io.github.yuroyami.imagekodec.HeifCodecSession
+import io.github.yuroyami.imagekodec.HeifPictureCheck
 import io.github.yuroyami.imagekodec.HeifPlanes
 import io.github.yuroyami.imagekodec.UnsupportedImageException
 
@@ -109,6 +110,9 @@ internal object HevcCodec : HeifCodec {
      * picture the decoder lacks a tool for throws UnsupportedImageException with the reason [inspect] gives.
      */
     override fun open(configuration: ByteArray?): HeifCodecSession = HevcSession(configuration?.let { HevcConfig.parse(it) })
+
+    override fun open(configuration: ByteArray?, check: HeifPictureCheck): HeifCodecSession =
+        HevcSession(configuration?.let { HevcConfig.parse(it) }, check)
 }
 
 /**
@@ -118,8 +122,8 @@ internal object HevcCodec : HeifCodec {
  * the "bumping" process of C.5.2.4 outputs them. The buffer keeps what it outputs until a call takes it,
  * and [decode] drops what it does not return, so a caller that mixes the two holds nothing it does not use.
  */
-internal class HevcSession(private val config: HevcConfig?) : HeifCodecSession {
-    private val decoder = HevcDecoder(keepOutput = true)
+internal class HevcSession(private val config: HevcConfig?, check: HeifPictureCheck? = null) : HeifCodecSession {
+    private val decoder = HevcDecoder(keepOutput = true).also { d -> check?.let { c -> d.pictureCheck = { w, h -> c.beforePicture(w, h) } } }
 
     init {
         config?.nalUnits?.forEach { decoder.decodeNal(it, 0, it.size, null) }

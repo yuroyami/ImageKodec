@@ -41,6 +41,28 @@ public interface HeifCodec {
      * keeps state across the samples of a track, so the core opens one session for each.
      */
     public fun open(configuration: ByteArray?): HeifCodecSession
+
+    /**
+     * A session as [open] gives, which calls [check] before it decodes each picture, and before it
+     * shows a decoded picture again. The core opens the session of an image sequence through this
+     * method, so that it can refuse a picture larger than the first one and count the decode work.
+     *
+     * The default ignores [check]. The core then checks each picture the session returns, after its decode.
+     */
+    public fun open(configuration: ByteArray?, check: HeifPictureCheck): HeifCodecSession = open(configuration)
+}
+
+/**
+ * Where a [HeifCodecSession] reports each picture before it decodes it. See [HeifCodec.open].
+ */
+@ExperimentalHeifCodecApi
+public fun interface HeifPictureCheck {
+    /**
+     * Called before the codec decodes a picture of [width] by [height] luma samples, at the size it
+     * codes, before any cropping. It throws [ImageTooLargeException] to refuse the picture. Let what
+     * it throws pass through.
+     */
+    public fun beforePicture(width: Int, height: Int)
 }
 
 /**

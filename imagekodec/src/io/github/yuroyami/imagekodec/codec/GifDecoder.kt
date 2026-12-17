@@ -1,6 +1,8 @@
 package io.github.yuroyami.imagekodec.codec
 
+import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
+import io.github.yuroyami.imagekodec.internal.keptPixels
 import io.github.yuroyami.imagekodec.internal.ofCanvas
 import io.github.yuroyami.archivekodec.ArchiveException
 import io.github.yuroyami.archivekodec.codec.lzw.Lzw
@@ -78,6 +80,7 @@ internal object GifDecoder {
 
         // --- block loop ---------------------------------------------------------
         val canvas = IntArray(width * height)        // starts fully transparent
+        val guard = FrameGuard.inputRelative("GIF", data.size, 8, frameHook.keptPixels(width, height))
         val frames = ArrayList<KiteFrame>()
         var loopCount = 1L                           // no NETSCAPE extension = play once
 
@@ -111,6 +114,11 @@ internal object GifDecoder {
                         ?: throw ImageDecodeException("GIF: frame has no local color table and no global one exists")
                     val interlaced = fPacked and 0x40 != 0
 
+                    // Every frame composites onto the whole canvas and keeps one frame, so count both
+                    // before the LZW decode and the disposal copy.
+                    guard.keep(frames.size + 1, width, height)
+                    guard.add(width.toLong() * height)
+
                     val minCodeSize = r.u8()
                     val compressed = readSubBlocks(r)
                     var indices = lzwDecode(compressed, minCodeSize, fw * fh)
@@ -140,12 +148,6 @@ internal object GifDecoder {
                         }
                     }
 
-                    // Every frame keeps a full canvas, so count them before the copy is made.
-                    if (!Budget.framesFit(width, height, frames.size + 1, data.size)) {
-                        throw ImageDecodeException(
-                            "GIF: ${frames.size + 1} frames of ${width}x$height cannot come from ${data.size} bytes",
-                        )
-                    }
                     frames.add(
                         KiteFrame(
                             bitmap = frameHook.ofCanvas(width, height, canvas),

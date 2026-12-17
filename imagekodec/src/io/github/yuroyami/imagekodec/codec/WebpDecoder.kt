@@ -1,6 +1,8 @@
 package io.github.yuroyami.imagekodec.codec
 
+import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
+import io.github.yuroyami.imagekodec.internal.keptPixels
 import io.github.yuroyami.imagekodec.internal.ofCanvas
 import io.github.yuroyami.imagekodec.internal.ofFresh
 import io.github.yuroyami.imagekodec.ImageDecodeException
@@ -55,8 +57,9 @@ internal object WebpDecoder {
         val w = file.canvasWidth
         val h = file.canvasHeight
         val frames = if (file.frames.size > maxFrames) file.frames.subList(0, maxFrames) else file.frames
-        if (!Budget.framesFitAbsolute(w, h, frames.size)) {
-            err("${frames.size} frames of ${w}x$h exceed the output safety limit")
+        FrameGuard.absolute("WebP", data.size, frameHook.keptPixels(w, h)).apply {
+            keep(frames.size, w, h)
+            plan(frames.size, w.toLong() * h)
         }
 
         // A corrupt first entropy stream must fail before the canvas allocation.
