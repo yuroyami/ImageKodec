@@ -14,7 +14,7 @@ settings:
     explicitApi: strict
   jvm:
     jdk:
-      version: 21
+      version: 25
     # JVM 11 bytecode, so the libraries run on JDK 11 and later.
     release: 11
   # The JVM tests use JUnit 4's Assume to skip an oracle test when its tool is missing.

@@ -3,8 +3,8 @@
 archivekodec = "0.2.0"
 # The Kotlin version is in library.module-template.yaml, the Compose version in compose.module-template.yaml.
 skiko = "0.156.1"
-coil = "3.6.3"
-kitecanvas = "0.1.0"
+coil = "3.7.0"
+kitecanvas = "0.2.2"
 # The sample's Material 3. The toolchain cannot map every Compose version to a Material 3 version, so it is set here.
 composeMaterial3 = "1.13.0"
 # Android host tests of the Android image conversions (#90).
