@@ -180,7 +180,7 @@ and `TAppDecoderStatic`.
 The Jpegli encoder suite needs pyjpegli for the `python3` on `PATH`, at the version CI installs:
 
 ```sh
-pip install pyjpegli==0.3.2
+pip install --require-hashes -r tools/pyjpegli-requirements.txt
 ```
 
 The lossless and hierarchical JPEG suites also need `t81jpeg`, the `jpeg` tool of the T.81 reference software, built

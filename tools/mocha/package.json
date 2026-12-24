@@ -1,0 +1,8 @@
+{
+  "name": "imagekodec-js-tests",
+  "private": true,
+  "description": "mocha runs the Kotlin/JS test programs in CI. package-lock.json fixes every package under it.",
+  "devDependencies": {
+    "mocha": "11.7.5"
+  }
+}

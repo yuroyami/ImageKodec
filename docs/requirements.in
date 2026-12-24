@@ -1,0 +1,5 @@
+# Tooling for the ImageKodec documentation site (https://yuroyami.github.io/ImageKodec/).
+# docs/requirements.txt fixes every version and hash. After a change here, write it again on Python 3.13 with:
+#   pip-compile --generate-hashes --strip-extras --no-emit-index-url --no-header -o docs/requirements.txt docs/requirements.in
+# Install with:  pip install --require-hashes -r docs/requirements.txt
+# Serve locally with:  mkdocs serve

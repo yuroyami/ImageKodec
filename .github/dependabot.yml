@@ -1,0 +1,30 @@
+# The workflows use fixed commits, versions and hashes (#230). These pull requests move them.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: ['/', '/.github/actions/setup']
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: pip
+    directory: /docs
+    schedule:
+      interval: monthly
+    groups:
+      docs:
+        patterns: ['*']
+
+  # JpegliOracleTest holds the Jpegli port to one release of pyjpegli, so a pull request here
+  # needs the port checked against the new one.
+  - package-ecosystem: pip
+    directory: /tools
+    schedule:
+      interval: monthly
+
+  - package-ecosystem: npm
+    directory: /tools/mocha
+    schedule:
+      interval: monthly
