@@ -329,10 +329,14 @@ internal class Av1FilterSearch(
                 }
             }
         }
+        // The writing pass keeps this and not the search, whose frames it has no use for (#243).
+        val taps = planeTaps
+        val upscaledWidth = fh.upscaledWidth
+        val subX = d.subX
         lr = object : Av1LrChoice {
             override fun unit(coding: Av1Coding, plane: Int, unitRow: Int, unitCol: Int, wiener: IntArray, wienerAt: Int, xqd: IntArray, xqdAt: Int): Int {
                 val all = units[plane] ?: return Av1FrameHeader.RESTORE_NONE
-                val cols = maxOf((Av1.round2(fh.upscaledWidth, if (plane > 0) d.subX else 0) + (unitSize shr 1)) / unitSize, 1)
+                val cols = maxOf((Av1.round2(upscaledWidth, if (plane > 0) subX else 0) + (unitSize shr 1)) / unitSize, 1)
                 val u = all[unitRow * cols + unitCol]
                 when (u.type) {
                     Av1FrameHeader.RESTORE_SGRPROJ -> {
@@ -341,7 +345,7 @@ internal class Av1FilterSearch(
                         xqd[xqdAt + 1] = u.w1
                     }
                     // A Wiener unit keeps its index in set; its taps are the plane's.
-                    Av1FrameHeader.RESTORE_WIENER -> planeTaps[plane]!!.copyInto(wiener, wienerAt, u.set * 6, u.set * 6 + 6)
+                    Av1FrameHeader.RESTORE_WIENER -> taps[plane]!!.copyInto(wiener, wienerAt, u.set * 6, u.set * 6 + 6)
                 }
                 return u.type
             }

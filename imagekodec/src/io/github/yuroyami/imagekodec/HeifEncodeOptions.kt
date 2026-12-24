@@ -50,7 +50,9 @@ public enum class HeifChroma {
  * @property tileSize 0, the default, leaves the choice to the codec. HEVC writes a picture longer than 512
  *   as a `grid` of 512, as phones do. AV1 writes one coded picture, as libavif does, because some readers,
  *   Firefox among them, do not read a grid; only a picture past level 6.0, the most the AVIF specification
- *   allows one coded image (35,651,584 pixels, 16384 wide, 8704 high), becomes a grid of 512.
+ *   allows one coded image (35,651,584 pixels, 16384 wide, 8704 high), becomes a grid of 512. One picture of
+ *   12 megapixels needs a heap of about 240 MB, and a grid of 512 about 160: ask for 512 where memory is
+ *   short, as in an Android app.
  *   Any other value is the longest side of the tiles of a grid, a multiple of 8 from 64 to 8192: a picture
  *   wider or taller than this is written as a `grid` of tiles of this size, which the tile runner of
  *   [ImageKodec.setTileRunner] encodes, and the edge tiles are padded by repeating the last row and

@@ -85,7 +85,17 @@ internal class Av1Encoder(private val planes: HeifPlanes, private val settings: 
      * sequence that [inter] places (#177), predicting from the pictures [refs] holds, as a decoder of the stream holds
      * them. The caller ends the frame ([Av1Decoder.endCodedFrame]) to update [refs].
      */
-    fun codeFrame(frame: HeifPlanes, seq: Av1SequenceHeader, inter: Av1InterParams?, refs: Av1RefSlots): Frame {
+    fun codeFrame(frame: HeifPlanes, seq: Av1SequenceHeader, inter: Av1InterParams?, refs: Av1RefSlots): Frame =
+        write(search(frame, seq, inter, refs), seq, refs)
+
+    /**
+     * What the search leaves for the writing pass, and no more: a frame of 12 megapixels is 36 MB of samples and 25 MB
+     * of mode information, which the search's frame decoder would otherwise hold beside the writer's own (#243).
+     */
+    private class Choices(val filters: Av1FrameParams, val record: Av1Record, val lr: Av1LrChoice?, val buffers: Array<ShortArray>)
+
+    /** The first two passes: every decision for [frame], and the filters. */
+    private fun search(frame: HeifPlanes, seq: Av1SequenceHeader, inter: Av1InterParams?, refs: Av1RefSlots): Choices {
         val key = inter == null || inter.frameType == Av1FrameHeader.KEY_FRAME
         val (colsLog2, rowsLog2) = tiles()
         val screen = screenContent(frame)
@@ -104,17 +114,23 @@ internal class Av1Encoder(private val planes: HeifPlanes, private val settings: 
         lastRecord = record
         val compound = settings.compound ?: (effort >= 2)
         val block = Av1BlockSearch(d, source, record, settings.qIndex, effort, if (intrabc) hash else null, settings.chromaPalette, compound, still = !sequence, checkReuse = settings.checkReuse)
-        lastBlockSearch = block
         for (tile in 0 until fh1.tileCols * fh1.tileRows) block.tile(tile)
         // The filters on the reconstruction, then the final header.
         val filterSearch = Av1FilterSearch(d, source, record, effort, settings.wiener, settings.selfGuided, settings.forceRestoration, settings.checkReuse, still = !sequence)
-        lastFilterSearch = filterSearch
         val filters = filterSearch.search(search, stream)
         chosenFilters = filters
+        reuseChecks = block.reuseChecks to filterSearch.cdefChecks
+        restorationUnits = filterSearch.unitTypes
+        return Choices(filters, record, filterSearch.lr, d.frame)
+    }
+
+    /** The third pass: [choices] coded under the final frame header. */
+    private fun write(choices: Choices, seq: Av1SequenceHeader, refs: Av1RefSlots): Frame {
+        val filters = choices.filters
         val fh = parseFrameHeader(seq, filters, refs)
-        val w = Av1FrameDecoder(seq, fh, startCdfs(fh, refs), refs)
-        val writer = Av1Replay(record, filters)
-        writer.lrUnits = filterSearch.lr
+        val w = Av1FrameDecoder(seq, fh, startCdfs(fh, refs), refs, choices.buffers)
+        val writer = Av1Replay(choices.record, filters)
+        writer.lrUnits = choices.lr
         w.enc = writer
         val tiles = ArrayList<ByteArray>()
         for (tile in 0 until fh.tileCols * fh.tileRows) {
@@ -173,17 +189,17 @@ internal class Av1Encoder(private val planes: HeifPlanes, private val settings: 
         private set
 
     private var lastRecord: Av1Record? = null
-    private var lastFilterSearch: Av1FilterSearch? = null
-    private var lastBlockSearch: Av1BlockSearch? = null
 
     /**
      * How many reused results the last frame's searches checked under [Av1EncodeSettings.checkReuse]: transform
      * blocks' levels and residuals, and CDEF outputs. For tests that check the checks ran.
      */
-    fun reuseChecks(): Pair<Int, Int> = (lastBlockSearch?.reuseChecks ?: 0) to (lastFilterSearch?.cdefChecks ?: 0)
+    var reuseChecks: Pair<Int, Int> = 0 to 0
+        private set
 
     /** The restoration type of each unit of each plane in the last [encode], null for a plane with none: for tests. */
-    fun restorationUnits(): Array<IntArray?> = lastFilterSearch?.unitTypes ?: arrayOfNulls(3)
+    var restorationUnits: Array<IntArray?> = arrayOfNulls(3)
+        private set
 
     /**
      * How many blocks or transform blocks of the last [encode] used each coding tool, by name: for tests that check a
@@ -313,7 +329,8 @@ internal class Av1Encoder(private val planes: HeifPlanes, private val settings: 
 
 /**
  * The source planes, at the frame decoder's superblock-aligned size: the picture's samples, and past its right and
- * bottom edges its last column and row repeated, which costs little to code where nothing is shown.
+ * bottom edges its last column and row repeated, which costs little to code where nothing is shown. Planes that are
+ * such already, as [HeifPlaneMaker] makes them, are used as they are, since a copy of a photo is 36 MB (#243).
  */
 @OptIn(ExperimentalHeifCodecApi::class)
 internal class Av1Source(p: HeifPlanes, d: Av1FrameDecoder) {
@@ -328,12 +345,23 @@ internal class Av1Source(p: HeifPlanes, d: Av1FrameDecoder) {
         val rows = d.planeHeight[plane]
         val src = p.planes[plane]
         val srcStride = p.strides[plane]
+        if (srcStride == stride && src.size >= stride * rows && repeatsEdges(src, w, h, stride, rows)) return@Array src
         val out = ShortArray(stride * rows)
         for (y in 0 until rows) {
             val sy2 = minOf(y, h - 1) * srcStride
             for (x in 0 until stride) out[y * stride + x] = src[sy2 + minOf(x, w - 1)]
         }
         out
+    }
+
+    /** Whether every sample of [plane] past [w] and [h] is the one its last column and row repeated give. */
+    private fun repeatsEdges(plane: ShortArray, w: Int, h: Int, stride: Int, rows: Int): Boolean {
+        for (y in 0 until rows) {
+            val row = y * stride
+            val from = minOf(y, h - 1) * stride
+            for (x in (if (y < h) w else 0) until stride) if (plane[row + x] != plane[from + minOf(x, w - 1)]) return false
+        }
+        return true
     }
 
     /** The shown width and height of [plane]. */

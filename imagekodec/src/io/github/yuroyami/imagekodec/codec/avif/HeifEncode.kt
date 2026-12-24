@@ -84,6 +84,9 @@ internal object HeifEncode {
      */
     private fun padsOddSizes(encoder: HeifEncoder): Boolean = encoder !is CoreAv1
 
+    /** The block size the planes for [encoder] are made whole to: the core's AV1 encoder then works on them without a copy. */
+    private fun planeBlock(encoder: HeifEncoder): Int = if (encoder is CoreAv1) CoreAv1.BLOCK else 1
+
     const val NEEDS_HEIC_SEQUENCE = "HEIC image sequences need a sequence encoder for 'hvc1', and the registered one codes still pictures only"
 
     /** The timescale of a sequence's track: milliseconds, the unit of [KiteFrame.delayMillis]. */
@@ -136,7 +139,7 @@ internal object HeifEncode {
         val alphaSamples = ArrayList<HeifCodedSample>()
         for (source in sources) {
             cancel?.invoke()
-            val maker = HeifPlaneMaker(source, depth, lossless, subX, subY, gray)
+            val maker = HeifPlaneMaker(source, depth, lossless, subX, subY, gray, planeBlock(encoder))
             colourSamples += colourCoder.encode(maker.colour(0, 0, cw, ch), cancel)
             if (alphaCoder != null) alphaSamples += alphaCoder.encode(maker.alpha(0, 0, cw, ch), cancel)
         }
@@ -258,7 +261,7 @@ internal object HeifEncode {
             val lossless = options.lossless
             val subX = if (gray || lossless || options.chroma == HeifChroma.Yuv444) 0 else 1
             val subY = if (gray || lossless || options.chroma != HeifChroma.Yuv420) 0 else 1
-            val maker = HeifPlaneMaker(source, depth, lossless, subX, subY)
+            val maker = HeifPlaneMaker(source, depth, lossless, subX, subY, block = planeBlock(encoder))
             val icc = metadata.icc
             // sRGB as libavif and libheif write it: BT.709 primaries, the sRGB curve, BT.601's matrix,
             // full range; the identity matrix for lossless colour. With an ICC profile, which gives the

@@ -62,7 +62,7 @@ class Av1ReuseCheckTest {
         )) {
             val encoder = Av1Encoder(input, Av1EncodeSettings(120, effort, null, checkReuse = true), null)
             encoder.encode()
-            val (blocks, _) = encoder.reuseChecks()
+            val (blocks, _) = encoder.reuseChecks
             assertTrue(blocks > 100, "effort $effort: only $blocks kept results were checked")
         }
     }
@@ -73,7 +73,7 @@ class Av1ReuseCheckTest {
         for ((scene, q) in listOf(PhotoScenes.bokeh(256, 192) to 40, PhotoScenes.landscape(256, 192) to 90)) {
             val encoder = Av1Encoder(planes(scene.bitmap, subsampled = true), Av1EncodeSettings(q, 2, null, checkReuse = true), null)
             encoder.encode()
-            val (_, cdef) = encoder.reuseChecks()
+            val (_, cdef) = encoder.reuseChecks
             assertEquals(1, cdef, "${scene.name}: the CDEF output was checked $cdef times")
             val f = encoder.chosenFilters!!
             assertTrue(f.cdefBits > 0 && (0 until (1 shl f.cdefBits)).any { f.cdefY[it] != f.cdefUv[it] }, "${scene.name}: ${f.cdefY.toList()}, ${f.cdefUv.toList()}")

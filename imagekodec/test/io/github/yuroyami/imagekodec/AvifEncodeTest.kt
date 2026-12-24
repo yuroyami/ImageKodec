@@ -2,9 +2,13 @@ package io.github.yuroyami.imagekodec
 
 import io.github.yuroyami.imagekodec.codec.avif.Av1EncodeSettings
 import io.github.yuroyami.imagekodec.codec.avif.Av1Encoder
+import io.github.yuroyami.imagekodec.codec.avif.Av1HeifEncoder
 import io.github.yuroyami.imagekodec.codec.avif.AvifContainer
 import io.github.yuroyami.imagekodec.codec.avif.AvifItem
 import io.github.yuroyami.imagekodec.codec.avif.AvifProperty
+import io.github.yuroyami.imagekodec.codec.avif.CoreAv1
+import io.github.yuroyami.imagekodec.codec.avif.HeifPlaneMaker
+import io.github.yuroyami.imagekodec.codec.avif.HeifRgbSource
 import io.github.yuroyami.imagekodec.codec.avif.fourccName
 import kotlin.math.abs
 import kotlin.random.Random
@@ -191,6 +195,22 @@ class AvifEncodeTest {
         assertEquals(w to h, out.width to out.height)
         assertEquals(0, b.argb.indices.count { ((b.argb[it] xor out.argb[it]) and 0x8000) != 0 }, "${w}x$h: pixels on the wrong side of gray")
         return file.size
+    }
+
+    /** The core's encoder takes planes made whole to its superblocks without a copy, and writes what it writes for others (#243). */
+    @OptIn(ExperimentalHeifCodecApi::class)
+    @Test
+    fun planesMadeWholeCodeAsTheOthersDo() {
+        val source = HeifRgbSource(photo(75, 37, alpha = true))
+        val parameters = HeifEncodeParameters(quality = 60, lossless = false, effort = 2)
+        for ((subX, subY) in listOf(0 to 0, 1 to 0, 1 to 1)) {
+            val plain = HeifPlaneMaker(source, 8, false, subX, subY)
+            val whole = HeifPlaneMaker(source, 8, false, subX, subY, block = CoreAv1.BLOCK)
+            for ((a, b) in listOf(plain.colour(0, 0, 75, 37) to whole.colour(0, 0, 75, 37), plain.alpha(0, 0, 75, 37) to whole.alpha(0, 0, 75, 37))) {
+                assertEquals(75 to 128, a.strides[0] to b.strides[0])
+                assertContentEquals(Av1HeifEncoder.encode(a, parameters, null).data, Av1HeifEncoder.encode(b, parameters, null).data, "$subX $subY")
+            }
+        }
     }
 
     /** Two flat halves, translucent, which code fast. */

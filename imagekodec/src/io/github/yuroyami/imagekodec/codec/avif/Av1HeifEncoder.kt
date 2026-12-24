@@ -10,10 +10,15 @@ import io.github.yuroyami.imagekodec.HeifSequenceEncoder
 
 /**
  * The core's own AV1 encoder, or a test's wrapper of it, to [HeifEncode]: it codes a picture of odd size with subsampled
- * chroma as it is, its chroma rounded up (#243).
+ * chroma as it is, its chroma rounded up, and uses planes made whole to [BLOCK] as they are ([Av1Source]) (#243).
  */
 @OptIn(ExperimentalHeifCodecApi::class)
-internal interface CoreAv1 : HeifEncoder
+internal interface CoreAv1 : HeifEncoder {
+    companion object {
+        /** The side of the superblocks [Av1Encoder] codes. */
+        const val BLOCK = 64
+    }
+}
 
 /**
  * The core's AV1 encoder ([Av1Encoder]) as the HEIF encoder of `av01` items (#176): the AVIF of AV1 Image File

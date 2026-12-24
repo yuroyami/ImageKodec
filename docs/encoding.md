@@ -452,7 +452,8 @@ What the encoder writes:
   16384 wide, 8704 high), is a `grid` of items of 512 by 512. `tileSize = null` writes one frame there too.
 - `tileSize = 512`, or another size, asks for a `grid`. The tile runner encodes its items in parallel, and
   the encoder needs less memory: a photo of 12 megapixels encodes at effort 1 in a JVM heap of 160 MB, where
-  one frame needs about 340 MB. The file is larger, by 5 to 20 percent for photos, and the source of
+  one frame needs about 240 MB, 48 MB of either being the bitmap itself. Prefer the grid for large photos on
+  Android, whose apps often have 256 MB in all. The file is larger, by 5 to 20 percent for photos, and the source of
   Firefox's AVIF parser lists `grid` and `clap` as unsupported (#243). A grid of odd size with subsampled
   chroma has an even size and a `clap`, which MIAF and libavif ask for.
 

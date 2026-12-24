@@ -83,7 +83,8 @@ reviewable in the diff.
   512. AVIF now writes one coded picture up to AV1 level 6.0, where it wrote a grid for a picture over 512
   pixels, and a picture of odd size keeps that size without a `clap` box. ffmpeg 6.1 opens no AVIF grid, and
   Firefox's parser lists `grid` and `clap` as unsupported. The files are smaller, but a large picture needs
-  more memory and the tile runner no longer encodes it in parallel: set `tileSize = 512` for the old grid (#243).
+  more memory, about 240 MB of heap for 12 megapixels where the grid takes 160, and the tile runner no
+  longer encodes it in parallel: set `tileSize = 512` for the old grid (#243).
 - `encodeAvif` turns on the screen content tools by the share of blocks that are not flat, so a page of
   text with wide margins gets them, and looks for repeated blocks in pictures up to 8,912,896 pixels, up
   from 4,194,304. A synthetic page of 2880 by 1800 takes 26 KB in place of 92 KB (#243).

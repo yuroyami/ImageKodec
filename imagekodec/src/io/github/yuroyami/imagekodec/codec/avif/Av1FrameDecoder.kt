@@ -12,7 +12,11 @@ import io.github.yuroyami.imagekodec.codec.avif.Av1Cdfs.Companion as C
  * specification keeps, and the tile decode of sections 5.11 and 7.11 to 7.13. The names
  * follow the specification's own, in camel case, so each step can be read beside it.
  */
-internal class Av1FrameDecoder(val seq: Av1SequenceHeader, val fh: Av1FrameHeader, startCdfs: Av1Cdfs, val refs: Av1RefSlots) {
+internal class Av1FrameDecoder(
+    val seq: Av1SequenceHeader, val fh: Av1FrameHeader, startCdfs: Av1Cdfs, val refs: Av1RefSlots,
+    /** The [frame] of another decoder of the same size that is done with it, to use again; a frame of its own when null. */
+    reuse: Array<ShortArray>? = null,
+) {
 
     val bitDepth = seq.bitDepth
     val numPlanes = seq.numPlanes
@@ -41,7 +45,7 @@ internal class Av1FrameDecoder(val seq: Av1SequenceHeader, val fh: Av1FrameHeade
             val sy = if (p > 0) subY else 0
             planeWidth[p] = (miStride * 4) shr sx
             planeHeight[p] = (miRowsAligned * 4) shr sy
-            ShortArray(planeWidth[p] * planeHeight[p])
+            reuse?.get(p) ?: ShortArray(planeWidth[p] * planeHeight[p])
         }
     }
 

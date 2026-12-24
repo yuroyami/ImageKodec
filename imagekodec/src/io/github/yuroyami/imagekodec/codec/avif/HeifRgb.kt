@@ -102,6 +102,8 @@ internal class HeifPlaneMaker(
     val subY: Int,
     /** Whether to code luma alone: the source's own grayness, or a sequence's, which every frame shares (#177). */
     private val gray: Boolean = source.gray,
+    /** The side of the luma blocks the planes have room for whole, a power of 2: past the picture, its last column and row repeated. */
+    private val block: Int = 1,
 ) {
     private val max = (1 shl depth) - 1
     private val table: IntArray? = if (lossless && !source.narrow) nearestDecode16(depth) else null
@@ -122,27 +124,33 @@ internal class HeifPlaneMaker(
         val g = IntArray(pw)
         val b = IntArray(pw)
         val a = IntArray(pw)
-        val luma = ShortArray(w * h)
+        val stride = whole(w)
+        val rows = whole(h)
+        val luma = ShortArray(stride * rows)
         if (gray) {
             for (y in 0 until h) {
                 source.row(y0 + y, x0, w, r, g, b, a)
-                for (x in 0 until w) luma[y * w + x] = quantize(g[x]).toShort()
+                for (x in 0 until w) luma[y * stride + x] = quantize(g[x]).toShort()
             }
-            return HeifPlanes(w, h, depth, depth, 0, 0, arrayOf(luma), intArrayOf(w), true)
+            repeatEdges(luma, w, h, stride)
+            return HeifPlanes(w, h, depth, depth, 0, 0, arrayOf(luma), intArrayOf(stride), true)
         }
-        val cb = ShortArray(cw * ch)
-        val cr = ShortArray(cw * ch)
+        val chromaStride = (stride + sx) shr sx
+        val chromaRows = (rows + sy) shr sy
+        val cb = ShortArray(chromaStride * chromaRows)
+        val cr = ShortArray(chromaStride * chromaRows)
         if (lossless) {
             for (y in 0 until h) {
                 source.row(y0 + y, x0, w, r, g, b, a)
                 for (x in 0 until w) {
-                    val at = y * w + x
+                    val at = y * stride + x
                     luma[at] = quantize(g[x]).toShort()
                     cb[at] = quantize(b[x]).toShort()
                     cr[at] = quantize(r[x]).toShort()
                 }
             }
-            return HeifPlanes(w, h, depth, depth, 0, 0, arrayOf(luma, cb, cr), intArrayOf(w, w, w), true)
+            for (p in arrayOf(luma, cb, cr)) repeatEdges(p, w, h, stride)
+            return HeifPlanes(w, h, depth, depth, 0, 0, arrayOf(luma, cb, cr), intArrayOf(stride, stride, stride), true)
         }
         // Chroma at 16 bits, signed, summed over each block until its last row is in.
         val sumCb = IntArray(cw)
@@ -153,12 +161,12 @@ internal class HeifPlaneMaker(
             source.row(y0 + y, x0, pw, r, g, b, a)
             for (x in 0 until pw) {
                 val y16 = (KR * r[x] + KG * g[x] + KB * b[x] + 16384) shr 15
-                if (x < w && y < h) luma[y * w + x] = quantize(y16).toShort()
+                if (x < w && y < h) luma[y * stride + x] = quantize(y16).toShort()
                 sumCb[x shr sx] += ((b[x] - y16) * CB + 16384) shr 15
                 sumCr[x shr sx] += ((r[x] - y16) * CR + 16384) shr 15
             }
             if (((y + 1) and ((1 shl sy) - 1)) == 0) {
-                val row = (y shr sy) * cw
+                val row = (y shr sy) * chromaStride
                 for (x in 0 until cw) {
                     cb[row + x] = (half + roundDiv(sumCb[x] * max, n * 65535)).coerceIn(0, max).toShort()
                     cr[row + x] = (half + roundDiv(sumCr[x] * max, n * 65535)).coerceIn(0, max).toShort()
@@ -167,7 +175,19 @@ internal class HeifPlaneMaker(
                 sumCr.fill(0)
             }
         }
-        return HeifPlanes(w, h, depth, depth, sx, sy, arrayOf(luma, cb, cr), intArrayOf(w, cw, cw), true)
+        repeatEdges(luma, w, h, stride)
+        repeatEdges(cb, cw, ch, chromaStride)
+        repeatEdges(cr, cw, ch, chromaStride)
+        return HeifPlanes(w, h, depth, depth, sx, sy, arrayOf(luma, cb, cr), intArrayOf(stride, chromaStride, chromaStride), true)
+    }
+
+    /** [size] rounded up to whole blocks. */
+    private fun whole(size: Int): Int = (size + block - 1) and -block
+
+    /** Fills [plane] past its [w] by [h] samples with the last of each row, then with the last row. */
+    private fun repeatEdges(plane: ShortArray, w: Int, h: Int, stride: Int) {
+        for (y in 0 until h) plane.fill(plane[y * stride + w - 1], y * stride + w, (y + 1) * stride)
+        for (y in h until plane.size / stride) plane.copyInto(plane, y * stride, (h - 1) * stride, h * stride)
     }
 
     /** The alpha of the window of [w] by [h] at ([x0], [y0]), one full-range plane. */
@@ -176,12 +196,14 @@ internal class HeifPlaneMaker(
         val g = IntArray(w)
         val b = IntArray(w)
         val a = IntArray(w)
-        val plane = ShortArray(w * h)
+        val stride = whole(w)
+        val plane = ShortArray(stride * whole(h))
         for (y in 0 until h) {
             source.row(y0 + y, x0, w, r, g, b, a)
-            for (x in 0 until w) plane[y * w + x] = quantize(a[x]).toShort()
+            for (x in 0 until w) plane[y * stride + x] = quantize(a[x]).toShort()
         }
-        return HeifPlanes(w, h, depth, depth, 0, 0, arrayOf(plane), intArrayOf(w), true)
+        repeatEdges(plane, w, h, stride)
+        return HeifPlanes(w, h, depth, depth, 0, 0, arrayOf(plane), intArrayOf(stride), true)
     }
 
     companion object {
