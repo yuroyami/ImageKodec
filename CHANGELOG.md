@@ -56,6 +56,8 @@ reviewable in the diff.
   rows above the damage. Group 3 with EOL codes goes on at the next EOL and repeats the last good row
   in place of a lost one. `CcittFax.decodeStrict`, which is new, refuses such data as before. TIFF
   files still refuse it (#203).
+- `probe` takes 4 MB for a GIF with a colour profile of 4 MB, where it took 79 MB, and does not collect a
+  second profile (#311).
 - `encodeGif` stores only the rectangle that changes from frame to frame, with unchanged pixels
   transparent. A 400 by 300 animation of 40 frames in which a small square moves takes 43 KB, where
   it took 1,436 KB (#290).

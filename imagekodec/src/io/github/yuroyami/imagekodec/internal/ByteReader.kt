@@ -42,6 +42,13 @@ internal class ByteReader(private val data: ByteArray, var pos: Int = 0) {
         return out
     }
 
+    /** The next [n] bytes, into [out] from [at] on. */
+    fun copyInto(out: ByteArray, at: Int, n: Int) {
+        require(n)
+        data.copyInto(out, at, pos, pos + n)
+        pos += n
+    }
+
     fun skip(n: Int) {
         require(n)
         pos += n

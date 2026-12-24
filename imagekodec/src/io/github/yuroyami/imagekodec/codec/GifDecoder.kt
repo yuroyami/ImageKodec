@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec.codec
 
+import io.github.yuroyami.imagekodec.codec.GifLooping.subBlocks
 import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.keptPixels
@@ -127,7 +128,7 @@ internal object GifDecoder {
                     guard.add(width.toLong() * height)
 
                     val minCodeSize = r.u8()
-                    val compressed = readSubBlocks(r)
+                    val compressed = r.subBlocks()
                     var indices = lzwDecode(compressed, minCodeSize, fw * fh)
                     if (interlaced) indices = deinterlace(indices, fw, fh)
 
@@ -245,25 +246,6 @@ internal object GifDecoder {
                 ((raw[i * 3 + 1].toInt() and 0xFF) shl 8) or
                 (raw[i * 3 + 2].toInt() and 0xFF)
         }
-    }
-
-    private fun readSubBlocks(r: ByteReader): ByteArray {
-        val parts = ArrayList<ByteArray>()
-        var total = 0
-        while (true) {
-            val len = r.u8()
-            if (len == 0) break
-            val part = r.bytes(len)
-            parts.add(part)
-            total += len
-        }
-        val out = ByteArray(total)
-        var at = 0
-        for (p in parts) {
-            p.copyInto(out, at)
-            at += p.size
-        }
-        return out
     }
 
     private fun skipSubBlocks(r: ByteReader) {

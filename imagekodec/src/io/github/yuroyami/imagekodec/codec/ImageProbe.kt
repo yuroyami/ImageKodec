@@ -273,7 +273,7 @@ internal object ImageProbe {
                             }
                             skipSubBlocks(r)
                         } else if (label == 0xFF) {              // application
-                            GifLooping.readApplication(r) { if (icc == null) icc = it }?.let { loops = it }
+                            GifLooping.readApplication(r, if (icc == null) { data -> icc = data } else null)?.let { loops = it }
                         } else {
                             skipSubBlocks(r)
                         }

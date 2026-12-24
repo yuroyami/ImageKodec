@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec
 import io.github.yuroyami.imagekodec.GifFiles.Frame
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -107,5 +108,21 @@ class GifProbeTest {
         // Inside the screen descriptor, the colour table, the graphic control and the image descriptor.
         for (n in listOf(8, 12, 20, 27, 34, 42)) assertFailsWith<ImageDecodeException>("cut at $n") { ImageKodec.probe(gif.copyOf(n)) }
         assertEquals(1, ImageKodec.probe(gif.copyOf(gif.size - 4)).frameCount)
+    }
+
+    // --- the ICC profile (#311) -------------------------------------------------
+
+    @Test
+    fun theFirstProfileIsKept() {
+        fun profile(size: Int, seed: Int) = ByteArray(size) { (it * seed + (it shr 8)).toByte() }
+        fun extension(name: String, data: ByteArray) = byteArrayOf(0x21, 0xFF.toByte(), 11) + name.encodeToByteArray() + GifFiles.subBlocks(data)
+        val gif = GifFiles.gif(4, 4, listOf(solid(4, 4)))
+        val at = 13 + 3 * 4
+        for (size in listOf(1, 255, 256, 3000)) {
+            val first = profile(size, 7)
+            val file = gif.copyOf(at) + extension("ICCRGBG1012", first) + extension("ICCRGBG1012", profile(900, 11)) + gif.copyOfRange(at, gif.size)
+            assertContentEquals(first, ImageKodec.probe(file).colorProfile?.icc, "$size bytes")
+            assertContentEquals(first, ImageKodec.readMetadata(file).icc, "$size bytes, metadata")
+        }
     }
 }
