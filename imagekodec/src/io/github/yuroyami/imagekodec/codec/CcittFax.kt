@@ -509,6 +509,9 @@ internal object CcittFaxTables {
 
 /* ─── 1D run decoder ──────────────────────────────────────────────────────── */
 
+/** The codes of a run that passes its row, after which only damage makes more of them. */
+private const val MAX_CODES_PAST_ROW = 100
+
 /**
  * Decode one run (white or black). Walks the makeup chain: a run > 63 is
  * encoded as one or more makeup codes (each a multiple of 64) followed by
@@ -516,18 +519,22 @@ internal object CcittFaxTables {
  *
  * Returns the run length, or -1 if decoding failed. Returns Int.MIN_VALUE
  * on EOL (caller decides whether that's expected).
+ *
+ * A run may take as many makeup codes as [cols], the row width, needs (#267). Group 4 clips a run that
+ * passes the row, so one that does is still read, up to [MAX_CODES_PAST_ROW] codes in all.
  */
-internal fun decodeRun(reader: BitReader, isWhite: Boolean): Int {
+private fun decodeRun(reader: BitReader, isWhite: Boolean, cols: Int): Int {
     val codes = if (isWhite) CcittFaxTables.whiteRuns else CcittFaxTables.blackRuns
     var total = 0
-    repeat(100) {
+    var read = 0
+    while (true) {
         val value = codes.decode(reader)
         if (value == CcittFaxTables.VALUE_EOL) return Int.MIN_VALUE
         if (value < 0) return -1
         total += value
         if (value < 64) return total
+        if (++read >= MAX_CODES_PAST_ROW && total > cols) return -1
     }
-    return -1
 }
 
 /* ─── Rows as changing elements ───────────────────────────────────────────── */
@@ -743,8 +750,8 @@ private fun decodeOneG4Row(reader: BitReader, reference: Changes, coding: Change
                 // color unchanged
             }
             CcittFaxTables.MODE_HORIZONTAL -> {
-                val r1 = decodeRun(reader, a0Color == 0)
-                val r2 = decodeRun(reader, a0Color != 0)
+                val r1 = decodeRun(reader, a0Color == 0, cols)
+                val r2 = decodeRun(reader, a0Color != 0, cols)
                 if (r1 < 0 || r2 < 0) return "has an invalid run"
                 val start1 = maxOf(a0, 0)
                 if (exact && (r1 > cols - start1 || r2 > cols - start1 - r1)) return "has horizontal runs past $cols pixels"
@@ -1020,7 +1027,7 @@ private fun decodeOneG3Row(reader: BitReader, line: Changes): String? {
             color = exit and 1
             continue
         }
-        val run = decodeRun(reader, color == 0)
+        val run = decodeRun(reader, color == 0, cols)
         if (run < 0) return "ends after $pos of $cols pixels"
         if (run > cols - pos) return "has a run past $cols pixels"
         line.fill(pos + run, color)

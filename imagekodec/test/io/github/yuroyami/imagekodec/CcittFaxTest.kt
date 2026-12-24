@@ -70,4 +70,36 @@ class CcittFaxTest {
         val e = assertFailsWith<ImageDecodeException> { CcittFax.decode(data, k = -1, options = options(columns = 1 shl 20)) }
         assertTrue(e.message!!.contains("pixels"), "message should name the problem: ${e.message}")
     }
+
+    /**
+     * T.4 codes a long run as makeup codes of up to 2560 pixels and a terminating code, and a blank row of
+     * Group 3 is one run, so a row of 300,000 pixels takes 117 of them. The decoder read 100 at most (#267).
+     */
+    @Test
+    fun aRunTakesAsManyMakeupCodesAsItsRowNeeds() {
+        val makeup = "000000011111" // 2560 pixels of either colour
+        for (width in listOf(250_000, 252_160, 254_720, 300_000, 1 shl 20)) {
+            // All makeup codes, with 64s and a terminating 0 or 32 for the rest of the width, black after an empty white run.
+            val rest = width % 2560
+            check(rest % 64 == 0 || rest % 64 == 16 || rest % 64 == 32)
+            val black = makeup.repeat(width / 2560) + "0000001111".repeat(rest / 64) +
+                mapOf(0 to "0000110111", 16 to "0000010111", 32 to "000001101010").getValue(rest % 64)
+            val row = "00110101$black"
+            val stride = (width + 7) / 8
+            // Group 4: the horizontal mode, and then a row like it.
+            assertContentEquals(ByteArray(2 * stride) { -1 }, CcittFax.decodeStrict(faxBits("001" + row + "11"), -1, options(width, 2).copy(blackIs1 = true)), "G4 $width")
+            assertContentEquals(ByteArray(2 * stride) { -1 }, CcittFax.decodeStrict(faxBits(row + row), 0, options(width, 2).copy(blackIs1 = true)), "G3 $width")
+            val tiff = ImageKodec.decode(faxTiff(faxBits(row), 3, width = width, height = 1))
+            assertTrue(tiff.argb.all { it == gray(0) }, "TIFF $width")
+        }
+    }
+
+    /** Makeup codes that never end pass the row and stop there. */
+    @Test
+    fun makeupCodesWithoutEndStop() {
+        val endless = faxBits("001" + "00110101" + "000000011111".repeat(200_000))
+        assertContentEquals(byteArrayOf(), CcittFax.decode(endless, -1, options(300_000, 1)))
+        assertFailsWith<ImageDecodeException> { CcittFax.decodeStrict(endless, -1, options(300_000, 1)) }
+        assertFailsWith<ImageDecodeException> { CcittFax.decodeStrict(faxBits("000000011111".repeat(200_000)), 0, options(300_000, 1)) }
+    }
 }
