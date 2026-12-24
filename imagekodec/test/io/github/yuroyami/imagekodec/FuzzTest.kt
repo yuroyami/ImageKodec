@@ -263,6 +263,11 @@ class FuzzTest {
             KiteAnimation(9, 7, listOf(KiteFrame(sample(9, 7), 40, 4), KiteFrame(KiteBitmap(9, 7, sample(9, 7).argb.reversedArray()), 50, 5)), loopCount = 0),
             PngEncodeOptions(interlace = true),
         ),
+        // Run-length BMP, a bilevel palette and 16-bit fields (#297).
+        "bmp-rle8" to ImageKodec.encodeBmp(runs(), BmpEncodeOptions(bitsPerPixel = 8, rle = true)),
+        "bmp-rle4" to ImageKodec.encodeBmp(runs(), BmpEncodeOptions(bitsPerPixel = 4, rle = true)),
+        "bmp-bilevel" to ImageKodec.encodeBmp(KiteBitmap(11, 3, IntArray(33) { if (it % 3 == 0) -1 else 0xFF shl 24 }), BmpEncodeOptions(bitsPerPixel = 1)),
+        "bmp-bitfields16" to bitfieldsSeed(),
     )
 
     /** The features of the AV1 stream [data] that a decoder turns on from several fields that agree. */
@@ -313,6 +318,16 @@ class FuzzTest {
         }
         val needed = setOf("grid", "iovl", "sato", "iden", "film grain", "tiles", "tile group OBU", "superres", "segmentation")
         assertEquals(emptySet(), needed - used)
+    }
+
+    /** Runs and mixed pixels in seven opaque colours, for both kinds of run-length record. */
+    private fun runs() = KiteBitmap(19, 6, IntArray(114) { argb(0xFF, if (it % 19 < 8) 40 else (it * it % 7) * 36, 80, 120) })
+
+    /** A 5 by 3 BMP of 16 bits a pixel, 5-6-5 by the masks after its 40-byte header. */
+    private fun bitfieldsSeed(): ByteArray {
+        fun le(vararg v: Int) = ByteArray(v.size * 4) { (v[it / 4] ushr (it % 4 * 8)).toByte() }
+        return byteArrayOf('B'.code.toByte(), 'M'.code.toByte()) + le(66 + 36, 0, 66, 40, 5, 3, 1 or (16 shl 16), 3, 36, 0, 0, 0, 0, 0xF800, 0x07E0, 0x001F) +
+            ByteArray(36) { (it * 53).toByte() }
     }
 
     private fun malformedCorpus(): List<Pair<String, ByteArray>> = listOf(
