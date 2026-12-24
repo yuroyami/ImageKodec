@@ -340,6 +340,8 @@ reviewable in the diff.
   a profile is now left out, and a gray picture keeps its gray profile in a gray JPEG or PNG (#283).
 - `encodePng(animation)` wrote a frame delay near `Int.MAX_VALUE` as 131 seconds and cut any other above 65,535
   seconds, the most an APNG holds. It now throws `IllegalArgumentException` for both (#299).
+- A BMP with a V4 or V5 header and no bit fields was read by the mask fields of the header, which do not count
+  there, so it could come out in wrong colours or fully transparent (#285).
 
 ## [0.5.0] - 2026-12-14
 

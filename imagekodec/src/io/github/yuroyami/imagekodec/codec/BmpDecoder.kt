@@ -153,8 +153,8 @@ internal object BmpDecoder {
         }
 
         // --- channel masks ------------------------------------------------------
-        // V2 and later store them in the header; a plain BITMAPINFOHEADER puts them
-        // straight after it, before the palette.
+        // Only a BI_BITFIELDS file has any: Microsoft calls the mask fields of a V4 or V5
+        // header valid under that compression alone, and BI_RGB has fixed layouts (#285).
         var maskR = 0; var maskG = 0; var maskB = 0; var maskA = 0
         val bitfields = compression == BI_BITFIELDS || compression == BI_ALPHABITFIELDS
         // V2/V3/V4/V5 carry the masks as header fields at offset 40. A plain
@@ -162,7 +162,7 @@ internal object BmpDecoder {
         // entirely) puts them straight after the header instead, before the palette.
         val masksInHeader = dibSize == 52 || dibSize == 56 || dibSize >= 108
         var inlineMaskBytes = 0
-        if (masksInHeader) {
+        if (bitfields && masksInHeader) {
             r.pos = dibStart + 40
             maskR = r.u32le().toInt(); maskG = r.u32le().toInt(); maskB = r.u32le().toInt()
             if (dibSize != 52) maskA = r.u32le().toInt()
@@ -175,7 +175,7 @@ internal object BmpDecoder {
                 inlineMaskBytes = 16
             }
         }
-        val inferredAlpha = bpp == 32 && compression == BI_RGB && maskA == 0
+        val inferredAlpha = bpp == 32 && compression == BI_RGB
         if ((maskR or maskG or maskB) == 0) {
             // Defaults for BI_RGB (and for a BI_BITFIELDS file that left them blank).
             when (bpp) {

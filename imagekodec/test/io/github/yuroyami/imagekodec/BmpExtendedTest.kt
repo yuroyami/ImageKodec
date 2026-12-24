@@ -342,4 +342,28 @@ class BmpExtendedTest {
             assertTrue(info.isDecodable, "$name decodable")
         }
     }
+
+    /** The mask fields of a V4 or V5 header count only under BI_BITFIELDS; BI_RGB has fixed layouts (#285). */
+    @Test
+    fun masksInTheHeaderAreIgnoredWithoutBitfields() {
+        val argbMasks = listOf(0xFF0000, 0xFF00, 0xFF, 0xFF shl 24)
+        fun wide(vararg pixel: Int) = ByteArray(16 * pixel.size) { pixel[it % pixel.size].toByte() }
+        val c = argb(0xFF, 0xC8, 0x14, 0x0A)
+        for (header in intArrayOf(56, 108, 124)) {
+            fun file(bpp: Int, masks: List<Int>, pixels: ByteArray) = ImageKodec.decode(dib(dibSize = header, width = 4, height = 4, bpp = bpp, headerMasks = masks, pixelData = pixels))
+            // The values Pillow, ImageMagick and ffmpeg read.
+            for ((name, bitmap, want) in listOf(
+                Triple("unused fourth bytes of 0", file(32, argbMasks, wide(10, 20, 200, 0)), c),
+                Triple("red and blue swapped", file(32, listOf(0xFF, 0xFF00, 0xFF0000, 0), wide(10, 20, 200, 0)), c),
+                Triple("5-6-5 masks over 5-5-5", file(16, listOf(0xF800, 0x7E0, 0x1F, 0), wide(0x43, 0x7D)), argb(0xFF, 0xFF, 0x52, 0x19)),
+                // A fourth byte in use is alpha, as it is under a BITMAPINFOHEADER.
+                Triple("alpha in the fourth byte", file(32, listOf(0, 0, 0, 0), wide(10, 20, 200, 128)), argb(0x80, 0xC8, 0x14, 0x0A)),
+            )) {
+                for (p in bitmap.argb) assertEquals(want, p, "$name under a header of $header bytes")
+            }
+            // Under BI_BITFIELDS the same masks count, and so does an alpha of 0 (#43).
+            val explicit = ImageKodec.decode(dib(dibSize = header, width = 4, height = 4, bpp = 32, compression = 3, headerMasks = argbMasks, pixelData = wide(10, 20, 200, 0)))
+            assertEquals(argb(0, 0xC8, 0x14, 0x0A), explicit[0, 0])
+        }
+    }
 }
