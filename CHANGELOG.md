@@ -270,6 +270,8 @@ reviewable in the diff.
 - The alpha image of an AVIF or HEIC overlay (`iovl`) multiplies the opacity of its canvas. It was
   ignored, so the picture decoded opaque (#248).
 - `probe` reports `hasAlpha` for an overlay (`iovl`) whose canvas colour is not opaque (#249).
+- A gray AVIF or HEIC grid with tiles of an odd width or height decodes. It was refused for chroma that
+  it does not have (#250).
 
 ## [0.5.0] - 2026-12-14
 

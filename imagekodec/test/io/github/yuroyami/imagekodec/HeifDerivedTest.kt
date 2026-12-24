@@ -291,4 +291,24 @@ class HeifDerivedTest {
             assertEquals(if (fillAlpha < 65535) 4 else 3, ImageKodec.decode16(f).channels, what)
         }
     }
+
+    @Test
+    fun aGrayGridMayHaveTilesOfAnOddSize() {
+        // AV1 codes a subsampling of 1 for gray, which has no chroma for it to apply to.
+        fun tile(k: Int) = KiteBitmap(17, 19, IntArray(17 * 19) { i -> 0xFF000000.toInt() or ((i * 3 + k * 40) and 0xFF) * 0x010101 })
+        val grid = file {
+            add(1, "grid", HeifParts.grid(2, 2, 34, 38), listOf(ispe(34, 38)))
+            for (k in 0 until 4) add(2 + k, lossless(tile(k)))
+            references += Triple("dimg", 1L, longArrayOf(2, 3, 4, 5))
+        }
+        assertShows(KiteBitmap(34, 38, IntArray(34 * 38) { i -> tile(i / 34 / 19 * 2 + i % 34 / 17)[i % 34 % 17, i / 34 % 19] }), grid, "gray grid")
+        // With chroma an odd tile is still refused, as MIAF 7.3.11.4.2 asks.
+        val coded = HeifParts.coded(ImageKodec.encodeAvif(KiteBitmap(17, 19, IntArray(17 * 19) { 0xFF000000.toInt() or it * 0x030507 }), 90))
+        val colour = file {
+            add(1, "grid", HeifParts.grid(1, 2, 34, 19), listOf(ispe(34, 19)))
+            for (id in 2..3) add(id, coded)
+            references += Triple("dimg", 1L, longArrayOf(2, 3))
+        }
+        assertFailsWith<ImageDecodeException> { ImageKodec.decode(colour) }
+    }
 }

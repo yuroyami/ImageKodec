@@ -379,4 +379,14 @@ class AvifOracleTest {
             assertTrue(worst <= 2, "$name differs from libheif by $worst")
         }
     }
+
+    @Test
+    fun aGrayGridOfOddTiles() {
+        assumeTrue("libavif, libheif or a C compiler not installed", tools())
+        val tiles = List(4) { k ->
+            temp(".png").apply { writeBytes(ImageKodec.encodePng(KiteBitmap(65, 65, IntArray(65 * 65) { i -> 0xFF000000.toInt() or ((i % 65 * 2 + i / 65 + k * 30) and 0xFF) * 0x010101 }))) }.path
+        }
+        check("gray grid of 65x65 tiles", encode("-y", "400", "-g", "2x2", *tiles.toTypedArray()))
+        check("gray 2x1 grid of 65x65 tiles", encode("-y", "400", "-g", "2x1", *tiles.take(2).toTypedArray()))
+    }
 }

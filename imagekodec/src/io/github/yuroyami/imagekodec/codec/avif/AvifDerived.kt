@@ -74,7 +74,8 @@ internal class AvifGrid(val rows: Int, val columns: Int, val width: Int, val hei
             ) {
                 throw ImageDecodeException("AVIF: grid tiles of $tw by $th do not fit a ${grid.width} by ${grid.height} grid")
             }
-            if ((t.subX != 0 && tw % 2 != 0) || (t.subY != 0 && th % 2 != 0)) {
+            // Gray planes keep the subsampling of 1 that AV1 codes for them, with no chroma for it to apply to.
+            if (!t.monochrome && ((t.subX != 0 && tw % 2 != 0) || (t.subY != 0 && th % 2 != 0))) {
                 throw ImageDecodeException("AVIF: grid tiles of $tw by $th with subsampled chroma")
             }
         }
