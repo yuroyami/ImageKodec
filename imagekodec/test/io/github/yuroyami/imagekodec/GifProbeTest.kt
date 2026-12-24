@@ -4,6 +4,7 @@ import io.github.yuroyami.imagekodec.GifFiles.Frame
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /** What [ImageKodec.probe] says of a GIF, held to what the decoder gives. */
@@ -70,5 +71,41 @@ class GifProbeTest {
             }
         }
         assertTrue(opaque > 300, "only $opaque files probe as opaque")
+    }
+
+    // --- cut files (#300) -------------------------------------------------------
+
+    @Test
+    fun everyCutThatDecodesAlsoProbes() {
+        val frames = List(4) { i -> KiteFrame(KiteBitmap(20, 20, IntArray(400) { p -> 0xFF000000.toInt() or ((p * 7919 * (i + 1)) and 0xFCFCFC) }), 100, 10) }
+        val encoded = ImageKodec.encodeGif(KiteAnimation(20, 20, frames, 0))
+        // A local colour table and an application extension between frames are headers a cut can fall in too.
+        val end = 13 + 3 * 4
+        val one = GifFiles.gif(3, 2, listOf(Frame(0, 0, 3, 2, intArrayOf(0, 1, 2, 3, 0, 1), delay = 4))).let { it.copyOfRange(end, it.size - 1) }
+        val local = one.copyOf(17) + byteArrayOf(0x81.toByte()) + ByteArray(12) { (it * 20).toByte() } + one.copyOfRange(18, one.size)
+        val loop = byteArrayOf(0x21, 0xFF.toByte(), 11) + "NETSCAPE2.0".encodeToByteArray() + byteArrayOf(3, 1, 2, 0, 0)
+        val mixed = GifFiles.gif(3, 2, emptyList()).copyOf(end) + one + loop + local + one + byteArrayOf(0x3B)
+        assertEquals(3, ImageKodec.decodeAnimation(mixed).frames.size)
+        for ((name, gif) in listOf("encoded" to encoded, "mixed" to mixed)) {
+            val whole = ImageKodec.probe(gif)
+            var read = 0
+            for (n in 13 until gif.size) {
+                val cut = gif.copyOf(n)
+                val bitmap = try { ImageKodec.decode(cut) } catch (_: ImageDecodeException) { continue }
+                read++
+                val info = ImageKodec.probe(cut)
+                assertEquals(bitmap.width, info.width, "$name cut at $n")
+                assertTrue(info.frameCount in 1..whole.frameCount, "$name cut at $n: ${info.frameCount} frames")
+            }
+            assertTrue(read > gif.size / 4, "$name: decode reads $read cuts of ${gif.size}")
+        }
+    }
+
+    @Test
+    fun aCutBeforeTheFirstFrameHeaderIsCompleteStillThrows() {
+        val gif = GifFiles.gif(3, 2, listOf(Frame(0, 0, 3, 2, intArrayOf(0, 1, 2, 3, 0, 1), delay = 4)))
+        // Inside the screen descriptor, the colour table, the graphic control and the image descriptor.
+        for (n in listOf(8, 12, 20, 27, 34, 42)) assertFailsWith<ImageDecodeException>("cut at $n") { ImageKodec.probe(gif.copyOf(n)) }
+        assertEquals(1, ImageKodec.probe(gif.copyOf(gif.size - 4)).frameCount)
     }
 }

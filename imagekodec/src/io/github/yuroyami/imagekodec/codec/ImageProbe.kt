@@ -232,54 +232,59 @@ internal object ImageProbe {
         var disposal = 0
         var transparentIndex = false
 
-        walk@ while (r.remaining > 0) {
-            when (r.u8()) {
-                0x2C -> {                                    // image descriptor
-                    val left = r.u16le()
-                    val top = r.u16le()
-                    val right = left + r.u16le()
-                    val bottom = top + r.u16le()
-                    if (frames == 0 && screen.isEmpty) {     // no size: the decoder takes the first frame's edge
-                        if (width == 0) width = right
-                        if (height == 0) height = bottom
-                        screen = GifArea(0, 0, width, height)
-                        clear = screen
-                    }
-                    val frame = GifArea(left, top, right, bottom).within(screen)
-                    if (!clear.isEmpty && (transparentIndex || !frame.covers(clear))) alpha = true
-                    clear = when (disposal) {
-                        2 -> frame
-                        3 -> clear
-                        else -> GifArea(0, 0, 0, 0)
-                    }
-                    disposal = 0
-                    transparentIndex = false
-                    val fPacked = r.u8()
-                    if (fPacked and 0x80 != 0) r.skip(3 shl ((fPacked and 0x07) + 1))
-                    r.skip(1)                                // LZW minimum code size
-                    skipSubBlocks(r)                         // compressed data, never decoded
-                    frames++
-                }
-                0x21 -> {                                    // extension
-                    val label = r.u8()
-                    if (label == 0xF9) {                     // graphic control
-                        val size = r.u8()
-                        if (size >= 1) {
-                            val flags = r.u8()
-                            transparentIndex = flags and 0x01 != 0
-                            disposal = (flags ushr 2) and 0x07
-                            r.skip(size - 1)
+        try {
+            walk@ while (r.remaining > 0) {
+                when (r.u8()) {
+                    0x2C -> {                                    // image descriptor
+                        val left = r.u16le()
+                        val top = r.u16le()
+                        val right = left + r.u16le()
+                        val bottom = top + r.u16le()
+                        if (frames == 0 && screen.isEmpty) {     // no size: the decoder takes the first frame's edge
+                            if (width == 0) width = right
+                            if (height == 0) height = bottom
+                            screen = GifArea(0, 0, width, height)
+                            clear = screen
                         }
-                        skipSubBlocks(r)
-                    } else if (label == 0xFF) {              // application
-                        GifLooping.readApplication(r) { if (icc == null) icc = it }?.let { loops = it }
-                    } else {
-                        skipSubBlocks(r)
+                        val frame = GifArea(left, top, right, bottom).within(screen)
+                        if (!clear.isEmpty && (transparentIndex || !frame.covers(clear))) alpha = true
+                        clear = when (disposal) {
+                            2 -> frame
+                            3 -> clear
+                            else -> GifArea(0, 0, 0, 0)
+                        }
+                        disposal = 0
+                        transparentIndex = false
+                        val fPacked = r.u8()
+                        if (fPacked and 0x80 != 0) r.skip(3 shl ((fPacked and 0x07) + 1))
+                        r.skip(1)                                // LZW minimum code size
+                        skipSubBlocks(r)                         // compressed data, never decoded
+                        frames++
                     }
+                    0x21 -> {                                    // extension
+                        val label = r.u8()
+                        if (label == 0xF9) {                     // graphic control
+                            val size = r.u8()
+                            if (size >= 1) {
+                                val flags = r.u8()
+                                transparentIndex = flags and 0x01 != 0
+                                disposal = (flags ushr 2) and 0x07
+                                r.skip(size - 1)
+                            }
+                            skipSubBlocks(r)
+                        } else if (label == 0xFF) {              // application
+                            GifLooping.readApplication(r) { if (icc == null) icc = it }?.let { loops = it }
+                        } else {
+                            skipSubBlocks(r)
+                        }
+                    }
+                    0x3B -> break@walk                           // trailer
+                    else -> break@walk                           // junk: stop, report what we have
                 }
-                0x3B -> break@walk                           // trailer
-                else -> break@walk                           // junk: stop, report what we have
             }
+        } catch (e: ImageDecodeException) {
+            // The data ends inside a header. The frames before it decode, so they count (#300).
+            if (frames == 0) throw e
         }
 
         if (width == 0 || height == 0) throw ImageDecodeException("GIF: zero dimension ${width}x$height")
