@@ -40,7 +40,7 @@ internal object HeifEncode {
         val w = source.width
         val h = source.height
         require(w <= MAX_SIDE && h <= MAX_SIDE && w.toLong() * h <= Budget.MAX_PIXELS) { "HEIF: a picture of $w by $h passes the size a reader accepts" }
-        val tile = options.tileSize
+        val tile = if (options.tileSize == 0) codecTileSize(itemType, w, h) else options.tileSize
         val grid = tile != null && (w > tile || h > tile)
         if (grid) {
             val columns = (w + tile - 1) / tile
@@ -68,6 +68,21 @@ internal object HeifEncode {
         writer.metadata(primary)
         return writer.build()
     }
+
+    /**
+     * The tile size of [HeifEncodeOptions.tileSize] 0, or null for one picture. HEVC takes the 512 of phones. AV1 has
+     * tiles inside a frame, so libavif writes one item whatever the size, and Firefox's parser reads no 'grid' (#243).
+     * Past the size the AVIF Advanced profile allows one coded image, the AVIF specification asks for a grid.
+     */
+    private fun codecTileSize(itemType: String, w: Int, h: Int): Int? =
+        if (itemType == Av1HeifEncoder.itemType && Av1StreamParams.level(w, h) <= Av1StreamParams.LEVEL_6_0) null else 512
+
+    /**
+     * Whether a picture of odd size with subsampled chroma goes to [encoder] with one more column or row, which 'clap'
+     * crops, as [HeifEncoder.encode] promises. AV1 codes such a size itself, its chroma rounded up, so the core's
+     * encoder ([CoreAv1]) takes it as it is: libavif writes no 'clap' either, and Firefox's parser reads none (#243).
+     */
+    private fun padsOddSizes(encoder: HeifEncoder): Boolean = encoder !is CoreAv1
 
     const val NEEDS_HEIC_SEQUENCE = "HEIC image sequences need a sequence encoder for 'hvc1', and the registered one codes still pictures only"
 
@@ -105,8 +120,9 @@ internal object HeifEncode {
         val subX = if (gray || lossless || options.chroma == HeifChroma.Yuv444) 0 else 1
         val subY = if (gray || lossless || options.chroma != HeifChroma.Yuv420) 0 else 1
         // A subsampled picture of odd size codes one more column or row and crops it with 'clap', as a still does.
-        val cw = (w + subX) shr subX shl subX
-        val ch = (h + subY) shr subY shl subY
+        val pad = padsOddSizes(encoder)
+        val cw = if (pad) (w + subX) shr subX shl subX else w
+        val ch = if (pad) (h + subY) shr subY shl subY else h
         val icc = metadata.icc
         val matrix = if (lossless && !gray) 0 else 6
         val colour = HeifEncodeParameters(
@@ -258,9 +274,11 @@ internal object HeifEncode {
             val channels = if (gray) 1 else 3
             val geometry = orientation(options.orientation)
             // A subsampled picture of odd size codes one more column or row and crops it with 'clap'. MIAF (ISO/IEC
-            // 23000-22, 7.3.11.4.2) asks the same even size of a grid's output, and libavif refuses a grid without it (#242).
-            val cw = (source.width + subX) shr subX shl subX
-            val ch = (source.height + subY) shr subY shl subY
+            // 23000-22, 7.3.11.4.2) asks the same even size of a grid's output, whatever the codec, and libavif refuses a
+            // grid without it (#242).
+            val pad = tile != null || padsOddSizes(encoder)
+            val cw = if (pad) (source.width + subX) shr subX shl subX else source.width
+            val ch = if (pad) (source.height + subY) shr subY shl subY else source.height
             require(cw.toLong() * ch <= Budget.MAX_PIXELS) { "HEIF: a picture of ${source.width} by ${source.height}, coded as $cw by $ch, passes the size a reader accepts" }
             val crop = if (cw != source.width || ch != source.height) clap(source.width, source.height, cw, ch) else null
             if (tile == null) {

@@ -79,6 +79,14 @@ reviewable in the diff.
   ships a decoder and a dictionary of its own, 1,315 lines (#302).
 - `encodeJxr` with small tiles starts each tile's buffers at the size of the tile. `tileSize = 16` with `frequencyOrder`
   held 64 bytes for each pixel more than the default options, and now holds about the same (#310).
+- `HeifEncodeOptions.tileSize` defaults to 0, which leaves the size to the codec. HEIC keeps its grid of
+  512. AVIF now writes one coded picture up to AV1 level 6.0, where it wrote a grid for a picture over 512
+  pixels, and a picture of odd size keeps that size without a `clap` box. ffmpeg 6.1 opens no AVIF grid, and
+  Firefox's parser lists `grid` and `clap` as unsupported. The files are smaller, but a large picture needs
+  more memory and the tile runner no longer encodes it in parallel: set `tileSize = 512` for the old grid (#243).
+- `encodeAvif` turns on the screen content tools by the share of blocks that are not flat, so a page of
+  text with wide margins gets them, and looks for repeated blocks in pictures up to 8,912,896 pixels, up
+  from 4,194,304. A synthetic page of 2880 by 1800 takes 26 KB in place of 92 KB (#243).
 
 ### Fixed
 
@@ -129,6 +137,9 @@ reviewable in the diff.
   cancellation check (#199).
 - `KiteImage(data)` decoded every frame of an animation at full size, whatever the size of its slot.
   It now decodes each frame at the slot size, as it does a still image (#196).
+- `encodeAvif` at efforts 1 and 2 wrote an even checkerboard of single pixels, as a 50 percent dither has,
+  as flat gray. It now tries smaller transforms where the largest one leaves the error. A faint
+  pattern at low quality can still go flat (#329).
 - `encodeAvif` and `encodeHeic` padded a thin picture to square tiles. A grid's tiles now follow a
   picture's short side, rounded up to a multiple of 64, so a 1500 by 24 banner codes as tiles of 512 by
   64 in place of 512 by 512 (#253).

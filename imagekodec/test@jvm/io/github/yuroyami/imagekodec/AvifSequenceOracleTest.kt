@@ -5,6 +5,7 @@ import io.github.yuroyami.imagekodec.codec.avif.Av1EncodeSettings
 import io.github.yuroyami.imagekodec.codec.avif.Av1HeifEncoder
 import io.github.yuroyami.imagekodec.codec.avif.Av1Picture
 import io.github.yuroyami.imagekodec.codec.avif.Av1ToolUse
+import io.github.yuroyami.imagekodec.codec.avif.CoreAv1
 import io.github.yuroyami.imagekodec.codec.avif.HeifCodecs
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -80,8 +81,8 @@ class AvifSequenceOracleTest {
     /** One coded frame as the encoder left it: the picture any decoder outputs, and the temporal unit. */
     private class Coded(val picture: Av1Picture, val unit: ByteArray)
 
-    /** The `av01` encoder, recording each track's frames as it codes them. */
-    private class Recording : HeifEncoder by Av1HeifEncoder {
+    /** The `av01` encoder, recording each track's frames as it codes them, and given odd sizes unpadded as it is itself. */
+    private class Recording : CoreAv1, HeifEncoder by Av1HeifEncoder {
         val tracks = ArrayList<ArrayList<Coded>>()
 
         override fun openSequence(parameters: HeifEncodeParameters, keyFrameInterval: Int): HeifSequenceEncoder {

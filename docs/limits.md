@@ -214,7 +214,7 @@ and fail during the decode.
   has the first one's size. The track's timescale is 1000, so a delay is kept to the millisecond, and a
   delay of 0 is written as 1 ms. Intra block copy, from effort 2 on screen content,
   copies only places whose source matches the block exactly, from a hash of the source luma kept for
-  pictures of at most 4 Mi samples (a grid tile always is).
+  pictures of at most 8,912,896 samples, the most of level 5.1 (a grid tile always is).
 - The encoder is slower than libaom; see [Encoding AVIF](#encoding-avif) below.
 
 ### Encoding AVIF

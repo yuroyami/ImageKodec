@@ -160,7 +160,7 @@ val tenBits = ImageKodec.encodeHeic16(bitmap16, HeifEncodeOptions(quality = 70))
 | `chroma` | `Yuv420` | The chroma subsampling of a lossy colour picture: `Yuv420`, `Yuv422` or `Yuv444`. |
 | `bitDepth` | 8, or 10 from `encodeHeic16` (12 lossless) | 8, 10 or 12 bits a sample. |
 | `effort` | 2 | 1 (fast) to 3 (thorough): how many intra modes and transform splits the encoder tries. |
-| `tileSize` | 512 | A picture wider or taller than this is a `grid` of tiles of this size. Null writes one picture. |
+| `tileSize` | 0 | A picture wider or taller than this is a `grid` of tiles of this size. 0 leaves the size to the codec: 512 for HEIC. Null writes one picture. |
 | `thumbnailSize` | null | The longest side of a thumbnail item, scaled down from the picture. |
 | `orientation` | `Normal` | Written as `irot` and `imir`, so a reader shows `bitmap.oriented(orientation)`. |
 
@@ -178,7 +178,7 @@ What the file holds:
 - A bitmap with any alpha below 255 gets an alpha auxiliary image: a 4:0:0 picture in full range,
   straight, with `auxC` `urn:mpeg:hevc:2015:auxid:1` and an `auxl` reference, coded at the same
   quality. A grid's alpha is a grid of the same layout.
-- A picture wider or taller than `tileSize` is a `grid` item whose tiles are hidden `hvc1` items of
+- A picture wider or taller than `tileSize` (512 by default) is a `grid` item whose tiles are hidden `hvc1` items of
   `tileSize` by `tileSize`, the edge tiles padded by repeating the last row and column. Where the
   whole picture is shorter than `tileSize` in one direction, the tiles are only as long there as the
   picture, rounded up to a multiple of 64. The tiles

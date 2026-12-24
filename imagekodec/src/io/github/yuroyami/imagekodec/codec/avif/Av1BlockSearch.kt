@@ -564,7 +564,8 @@ internal class Av1BlockSearch(
     /**
      * An intra block copy for the block of [bSize] at ([r], [c]) into [ch]: the nearest earlier place whose source
      * luma matches the block's, sample for sample, that a conformant stream may copy from (whole samples, decoded
-     * far enough back). Among the last 64 windows of the block's hash. False when there is none.
+     * far enough back) and no further than [MAX_COPY_UP] and [MAX_COPY_ACROSS]. Among the last 64 windows of the
+     * block's hash. False when there is none.
      */
     private fun copy(r: Int, c: Int, bSize: Int, ch: Av1BlockChoice): Boolean {
         val h = hash ?: return false
@@ -579,7 +580,7 @@ internal class Av1BlockSearch(
         h.earlier(bx, by, 64) { px, py ->
             val dr = (py - by) * 8
             val dc = (px - bx) * 8
-            if (d.isDvValid(dr, dc) && h.same(px, py, bx, by, bw, bh)) {
+            if (py >= by - MAX_COPY_UP && kotlin.math.abs(px - bx) <= MAX_COPY_ACROSS && d.isDvValid(dr, dc) && h.same(px, py, bx, by, bw, bh)) {
                 dvRow = dr
                 dvCol = dc
                 found = true
@@ -1954,6 +1955,14 @@ internal class Av1BlockSearch(
     companion object {
         /** The furthest whole-sample vector component searched, well inside what a vector may hold (2^14 eighths). */
         private const val MAX_WHOLE = 512
+        /**
+         * How far up and to either side an intra block copy may reach, in samples. A vector has to stay under 2^14
+         * eighths, which is 2048 samples, and its difference from the vector predicted for it codes at most those
+         * 2048. The predicted vector is a neighbour's or a default within these bounds too, and a copy reaches at most
+         * 63 samples down, inside its superblock row, so any two vectors within them differ by no more than that (#243).
+         */
+        private const val MAX_COPY_UP = 2048 - 64
+        private const val MAX_COPY_ACROSS = 1024
         /** The steps of the square search at each effort. */
         private val STEPS_1 = intArrayOf(4, 2, 1)
         private val STEPS_2 = intArrayOf(16, 8, 4, 2, 1)

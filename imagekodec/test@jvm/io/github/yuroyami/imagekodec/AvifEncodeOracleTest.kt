@@ -16,6 +16,7 @@ import kotlin.test.assertTrue
  *   136 at 16. The cases cover 4:2:0, 4:2:2, 4:4:4 and gray, 8, 10 and 12 bits, alpha, a `grid` with a thumbnail and
  *   grids of odd size (#242), one frame of AV1 tiles, and lossless, which libavif reads back to the source exactly.
  * - libheif's `heif-convert` applies the clean aperture, rotation and mirror, on 4:4:4, within one level.
+ * - ffmpeg, whose reader has no grid, opens the files of the default options.
  * - `exiftool` reads the EXIF orientation, the XMP and the ICC profile back.
  *
  * Skips cleanly without avifdec, heif-convert, exiftool, a C compiler or libavif's headers.
@@ -146,6 +147,15 @@ class AvifEncodeOracleTest {
         Case("grid of 129x130 4:2:2 with alpha", grid(129, 130, HeifChroma.Yuv422, alpha = true)),
         Case("grid of 130x129 4:2:2", grid(130, 129, HeifChroma.Yuv422)),
         Case("grid of a 200x9 banner", grid(200, 9, HeifChroma.Yuv420)),
+        Case("repeats 2096 apart", ImageKodec.encodeAvif(repeatedPatterns(2160, 64, listOf(Triple(0, 0, 1), Triple(2096, 0, 1))), HeifEncodeOptions(quality = 50))),
+        Case(
+            "copies from 1024 to each side",
+            ImageKodec.encodeAvif(
+                repeatedPatterns(2176, 512, listOf(Triple(0, 0, 1), Triple(2112, 0, 2), Triple(1024, 448, 1), Triple(1088, 448, 2))),
+                HeifEncodeOptions(quality = 50),
+            ),
+        ),
+        Case("a copy from 1984 above", ImageKodec.encodeAvif(repeatedPatterns(64, 2048, listOf(Triple(0, 0, 1), Triple(0, 1984, 1))), HeifEncodeOptions(quality = 50))),
         Case("AV1 tiles: one frame 4160 wide", ImageKodec.encodeAvif(photo(4160, 24), HeifEncodeOptions(quality = 60, tileSize = null, effort = 1))),
         Case("lossless 8 bits", ImageKodec.encodeAvif(photo(57, 33), HeifEncodeOptions(lossless = true)), exact = photo(57, 33)),
         Case("lossless 8 bits with alpha", ImageKodec.encodeAvif(photo(31, 20, alpha = true), HeifEncodeOptions(lossless = true)), exact = photo(31, 20, alpha = true)),
@@ -183,6 +193,28 @@ class AvifEncodeOracleTest {
                 worstPng = maxOf(worstPng, abs(((narrow.argb[i] ushr (8 * c)) and 0xFF) - ((theirs8.argb[i] ushr (8 * c)) and 0xFF)))
             }
             assertTrue(worstPng <= 3, "${case.name}: avifdec's PNG differs by $worstPng")
+        }
+    }
+
+    /** ffmpeg 6.1 opens no grid, and crops no clean aperture, so it stands in for the readers that lack both (#243). */
+    @Test
+    fun ffmpegReadsTheDefaultFiles() {
+        assumeTrue("ffmpeg not installed", Tools.hasAll("ffmpeg", "timeout"))
+        for ((w, h) in listOf(601 to 601, 129 to 97)) {
+            val file = ImageKodec.encodeAvif(photo(w, h), 80)
+            val input = File(dir, "default.avif").apply { writeBytes(file) }
+            val png = File(dir, "default.png").apply { delete() }
+            val (code, log) = run(Tools.require("ffmpeg").path, "-hide_banner", "-loglevel", "error", "-y", "-i", input.path, "-frames:v", "1", png.path)
+            assertEquals(0, code, "${w}x$h: ffmpeg failed: $log")
+            val theirs = ImageKodec.decode(png.readBytes())
+            assertEquals(w to h, theirs.width to theirs.height)
+            val ours = ImageKodec.decode(file)
+            var sum = 0L
+            for (i in ours.argb.indices) for (c in 0 until 3) sum += abs(((ours.argb[i] ushr (8 * c)) and 0xFF) - ((theirs.argb[i] ushr (8 * c)) and 0xFF))
+            val mean = sum.toDouble() / (ours.argb.size * 3)
+            println("${w}x$h: ${file.size} bytes, a mean of ${"%.3f".format(mean)} levels from ffmpeg")
+            // ffmpeg's scaler upsamples chroma otherwise than libavif, so only the picture as a whole is held.
+            assertTrue(mean < 2.0, "${w}x$h: ffmpeg's picture is $mean levels away on average")
         }
     }
 

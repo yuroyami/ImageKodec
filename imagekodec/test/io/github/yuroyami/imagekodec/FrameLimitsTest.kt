@@ -1,8 +1,10 @@
 package io.github.yuroyami.imagekodec
 
 import io.github.yuroyami.imagekodec.codec.avif.Av1Codec
+import io.github.yuroyami.imagekodec.codec.avif.Av1HeifEncoder
 import io.github.yuroyami.imagekodec.codec.avif.AvifContainer
 import io.github.yuroyami.imagekodec.codec.avif.AvifProperty
+import io.github.yuroyami.imagekodec.codec.avif.HeifCodecs
 import io.github.yuroyami.imagekodec.internal.Budget
 import io.github.yuroyami.imagekodec.internal.FrameGuard
 import kotlin.io.encoding.Base64
@@ -44,6 +46,7 @@ class FrameLimitsTest {
     @AfterTest
     fun restore() {
         Budget.limits = Budget.Limits()
+        HeifCodecs.reset()
     }
 
     private fun moving(w: Int, h: Int, frames: Int, alpha: Boolean = false, delay: Int = 100) =
@@ -120,7 +123,9 @@ class FrameLimitsTest {
 
     @Test
     fun anAvifCropCannotHideTheDecodeWork() {
-        // 63 by 63 in 4:2:0 codes 64 by 64 and crops with 'clap', which the test narrows to one sample.
+        // 63 by 63 in 4:2:0 codes 64 by 64 and crops with 'clap', which the test narrows to one sample. The core codes the
+        // odd size itself with its own AV1 encoder, but pads it and writes the 'clap' for any registered one (#243).
+        ImageKodec.registerHeifEncoder(object : HeifEncoder by Av1HeifEncoder {})
         val frames = 6
         val data = croppedToOneSample(ImageKodec.encodeAvif(moving(63, 63, frames), HeifEncodeOptions(quality = 60, effort = 1)))
         val whole = ImageKodec.decodeAnimation(data)

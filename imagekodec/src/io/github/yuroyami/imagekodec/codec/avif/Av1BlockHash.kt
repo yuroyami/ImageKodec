@@ -161,7 +161,10 @@ internal class Av1BlockHash(private val luma: ShortArray, private val stride: In
         private const val ROW_BASE = 1000003
         private const val COLUMN_BASE = 998244353
 
-        /** The largest picture whose windows are hashed, 4 Mi samples: two Ints and a Long a sample. */
-        const val MAX_SAMPLES = 1 shl 22
+        /**
+         * The largest picture whose windows are hashed, the most samples of level 5.1, which holds a 4K screenshot: two
+         * Ints a sample, and a Long for each window that is not flat.
+         */
+        const val MAX_SAMPLES = 8_912_896
     }
 }

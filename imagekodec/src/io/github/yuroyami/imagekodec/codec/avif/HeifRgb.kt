@@ -109,15 +109,19 @@ internal class HeifPlaneMaker(
     /** [v], a 16-bit sample, at [depth] bits. */
     private fun quantize(v: Int): Int = table?.get(v) ?: ((2 * v * max + 65535) / 131070)
 
-    /** Planes of the colour of the window of [w] by [h] at ([x0], [y0]). In subsampled chroma, [w] and [h] are even. */
+    /** Planes of the colour of the window of [w] by [h] at ([x0], [y0]). Subsampled chroma of an odd size is rounded up, its last sample taken from the last column or row repeated. */
     fun colour(x0: Int, y0: Int, w: Int, h: Int): HeifPlanes {
         val sx = if (gray) 0 else subX
         val sy = if (gray) 0 else subY
-        require(w % (1 shl sx) == 0 && h % (1 shl sy) == 0) { "a window of $w by $h in subsampled chroma" }
-        val r = IntArray(w)
-        val g = IntArray(w)
-        val b = IntArray(w)
-        val a = IntArray(w)
+        // The chroma's size, and the luma it covers.
+        val cw = (w + sx) shr sx
+        val ch = (h + sy) shr sy
+        val pw = cw shl sx
+        val ph = ch shl sy
+        val r = IntArray(pw)
+        val g = IntArray(pw)
+        val b = IntArray(pw)
+        val a = IntArray(pw)
         val luma = ShortArray(w * h)
         if (gray) {
             for (y in 0 until h) {
@@ -126,8 +130,6 @@ internal class HeifPlaneMaker(
             }
             return HeifPlanes(w, h, depth, depth, 0, 0, arrayOf(luma), intArrayOf(w), true)
         }
-        val cw = w shr sx
-        val ch = h shr sy
         val cb = ShortArray(cw * ch)
         val cr = ShortArray(cw * ch)
         if (lossless) {
@@ -147,11 +149,11 @@ internal class HeifPlaneMaker(
         val sumCr = IntArray(cw)
         val n = 1 shl (sx + sy)
         val half = 1 shl (depth - 1)
-        for (y in 0 until h) {
-            source.row(y0 + y, x0, w, r, g, b, a)
-            for (x in 0 until w) {
+        for (y in 0 until ph) {
+            source.row(y0 + y, x0, pw, r, g, b, a)
+            for (x in 0 until pw) {
                 val y16 = (KR * r[x] + KG * g[x] + KB * b[x] + 16384) shr 15
-                luma[y * w + x] = quantize(y16).toShort()
+                if (x < w && y < h) luma[y * w + x] = quantize(y16).toShort()
                 sumCb[x shr sx] += ((b[x] - y16) * CB + 16384) shr 15
                 sumCr[x shr sx] += ((r[x] - y16) * CR + 16384) shr 15
             }

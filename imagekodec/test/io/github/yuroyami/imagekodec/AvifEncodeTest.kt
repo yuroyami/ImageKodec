@@ -1,12 +1,29 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.codec.avif.Av1EncodeSettings
+import io.github.yuroyami.imagekodec.codec.avif.Av1Encoder
+import io.github.yuroyami.imagekodec.codec.avif.AvifContainer
+import io.github.yuroyami.imagekodec.codec.avif.AvifItem
+import io.github.yuroyami.imagekodec.codec.avif.AvifProperty
+import io.github.yuroyami.imagekodec.codec.avif.fourccName
 import kotlin.math.abs
+import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+
+/** A white page with a 64 by 64 pattern of random black pixels at each (x, y, seed) of [patterns]. */
+internal fun repeatedPatterns(w: Int, h: Int, patterns: List<Triple<Int, Int, Int>>): KiteBitmap {
+    val argb = IntArray(w * h) { -1 }
+    for ((x, y, seed) in patterns) {
+        val random = Random(seed)
+        for (i in 0 until 64 * 64) if (random.nextBoolean()) argb[(y + i / 64) * w + x + i % 64] = 0xFF000000.toInt()
+    }
+    return KiteBitmap(w, h, argb)
+}
 
 /**
  * `encodeAvif` and `encodeAvif16` (#176) on every target: the AV1 encoder of the core through the HEIF writer, read
@@ -96,6 +113,89 @@ class AvifEncodeTest {
         }
     }
 
+    private fun primary(file: ByteArray): Pair<AvifContainer, AvifItem> = AvifContainer.parse(file).let { it to it.items.getValue(it.primary!!) }
+
+    /**
+     * Firefox's parser reads neither a grid nor a clean aperture, and AV1 needs neither below level 6.0 (#243): the
+     * colour and the alpha are each one item of the picture's own size, whatever the chroma.
+     */
+    @Test
+    fun oneItemOfThePicturesOwnSizeByDefault() {
+        for ((w, h) in listOf(600 to 600, 601 to 601, 7 to 5, 1 to 1)) for (chroma in HeifChroma.entries) {
+            val name = "${w}x$h $chroma"
+            val file = ImageKodec.encodeAvif(flat(w, h), HeifEncodeOptions(chroma = chroma, effort = 1))
+            val (c, item) = primary(file)
+            assertEquals(2, c.items.size, "$name: the colour and the alpha")
+            for (i in c.items.values) {
+                assertEquals("av01", fourccName(i.type), name)
+                val ispe = i.property<AvifProperty.Extent>()!!
+                assertEquals(w.toLong() to h.toLong(), ispe.width to ispe.height, name)
+                assertEquals(null, i.property<AvifProperty.CleanAperture>(), name)
+            }
+            assertTrue(!item.hidden)
+            val out = ImageKodec.decode(file)
+            assertEquals(w to h, out.width to out.height, name)
+        }
+        // Past 16384 wide no level that AVIF allows holds the picture, so it is a grid.
+        val (_, wide) = primary(ImageKodec.encodeAvif(flat(16385, 3), HeifEncodeOptions(effort = 1)))
+        assertEquals("grid", fourccName(wide.type))
+        val (_, asked) = primary(ImageKodec.encodeAvif(flat(130, 90), HeifEncodeOptions(tileSize = 64, effort = 1)))
+        assertEquals("grid", fourccName(asked.type))
+    }
+
+    /** A page whose text fills a thirtieth of it: its flat margins do not hide the text from the screen content tools (#243). */
+    @OptIn(ExperimentalHeifCodecApi::class)
+    @Test
+    fun aPageWithWideMarginsIsScreenContent() {
+        val w = 512
+        val h = 256
+        val luma = ShortArray(w * h) { i ->
+            val x = i % w
+            val y = i / w
+            if (x in 128 until 192 && y in 64 until 128 && (x / 2 + y / 3) % 5 < 2) 20 else 240
+        }
+        val encoder = Av1Encoder(HeifPlanes(w, h, 8, 8, 0, 0, arrayOf(luma), intArrayOf(w), true), Av1EncodeSettings(117, 2, null), null)
+        encoder.encode()
+        assertTrue(encoder.chosenFilters!!.allowScreenContentTools)
+    }
+
+    /**
+     * AV1 codes no copy from 2048 pixels away or more, and no vector further than that from the one predicted for it: a
+     * picture that repeats at its two ends, and one whose neighbouring blocks repeat what lies far to the left and far
+     * to the right, encode without either (#243).
+     */
+    @Test
+    fun aPictureThatRepeatsFarApartEncodes() {
+        for ((w, h) in listOf(2000 to 64, 2160 to 64, 2400 to 64, 64 to 2400, 2560 to 1440)) {
+            repeats(w, h, listOf(Triple(0, 0, 1), Triple(w - 64, h - 64, 1)))
+        }
+        repeats(3328, 512, listOf(Triple(0, 0, 1), Triple(3264, 0, 2), Triple(1536, 448, 1), Triple(1600, 448, 2)))
+    }
+
+    /** The furthest vectors the search takes are coded: straight up, and two neighbours 2048 pixels apart (#243). */
+    @Test
+    fun aCopyReachesAsFarAsItsVectorCodes() {
+        val up = repeats(64, 2048, listOf(Triple(0, 0, 1), Triple(0, 1984, 1)))
+        val upApart = repeats(64, 2048, listOf(Triple(0, 0, 1), Triple(0, 1984, 2)))
+        assertTrue(up * 3 < upApart * 2, "a repeat 1984 above takes $up bytes, and a pattern of its own $upApart")
+        val across = repeats(2176, 512, listOf(Triple(0, 0, 1), Triple(2112, 0, 2), Triple(1024, 448, 1), Triple(1088, 448, 2)))
+        val acrossApart = repeats(2176, 512, listOf(Triple(0, 0, 1), Triple(2112, 0, 2), Triple(1024, 448, 3), Triple(1088, 448, 4)))
+        assertTrue(across * 3 < acrossApart * 2, "repeats 1024 to each side take $across bytes, and patterns of their own $acrossApart")
+    }
+
+    /** Encodes [repeatedPatterns], checks that no pixel comes back on the other side of gray, and returns the file's size. */
+    private fun repeats(w: Int, h: Int, patterns: List<Triple<Int, Int, Int>>): Int {
+        val b = repeatedPatterns(w, h, patterns)
+        val file = ImageKodec.encodeAvif(b, HeifEncodeOptions(quality = 50, effort = 2))
+        val out = ImageKodec.decode(file)
+        assertEquals(w to h, out.width to out.height)
+        assertEquals(0, b.argb.indices.count { ((b.argb[it] xor out.argb[it]) and 0x8000) != 0 }, "${w}x$h: pixels on the wrong side of gray")
+        return file.size
+    }
+
+    /** Two flat halves, translucent, which code fast. */
+    private fun flat(w: Int, h: Int) = KiteBitmap(w, h, IntArray(w * h) { if (it % w <= w / 2) 0x80C06030.toInt() else 0xFF3060C0.toInt() })
+
     @Test
     fun aReversingTileRunnerWritesTheSameBytes() {
         val bitmap = photo(150, 70, alpha = true)
@@ -137,7 +237,7 @@ class AvifEncodeTest {
     private companion object {
         /** The MD5 of each file, written on the JVM; every other target must write the same bytes. */
         val EXPECTED = listOf(
-            "09473960c0121a90380cc50332bc26a4",
+            "9e0ce415aeaabd0803ecad4c14558485",
             "00485b3bd9d493e803629080b113871b",
             "f871e971453e11b1d677a15d55ba106a",
             "0a02a9e27160c4c81846950096e103fd",

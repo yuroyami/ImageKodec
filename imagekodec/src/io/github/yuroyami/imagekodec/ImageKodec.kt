@@ -1376,8 +1376,8 @@ public object ImageKodec {
      * (`colr` `nclx` 1, 13, 6, full range), as libheif and libavif write it; a lossless file uses the
      * identity matrix in 4:4:4 and decodes to exactly [bitmap]. A gray bitmap codes luma alone, and a
      * bitmap with any alpha below 255 adds an alpha auxiliary image, straight (not premultiplied). A
-     * picture wider or taller than [HeifEncodeOptions.tileSize] is a `grid` of tiles, which the runner of
-     * [setTileRunner] encodes. [HeifEncodeOptions.thumbnailSize] adds a thumbnail item, and
+     * picture wider or taller than 512, or than [HeifEncodeOptions.tileSize] when set, is a `grid` of tiles, which
+     * the runner of [setTileRunner] encodes. [HeifEncodeOptions.thumbnailSize] adds a thumbnail item, and
      * [HeifEncodeOptions.orientation] writes `irot` and `imir`.
      *
      * [metadata] adds its ICC profile as a `colr` `prof` property, its EXIF block as an `Exif` item and
@@ -1420,7 +1420,7 @@ public object ImageKodec {
 
     /**
      * Encode [bitmap] as an AVIF file at [quality], 0 to 100 (default 50), with the other settings of
-     * [HeifEncodeOptions]: 8-bit 4:2:0, effort 2, tiles of 512 for a larger picture. See the overload with options.
+     * [HeifEncodeOptions]: 8-bit 4:2:0, effort 2, one coded picture. See the overload with options.
      *
      * @throws IllegalArgumentException if [quality] is outside 0..100, or the picture is too large for a HEIF reader
      */
@@ -1439,9 +1439,10 @@ public object ImageKodec {
      * 1 is fast, 3 tries every mode and transform the encoder knows. Colour converts to Y, Cb and Cr with BT.601's
      * matrix in full range and is signalled as sRGB, both in `colr` and in the sequence header; a lossless file uses
      * the identity matrix in 4:4:4. A gray bitmap codes luma alone (AV1's monochrome), and alpha below 255 adds an
-     * alpha auxiliary image. A picture wider or taller than [HeifEncodeOptions.tileSize] is a `grid` of AV1 items,
-     * which the runner of [setTileRunner] encodes; with no tile size, a picture codes as one frame of AV1 tiles of at
-     * most 4096 samples across. [HeifEncodeOptions.thumbnailSize], [HeifEncodeOptions.orientation] and [metadata]
+     * alpha auxiliary image. The picture is one item, a frame of AV1 tiles of at most 4096 samples across, as libavif
+     * writes it, up to level 6.0 (35,651,584 pixels, 16384 wide, 8704 high); a larger one is a `grid` of items of 512.
+     * [HeifEncodeOptions.tileSize] asks for a `grid`, which the runner of [setTileRunner] encodes and which takes less
+     * memory, but which some readers, Firefox among them, do not show. [HeifEncodeOptions.thumbnailSize], [HeifEncodeOptions.orientation] and [metadata]
      * are written as [encodeHeic] writes them. [cancellationCheck] runs at least once a tile and once a row of
      * superblocks, and what it throws comes out of this call as it is.
      *

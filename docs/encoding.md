@@ -396,8 +396,7 @@ val kept = ImageKodec.encodeHeic(upright, HeifEncodeOptions(thumbnailSize = 320)
 `encodeAvif` writes an AVIF file: HEIF with AV1 pictures, coded by the core's own intra AV1 encoder
 (#176). AV1 is royalty-free, so the encoder needs no module. It takes the same `HeifEncodeOptions` as
 `encodeHeic`, and the file has the same structure: colour in BT.601's matrix in full range signalled as
-sRGB, alpha as an auxiliary image (`auxC` `urn:mpeg:mpegB:cicp:systems:auxiliary:alpha`), a `grid` of
-items for a picture larger than `tileSize`, a thumbnail, `irot` and `imir`, and the ICC profile, EXIF and
+sRGB, alpha as an auxiliary image (`auxC` `urn:mpeg:mpegB:cicp:systems:auxiliary:alpha`), a thumbnail, `irot` and `imir`, and the ICC profile, EXIF and
 XMP of an `ImageMetadata`.
 
 ```kotlin
@@ -446,9 +445,16 @@ What the encoder writes:
   rectangular partitions, two transform splits, every transform type of the set priced in full, the
   self-guided filter and more filter strengths. Effort 2 was set by measuring what each step of effort 3
   brings against its time; see [Limits](limits.md#encoding-avif).
-- With `tileSize = null`, a picture wider than 4096 codes as one frame of uniform AV1 tiles, the fewest
-  the specification allows. Grid items, the default, are what both libavif and libheif read best, and
-  the tile runner encodes them in parallel.
+- By default a picture is one item, as libavif writes it. One wider than 4096 codes as one frame of
+  uniform AV1 tiles, the fewest the specification allows. The item has the picture's own size, also when
+  the size is odd and the chroma subsampled, so it needs no `clap`.
+- A picture past level 6.0, the most the AVIF specification allows one coded image (35,651,584 pixels,
+  16384 wide, 8704 high), is a `grid` of items of 512 by 512. `tileSize = null` writes one frame there too.
+- `tileSize = 512`, or another size, asks for a `grid`. The tile runner encodes its items in parallel, and
+  the encoder needs less memory: a photo of 12 megapixels encodes at effort 1 in a JVM heap of 160 MB, where
+  one frame needs about 340 MB. The file is larger, by 5 to 20 percent for photos, and the source of
+  Firefox's AVIF parser lists `grid` and `clap` as unsupported (#243). A grid of odd size with subsampled
+  chroma has an even size and a `clap`, which MIAF and libavif ask for.
 
 The encoder runs the core's own AV1 decoder in a coding mode: the decoder walks the syntax, predicts
 and reconstructs, and the encoder supplies each decision. So the encoder's reconstruction is what any
@@ -472,7 +478,7 @@ What the file holds:
 
 - `moov` with `mvhd` and a `trak` of the colour: `tkhd`, an edit list (`edts`, `elst`) and `mdia` with
   `mdhd`, `hdlr` `pict`, `vmhd`, `dinf` and the sample table: an `av01` sample entry with `av1C`, `colr`,
-  `ccst` and, for a subsampled picture of odd size, `clap`; `stts`, `stsc`, `stsz`, `stco` and, when some
+  `ccst` and, for a subsampled HEVC picture of odd size, `clap`; `stts`, `stsc`, `stsz`, `stco` and, when some
   frames are not key frames, `stss`. Each frame lasts its `delayMillis` on a timescale of 1000 (1 ms for
   a delay of 0). The edit list repeats the track, as libavif writes a play count: the track lasts the
   loop count times the edit, or for ever (a duration of all ones) for a loop count of 0.

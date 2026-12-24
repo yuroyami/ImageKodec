@@ -9,12 +9,19 @@ import io.github.yuroyami.imagekodec.HeifPlanes
 import io.github.yuroyami.imagekodec.HeifSequenceEncoder
 
 /**
+ * The core's own AV1 encoder, or a test's wrapper of it, to [HeifEncode]: it codes a picture of odd size with subsampled
+ * chroma as it is, its chroma rounded up (#243).
+ */
+@OptIn(ExperimentalHeifCodecApi::class)
+internal interface CoreAv1 : HeifEncoder
+
+/**
  * The core's AV1 encoder ([Av1Encoder]) as the HEIF encoder of `av01` items (#176): the AVIF of AV1 Image File
  * Format 1.1. The configuration is `av1C` with the sequence header OBU (AV1-ISOBMFF section 2.3), and the item's
  * data is the sequence header and the frame OBU, as libavif writes a still image.
  */
 @OptIn(ExperimentalHeifCodecApi::class)
-internal object Av1HeifEncoder : HeifEncoder {
+internal object Av1HeifEncoder : CoreAv1 {
     override val itemType: String = "av01"
     override val configurationType: String = "av1C"
     override val alphaUrn: String = "urn:mpeg:mpegB:cicp:systems:auxiliary:alpha"
@@ -33,9 +40,6 @@ internal object Av1HeifEncoder : HeifEncoder {
         require(planes.planes.size == 1 || planes.planes.size == 3) { "AV1: ${planes.planes.size} planes" }
         if (planes.planes.size == 3) {
             require(planes.subX in 0..1 && planes.subY in 0..planes.subX) { "AV1 has no chroma subsampled by ${planes.subX} and ${planes.subY}" }
-            require(planes.width % (1 shl planes.subX) == 0 && planes.height % (1 shl planes.subY) == 0) {
-                "AV1: subsampled chroma of a picture of ${planes.width} by ${planes.height}"
-            }
         }
     }
 

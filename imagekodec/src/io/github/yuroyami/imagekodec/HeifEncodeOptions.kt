@@ -47,11 +47,15 @@ public enum class HeifChroma {
  *   rectangular partitions, a second split and every transform type throughout. In the inter frames of an
  *   AV1 sequence (#177), 1 predicts from the frame before alone, in a narrow motion search; 2 adds the frame
  *   before that, the two averaged, and a wider search; 3 searches wider still and codes more candidates.
- * @property tileSize the longest side of the tiles of a grid, a multiple of 8 from 64 to 8192: a picture
+ * @property tileSize 0, the default, leaves the choice to the codec. HEVC writes a picture longer than 512
+ *   as a `grid` of 512, as phones do. AV1 writes one coded picture, as libavif does, because some readers,
+ *   Firefox among them, do not read a grid; only a picture past level 6.0, the most the AVIF specification
+ *   allows one coded image (35,651,584 pixels, 16384 wide, 8704 high), becomes a grid of 512.
+ *   Any other value is the longest side of the tiles of a grid, a multiple of 8 from 64 to 8192: a picture
  *   wider or taller than this is written as a `grid` of tiles of this size, which the tile runner of
  *   [ImageKodec.setTileRunner] encodes, and the edge tiles are padded by repeating the last row and
  *   column. A picture that is shorter than a tile in one direction gets tiles that are shorter there, by
- *   its own size rounded up to a multiple of 64. 512 is what phones write. Null writes one coded picture of any size the codec's levels hold.
+ *   its own size rounded up to a multiple of 64. Null writes one coded picture of any size the codec's levels hold.
  * @property thumbnailSize the longest side of a thumbnail item to write beside the image, scaled down
  *   from it, or null for none. A picture no larger than this gets no thumbnail.
  * @property orientation how to show the stored pixels, as `irot` and `imir` properties: a reader that
@@ -68,7 +72,7 @@ public class HeifEncodeOptions @Throws(IllegalArgumentException::class) public c
     public val chroma: HeifChroma = HeifChroma.Yuv420,
     public val bitDepth: Int? = null,
     public val effort: Int = 2,
-    public val tileSize: Int? = 512,
+    public val tileSize: Int? = 0,
     public val thumbnailSize: Int? = null,
     public val orientation: Orientation = Orientation.Normal,
     public val keyFrameInterval: Int = 0,
@@ -77,7 +81,7 @@ public class HeifEncodeOptions @Throws(IllegalArgumentException::class) public c
         require(quality in 0..100) { "HEIF quality $quality is not in 0..100" }
         require(bitDepth == null || bitDepth == 8 || bitDepth == 10 || bitDepth == 12) { "HEIF bit depth $bitDepth is not 8, 10 or 12" }
         require(effort in 1..3) { "HEIF effort $effort is not in 1..3" }
-        require(tileSize == null || (tileSize in 64..8192 && tileSize % 8 == 0)) { "HEIF tile size $tileSize is not a multiple of 8 from 64 to 8192" }
+        require(tileSize == null || tileSize == 0 || (tileSize in 64..8192 && tileSize % 8 == 0)) { "HEIF tile size $tileSize is not 0 or a multiple of 8 from 64 to 8192" }
         require(thumbnailSize == null || thumbnailSize in 1..8192) { "HEIF thumbnail size $thumbnailSize is not in 1..8192" }
         require(keyFrameInterval >= 0) { "HEIF key frame interval $keyFrameInterval is negative" }
     }

@@ -256,6 +256,7 @@ internal class Av1Encoder(private val planes: HeifPlanes, private val settings: 
     /**
      * Whether to allow the screen content tools (the palette): from effort 2, when at least a tenth of the 16 by 16
      * luma blocks hold 2 to 8 values spread over at least 3/16 of the range, as text and drawings do and photos do not.
+     * A flat block says nothing either way and is not counted, or the margins of a page would hide its text (#243).
      */
     private fun screenContent(planes: HeifPlanes): Boolean {
         if (effort < 2) return false
@@ -269,7 +270,6 @@ internal class Av1Encoder(private val planes: HeifPlanes, private val settings: 
         while (by + 16 <= height) {
             var bx = 0
             while (bx + 16 <= width) {
-                blocks++
                 var n = 0
                 var lo = Int.MAX_VALUE
                 var hi = Int.MIN_VALUE
@@ -284,6 +284,7 @@ internal class Av1Encoder(private val planes: HeifPlanes, private val settings: 
                         seen[n++] = v
                     }
                 }
+                if (n > 1) blocks++
                 if (n in 2..8 && hi - lo >= spread) screen++
                 bx += 16
             }

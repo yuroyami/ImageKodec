@@ -2,6 +2,7 @@ package io.github.yuroyami.imagekodec
 
 import io.github.yuroyami.imagekodec.codec.avif.Av1EncodeSettings
 import io.github.yuroyami.imagekodec.codec.avif.Av1HeifEncoder
+import io.github.yuroyami.imagekodec.codec.avif.CoreAv1
 import io.github.yuroyami.imagekodec.codec.avif.HeifCodecs
 import java.io.File
 import java.lang.management.ManagementFactory
@@ -53,7 +54,7 @@ class AvifSequenceBenchmarkTest {
     }
 
     /** An `av01` encoder whose sequences code with [settings] changed by [change]: to turn a tool off. */
-    private fun variant(change: (Av1EncodeSettings) -> Av1EncodeSettings): HeifEncoder = object : HeifEncoder by Av1HeifEncoder {
+    private fun variant(change: (Av1EncodeSettings) -> Av1EncodeSettings): HeifEncoder = object : CoreAv1, HeifEncoder by Av1HeifEncoder {
         override fun openSequence(parameters: HeifEncodeParameters, keyFrameInterval: Int): HeifSequenceEncoder {
             val q = if (parameters.lossless) 0 else Av1HeifEncoder.qIndex(parameters.quality)
             val colour = parameters.colorPrimaries?.let { intArrayOf(it, parameters.transferCharacteristics!!, parameters.matrixCoefficients!!) }

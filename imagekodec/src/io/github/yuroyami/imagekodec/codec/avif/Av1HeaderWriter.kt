@@ -94,18 +94,7 @@ internal class Av1StreamParams(
         else -> 2
     }
 
-    /**
-     * seq_level_idx: the lowest level of Annex A whose picture size and sides hold the picture (2.0, 3.0, 4.0, 5.0,
-     * 6.0), or 31, the level of no limits, for a larger one.
-     */
-    val level: Int = run {
-        val area = width.toLong() * height
-        val levels = arrayOf(
-            intArrayOf(0, 147456, 2048, 1152), intArrayOf(4, 665856, 4096, 2176), intArrayOf(8, 2359296, 4096, 2176),
-            intArrayOf(12, 8912896, 8192, 4352), intArrayOf(16, 35651584, 16384, 8704),
-        )
-        levels.firstOrNull { area <= it[1] && width <= it[2] && height <= it[3] }?.get(0) ?: 31
-    }
+    val level: Int = level(width, height)
 
     /** The sequence header OBU's payload (section 5.5) with its trailing bits. */
     fun sequenceHeader(): ByteArray {
@@ -187,6 +176,24 @@ internal class Av1StreamParams(
         val b2 = ((if (bitDepth > 8) 1 else 0) shl 6) or ((if (bitDepth == 12) 1 else 0) shl 5) or
             ((if (monochrome) 1 else 0) shl 4) or ((if (monochrome) 1 else subX) shl 3) or ((if (monochrome) 1 else subY) shl 2)
         return byteArrayOf(0x81.toByte(), b1.toByte(), b2.toByte(), 0) + sequenceHeaderObu
+    }
+
+    companion object {
+        /** seq_level_idx of level 6.0, the highest that the AVIF Advanced profile allows a coded image. */
+        const val LEVEL_6_0 = 16
+
+        /**
+         * seq_level_idx: the lowest level of Annex A whose picture size and sides hold a picture of [width] by [height]
+         * (2.0, 3.0, 4.0, 5.0, 6.0), or 31, the level of no limits, for a larger one.
+         */
+        fun level(width: Int, height: Int): Int {
+            val area = width.toLong() * height
+            val levels = arrayOf(
+                intArrayOf(0, 147456, 2048, 1152), intArrayOf(4, 665856, 4096, 2176), intArrayOf(8, 2359296, 4096, 2176),
+                intArrayOf(12, 8912896, 8192, 4352), intArrayOf(LEVEL_6_0, 35651584, 16384, 8704),
+            )
+            return levels.firstOrNull { area <= it[1] && width <= it[2] && height <= it[3] }?.get(0) ?: 31
+        }
     }
 }
 
