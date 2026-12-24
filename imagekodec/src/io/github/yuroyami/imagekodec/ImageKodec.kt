@@ -1456,8 +1456,9 @@ public object ImageKodec {
      * codes each frame as one AV1 frame. [cancellationCheck] runs at least once a frame and once a row of
      * superblocks, and what it throws comes out of this call as it is.
      *
-     * @throws IllegalArgumentException if a frame's bitmap is not the animation's size, a delay is negative, or the
-     *   picture is too large for a HEIF reader (65535 on a side)
+     * @throws IllegalArgumentException if a frame's bitmap is not the animation's size, a delay is negative, the
+     *   picture is too large for a HEIF reader (65535 on a side), or [KiteAnimation.loopCount] plays last more than
+     *   [Long.MAX_VALUE] milliseconds
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeAvif(

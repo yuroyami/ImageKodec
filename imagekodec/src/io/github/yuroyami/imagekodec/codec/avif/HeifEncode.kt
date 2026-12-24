@@ -91,6 +91,11 @@ internal object HeifEncode {
             require(f.delayMillis >= 0) { "HEIF: frame $i has a delay of ${f.delayMillis} ms" }
         }
         val encoder = HeifCodecs.encoder(itemType) ?: throw UnsupportedImageException(if (itemType == "hvc1") NEEDS_HEIC_MODULE else "HEIF encoding of '$itemType' needs its encoder registered")
+        val durations = LongArray(animation.frames.size) { maxOf(1, animation.frames[it].delayMillis).toLong() }
+        val once = durations.sum()
+        require(animation.loopCount <= Long.MAX_VALUE / once) {
+            "HEIF: ${animation.loopCount} plays of $once ms last longer than a track holds; ${Long.MAX_VALUE / once} plays fit, and 0 plays for ever"
+        }
         val sources = animation.frames.map { HeifRgbSource(it.bitmap) }
         val gray = sources.all { it.gray }
         val alpha = sources.any { it.alpha }
@@ -120,7 +125,6 @@ internal object HeifEncode {
         }
         colourSamples += colourCoder.finish(cancel)
         if (alphaCoder != null) alphaSamples += alphaCoder.finish(cancel)
-        val durations = LongArray(animation.frames.size) { maxOf(1, animation.frames[it].delayMillis).toLong() }
         val heif = HeifWriter()
         val nclx = colr(colour.colorPrimaries!!, colour.transferCharacteristics!!, matrix)
         val prof = icc?.let { box("colr", "prof".encodeToByteArray() + it) }

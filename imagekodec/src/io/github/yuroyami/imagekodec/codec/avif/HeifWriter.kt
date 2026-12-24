@@ -254,7 +254,8 @@ internal class HeifWriter {
         val starts = trackStarts(mdatData)
         val timescale = tracks[0].timescale
         val once = LongArray(tracks.size) { t -> tracks[t].durations.sum() }
-        // How long each track plays with its repetitions: all ones, unknown, when it plays for ever.
+        // How long each track plays with its repetitions: all ones, unknown, when it plays for ever. The caller has
+        // checked that the product fits ([HeifEncode.encodeSequence]).
         val presented = LongArray(tracks.size) { t -> if (tracks[t].playCount == 0L) -1L else once[t] * tracks[t].playCount }
         val out = Sink()
         val mvhd = Sink()

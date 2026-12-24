@@ -51,6 +51,10 @@ When you encode a GIF, one play omits the loop extension. The GIF writer accepts
 field. That includes counts above the integer limit of the PNG third edition, as a compatibility
 extension for writers such as Pillow that already produce them.
 
+An AVIF or HEIC sequence stores how long all its plays last together, in milliseconds as a signed
+64-bit number. `encodeAvif` and `encodeHeic` refuse a count whose plays last longer. A reader takes
+more than 2,147,483,648 plays as playing forever, as libavif does.
+
 ## Frame delays
 
 A delay of 10 ms or less is reported as 100 ms, which matches browsers. So an APNG `fcTL` with

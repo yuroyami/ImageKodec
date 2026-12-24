@@ -142,6 +142,21 @@ class AvifSequenceEncodeTest {
         assertFailsWith<IllegalArgumentException> { HeifEncodeOptions(keyFrameInterval = -1) }
     }
 
+    /** The track stores how long all its plays last in 64 bits; a count past that wrapped to another one (#254). */
+    @Test
+    fun aLoopCountTheTrackCannotHoldThrows() {
+        fun animation(delay: Int, loop: Long) = KiteAnimation(16, 16, List(2) { KiteFrame(KiteBitmap(16, 16, IntArray(256) { -1 }), delay, 0) }, loop)
+        fun encode(delay: Int, loop: Long) = ImageKodec.encodeAvif(animation(delay, loop), HeifEncodeOptions(effort = 1))
+        assertEquals(65535, ImageKodec.decodeAnimation(encode(100, 65535)).loopCount)
+        // The last count that fits, which a reader reports as playing for ever, as it does every count past 2^31.
+        assertEquals(0, ImageKodec.decodeAnimation(encode(100, 46_116_860_184_273_879)).loopCount)
+        for (loop in listOf(46_116_860_184_273_880, 1L shl 56, Long.MAX_VALUE)) {
+            val e = assertFailsWith<IllegalArgumentException>("$loop plays") { encode(100, loop) }
+            assertTrue("$loop" in e.message!!, e.message)
+        }
+        assertFailsWith<IllegalArgumentException> { encode(Int.MAX_VALUE, 4_294_967_295) }
+    }
+
     @Test
     fun heicSequencesSayWhatIsMissing() {
         val a = moving(8, 8, 2)
