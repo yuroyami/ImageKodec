@@ -2,24 +2,39 @@ package io.github.yuroyami.imagekodec.codec.jxl
 
 /**
  * The integers of one entropy-coded stream, each with its context, in the order a decoder
- * reads them. A value is an unsigned integer below 2^31.
+ * reads them. A value is an unsigned integer below 2^31, and a context a number below 2^16.
+ * A picture has about as many of them as samples, and all wait until their one code is made.
  */
 internal class JxlTokens(capacity: Int = 1024) {
-    var ctx = IntArray(maxOf(16, capacity))
-        private set
-    var value = IntArray(maxOf(16, capacity))
-        private set
+    private var contexts = ShortArray(maxOf(16, capacity))
+    private var values = IntArray(maxOf(16, capacity))
     var size = 0
         private set
 
+    fun context(i: Int): Int = contexts[i].toInt() and 0xFFFF
+    fun value(i: Int): Int = values[i]
+
     fun add(context: Int, v: Int) {
-        if (size == ctx.size) {
-            ctx = ctx.copyOf(size * 2)
-            value = value.copyOf(size * 2)
+        if (size == values.size) {
+            contexts = contexts.copyOf(size * 2)
+            values = values.copyOf(size * 2)
         }
-        ctx[size] = context
-        value[size] = v
+        contexts[size] = context.toShort()
+        values[size] = v
         size++
+    }
+
+    fun clear() {
+        size = 0
+    }
+
+    /** A copy with no room to spare. */
+    fun trimmed(): JxlTokens {
+        val out = JxlTokens(size)
+        contexts.copyInto(out.contexts, 0, 0, size)
+        values.copyInto(out.values, 0, 0, size)
+        out.size = size
+        return out
     }
 }
 
@@ -109,8 +124,8 @@ internal class JxlEntropyCode internal constructor(
         val emitted = BooleanArray(n)
         var state = ANS_SIGNATURE.toLong() shl 16
         for (i in n - 1 downTo 0) {
-            val c = contextMap[tokens.ctx[i]]
-            val t = configs[c].token(tokens.value[i])
+            val c = contextMap[tokens.context(i)]
+            val t = configs[c].token(tokens.value(i))
             val f = freqs[c][t].toLong()
             check(f > 0) { "JPEG XL: token $t of cluster $c has no probability" }
             if (state >= f shl 20) {
@@ -123,8 +138,8 @@ internal class JxlEntropyCode internal constructor(
         bw.write(32, state)
         for (i in 0 until n) {
             if (emitted[i]) bw.write(16, words[i])
-            val cfg = configs[contextMap[tokens.ctx[i]]]
-            val v = tokens.value[i]
+            val cfg = configs[contextMap[tokens.context(i)]]
+            val v = tokens.value(i)
             val nb = cfg.extraBitCount(v)
             if (nb > 0) bw.write(nb, cfg.extraBits(v))
         }
@@ -134,8 +149,8 @@ internal class JxlEntropyCode internal constructor(
     fun estimateBits(tokens: JxlTokens): Double {
         var bits = 0.0
         for (i in 0 until tokens.size) {
-            val c = contextMap[tokens.ctx[i]]
-            val v = tokens.value[i]
+            val c = contextMap[tokens.context(i)]
+            val v = tokens.value(i)
             val cfg = configs[c]
             bits += ANS_LOG_TAB - JxlEntropyEncoder.log2Int(freqs[c][cfg.token(v)]) + cfg.extraBitCount(v)
         }
@@ -208,8 +223,8 @@ internal object JxlEntropyEncoder {
         val totals = LongArray(numContexts)
         for (s in streams) {
             for (i in 0 until s.size) {
-                val c = s.ctx[i]
-                val t = cfg0.token(s.value[i])
+                val c = s.context(i)
+                val t = cfg0.token(s.value(i))
                 hist[c][t]++
                 totals[c]++
             }
@@ -229,8 +244,8 @@ internal object JxlEntropyEncoder {
             val stride = maxOf(1L, all * cands.size / CONFIG_BUDGET).toInt()
             for (s in streams) {
                 for (i in 0 until s.size step stride) {
-                    val c = map[s.ctx[i]]
-                    val v = s.value[i]
+                    val c = map[s.context(i)]
+                    val v = s.value(i)
                     for (k in cands.indices) {
                         val t = cands[k].token(v)
                         chist[c][k][minOf(t, MAX_ALPHABET)]++
@@ -241,8 +256,8 @@ internal object JxlEntropyEncoder {
             // Tokens grow with the value, so the largest value of a cluster bounds its alphabet.
             val maxValue = IntArray(numClusters)
             for (s in streams) for (i in 0 until s.size) {
-                val c = map[s.ctx[i]]
-                if (s.value[i] > maxValue[c]) maxValue[c] = s.value[i]
+                val c = map[s.context(i)]
+                if (s.value(i) > maxValue[c]) maxValue[c] = s.value(i)
             }
             for (c in 0 until numClusters) {
                 var best = Double.MAX_VALUE
@@ -265,8 +280,8 @@ internal object JxlEntropyEncoder {
         var maxToken = 0
         for (s in streams) {
             for (i in 0 until s.size) {
-                val c = map[s.ctx[i]]
-                val t = configs[c].token(s.value[i])
+                val c = map[s.context(i)]
+                val t = configs[c].token(s.value(i))
                 require(t < MAX_ALPHABET) { "JPEG XL: token $t past the alphabet" }
                 counts[c][t]++
                 if (t > maxToken) maxToken = t

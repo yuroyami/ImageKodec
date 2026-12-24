@@ -292,13 +292,13 @@ internal object JxlEncoder {
     }
 
     /** Adds to each group's section the parts of [channels] from [begin] on that lie in the group. */
-    fun addGroupStreams(asm: JxlFrameAssembler, dim: JxlFrameDim, channels: List<JxlChannel>, begin: Int) {
+    fun addGroupStreams(asm: JxlFrameAssembler, dim: JxlFrameDim, channels: List<JxlEncChannel>, begin: Int) {
         if (begin >= channels.size) return
         val size = dim.groupDim
         for (g in 0 until dim.numGroups) {
             val gx = (g % dim.xsizeGroups) * size
             val gy = (g / dim.xsizeGroups) * size
-            val part = ArrayList<JxlChannel>()
+            val part = ArrayList<JxlEncChannel>()
             for (c in begin until channels.size) {
                 val fc = channels[c]
                 val rx = gx shr fc.hshift
@@ -306,11 +306,7 @@ internal object JxlEncoder {
                 val rw = minOf(size shr fc.hshift, fc.w - rx)
                 val rh = minOf(size shr fc.vshift, fc.h - ry)
                 if (rw <= 0 || rh <= 0) continue
-                val ch = JxlChannel(rw, rh, fc.hshift, fc.vshift)
-                val from = fc.data
-                val to = ch.data
-                for (y in 0 until rh) from.copyInto(to, y * rw, (ry + y) * fc.w + rx, (ry + y) * fc.w + rx + rw)
-                part.add(ch)
+                part.add(fc.part(rx, ry, rw, rh))
             }
             if (part.isNotEmpty()) asm.group(g).add(JxlModStream(asm.passGroupStream(g), part))
         }

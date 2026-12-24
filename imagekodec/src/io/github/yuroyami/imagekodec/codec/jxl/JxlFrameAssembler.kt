@@ -33,9 +33,7 @@ internal class JxlFrameAssembler(private val dim: JxlFrameDim, private val effor
             val t = JxlModularEncoder.learnTree(streams, effort)
             cancel?.invoke()
             for (st in streams) {
-                val tk = JxlTokens()
-                JxlModularEncoder.tokenize(st, t, tk)
-                tokens[st] = tk
+                tokens[st] = JxlModularEncoder.tokenize(st, t)
                 cancel?.invoke()
             }
             code = JxlEntropyEncoder.build(streams.map { tokens[it]!! }, t.leaves, effort)
@@ -56,7 +54,8 @@ internal class JxlFrameAssembler(private val dim: JxlFrameDim, private val effor
                         }
                     }
                     is JxlModStream -> {
-                        val tk = tokens[p]
+                        // Each stream is written once, so its tokens make room for the bytes.
+                        val tk = tokens.remove(p)
                         if (tk == null) {
                             // A stream with no samples is its header alone.
                             if (p.channels.isNotEmpty()) JxlModularEncoder.writeHeader(bw, p, tree != null)

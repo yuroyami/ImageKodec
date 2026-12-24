@@ -121,8 +121,6 @@ internal object JxlVarDctEncoder {
     private class Ctx(
         val xb: Int,
         val yb: Int,
-        val planes: Array<FloatArray>,
-        val stride: Int,
     ) {
         private val cellsX = (xb + 3) / 4
 
@@ -180,12 +178,7 @@ internal object JxlVarDctEncoder {
         val dim = JxlEncoder.frameDim(picture.w, picture.h, false)
         val xb = dim.xsizeBlocks
         val yb = dim.ysizeBlocks
-        val ctx = Ctx(xb, yb, toXyb(picture, image.toLinear, xb * 8, yb * 8), xb * 8)
-        cancel?.invoke()
-        adaptiveQuant(ctx, distance)
-        if (Tuning.gaborish) inverseGaborish(ctx)
-        chooseTransforms(ctx, effort)
-        cancel?.invoke()
+        val ctx = transformed(picture, image.toLinear, xb, yb, distance, effort, cancel)
 
         // The global scale: the median transform's quant field becomes about 32, which leaves the
         // adaptive quantization room on both sides, as long as the largest stays at 255 or below.
@@ -228,12 +221,8 @@ internal object JxlVarDctEncoder {
         asm.global.add(global)
         asm.global.add(JxlFrameAssembler.TreeMarker)
         // The Modular part of the frame holds alpha alone.
-        val extra = ArrayList<JxlChannel>()
-        if (picture.alpha) {
-            val ch = JxlChannel(picture.w, picture.h)
-            picture.planes[picture.colors].copyInto(ch.data)
-            extra.add(ch)
-        }
+        val extra = ArrayList<JxlEncChannel>()
+        if (picture.alpha) extra.add(JxlEncChannel(picture.w, picture.h, data = picture.planes[picture.colors]))
         var codedEnd = extra.size
         for (i in extra.indices) if (extra[i].w > dim.groupDim || extra[i].h > dim.groupDim) {
             codedEnd = i
@@ -249,9 +238,9 @@ internal object JxlVarDctEncoder {
             val shift = JxlBitWriter(1)
             shift.write(2, 0)
             asm.lfGroup(g).add(shift)
-            val lfChannels = ArrayList<JxlChannel>()
+            val lfChannels = ArrayList<JxlEncChannel>()
             for (c in intArrayOf(1, 0, 2)) {
-                val ch = JxlChannel(w, h)
+                val ch = JxlEncChannel(w, h)
                 for (y in 0 until h) for (x in 0 until w) ch.data[y * w + x] = ctx.qLf[c][(y0 + y) * xb + x0 + x]
                 lfChannels.add(ch)
             }
@@ -260,9 +249,12 @@ internal object JxlVarDctEncoder {
         }
 
         // The coefficients of every group, coded with one code.
+        val room = JxlTokens(1 shl 16)
         val groupTokens = Array(dim.numGroups) { g ->
             cancel?.invoke()
-            groupTokens(ctx, matrices, invGlobal, dim, g)
+            room.clear()
+            groupTokens(ctx, matrices, invGlobal, dim, g, room)
+            room.trimmed()
         }
         val numContexts = JxlVarDct.DEFAULT_BLOCK_CTX_MAP.max().plus(1) * (JxlVarDct.NON_ZERO_BUCKETS + JxlVarDct.ZERO_DENSITY_CONTEXTS)
         val maxClusters = when (effort) {
@@ -284,6 +276,23 @@ internal object JxlVarDctEncoder {
         }
         if (codedEnd < extra.size) JxlEncoder.addGroupStreams(asm, dim, extra, codedEnd)
         JxlEncHeaders.writeSections(bw, asm.finish(cancel))
+    }
+
+    /**
+     * The transforms of [picture] and their coefficients. The XYB planes are as large as the
+     * coefficients and end here, before the tokens are made.
+     */
+    private fun transformed(
+        picture: JxlEncPicture, profile: IccForward?, xb: Int, yb: Int, distance: Double, effort: Int, cancel: (() -> Unit)?,
+    ): Ctx {
+        val ctx = Ctx(xb, yb)
+        val planes = toXyb(picture, profile, xb * 8, yb * 8)
+        cancel?.invoke()
+        adaptiveQuant(ctx, planes, distance)
+        if (Tuning.gaborish) inverseGaborish(ctx, planes)
+        chooseTransforms(ctx, planes, effort)
+        cancel?.invoke()
+        return ctx
     }
 
     /**
@@ -354,13 +363,13 @@ internal object JxlVarDctEncoder {
      * The quant field of each block: the distance's field, finer on flat blocks and coarser on
      * busy ones, where the eye sees less of the error (a masking estimate from the mean gradient of Y).
      */
-    private fun adaptiveQuant(ctx: Ctx, distance: Double) {
+    private fun adaptiveQuant(ctx: Ctx, planes: Array<FloatArray>, distance: Double) {
         if (Tuning.aqStrength == 0.0) {
             ctx.qf.fill(Tuning.acQuant / distance)
             return
         }
-        val y = ctx.planes[1]
-        val s = ctx.stride
+        val y = planes[1]
+        val s = ctx.xb * 8
         val act = DoubleArray(ctx.xb * ctx.yb)
         var sum = 0.0
         for (by in 0 until ctx.yb) for (bx in 0 until ctx.xb) {
@@ -390,14 +399,14 @@ internal object JxlVarDctEncoder {
      * Sharpens the picture by the inverse of the decoder's Gaborish smoothing, so that the two
      * cancel: three steps of x += target - G(x), each with the edges mirrored.
      */
-    private fun inverseGaborish(ctx: Ctx) {
+    private fun inverseGaborish(ctx: Ctx, planes: Array<FloatArray>) {
         val w1 = 1.1 * 0.104699568
         val w2 = 1.1 * 0.055680538
         val norm = 1.0 / (1.0 + 4.0 * (w1 + w2))
         val w = ctx.xb * 8
         val h = ctx.yb * 8
         for (c in 0 until 3) {
-            val target = ctx.planes[c]
+            val target = planes[c]
             val x = DoubleArray(target.size) { target[it].toDouble() }
             val g = DoubleArray(w * h)
             for (iter in 0 until 3) {
@@ -436,12 +445,10 @@ internal object JxlVarDctEncoder {
         val odd = DoubleArray(MAX_COEFFS / 2)
     }
 
-    /** The DCT of the transform of [kind] whose top-left block is ([bx], [by]), of plane [c], into [out] from [from] on. */
-    private fun dct(ctx: Ctx, c: Int, kind: Int, bx: Int, by: Int, out: DoubleArray, from: Int, w: DctScratch) {
+    /** The DCT of the transform of [kind] whose top-left block is ([bx], [by]), of the plane [p] with rows of [s], into [out] from [from] on. */
+    private fun dct(p: FloatArray, s: Int, kind: Int, bx: Int, by: Int, out: DoubleArray, from: Int, w: DctScratch) {
         val r = rows(kind)
         val cl = cols(kind)
-        val p = ctx.planes[c]
-        val s = ctx.stride
         val start = by * 8 * s + bx * 8
         // Each pass runs down the columns, so the block is turned between the two. A block at least as
         // high as it is wide stores its coefficients turned as well, and starts with the vertical pass.
@@ -536,7 +543,7 @@ internal object JxlVarDctEncoder {
      * The cheapest by estimated bits plus [Tuning.lambda] times squared error wins, and its
      * coefficients go to [Ctx.coeffs].
      */
-    private fun chooseTransforms(ctx: Ctx, effort: Int) {
+    private fun chooseTransforms(ctx: Ctx, planes: Array<FloatArray>, effort: Int) {
         val xb = ctx.xb
         val yb = ctx.yb
         for (i in 0 until xb * yb) ctx.kind[i] = JxlAcStrategy.DCT
@@ -545,7 +552,7 @@ internal object JxlVarDctEncoder {
         fun transform(t: Trial, bx: Int, by: Int) {
             t.bx = bx
             t.by = by
-            for (c in 0 until 3) dct(ctx, c, t.kind, bx, by, t.values, c * t.size, scratch)
+            for (c in 0 until 3) dct(planes[c], xb * 8, t.kind, bx, by, t.values, c * t.size, scratch)
         }
         // The blocks no larger transform is tried on: at effort 1 all, else the last of an odd count.
         for (by in 0 until yb) for (bx in 0 until xb) {
@@ -813,37 +820,37 @@ internal object JxlVarDctEncoder {
         asm.lfGroup(g).add(head)
         val tw = (w + 7) shr 3
         val th = (h + 7) shr 3
-        val cfx = JxlChannel(tw, th, 3, 3)
-        val cfb = JxlChannel(tw, th, 3, 3)
+        val cfx = JxlEncChannel(tw, th, 3, 3)
+        val cfb = JxlEncChannel(tw, th, 3, 3)
         for (ty in 0 until th) for (tx in 0 until tw) {
             val t = ((y0 shr 3) + ty) * ctx.tilesX + (x0 shr 3) + tx
             cfx.data[ty * tw + tx] = ctx.yToX[t]
             cfb.data[ty * tw + tx] = ctx.yToB[t]
         }
-        val list = JxlChannel(kinds.size, 2)
+        val list = JxlEncChannel(kinds.size, 2)
         for (i in kinds.indices) {
             list.data[i] = kinds[i]
             list.data[kinds.size + i] = quants[i]
         }
-        val sharp = JxlChannel(w, h)
+        val sharp = JxlEncChannel(w, h)
         sharp.data.fill(SHARPNESS)
         asm.lfGroup(g).add(JxlModStream(asm.hfMetadataStream(g), listOf(cfx, cfb, list, sharp)))
     }
 
-    /** The tokens of group [g]'s coefficients, in the order and with the contexts [JxlVarDct] reads them. */
+    /** Adds to [tokens] those of group [g]'s coefficients, in the order and with the contexts [JxlVarDct] reads them. */
     private fun groupTokens(
         ctx: Ctx,
         m: JxlDequantMatrices,
         invGlobal: Double,
         dim: JxlFrameDim,
         g: Int,
-    ): JxlTokens {
+        tokens: JxlTokens,
+    ) {
         val xb = ctx.xb
         val bx0 = (g % dim.xsizeGroups) * GROUP_BLOCKS
         val by0 = (g / dim.xsizeGroups) * GROUP_BLOCKS
         val xs = minOf(GROUP_BLOCKS, xb - bx0)
         val ys = minOf(GROUP_BLOCKS, ctx.yb - by0)
-        val tokens = JxlTokens(xs * ys * 64)
         val nonZeros = Array(3) { IntArray(GROUP_BLOCKS * GROUP_BLOCKS) }
         val numBlockCtxs = JxlVarDct.DEFAULT_BLOCK_CTX_MAP.max() + 1
         val q = Array(3) { IntArray(1024) }
@@ -919,6 +926,5 @@ internal object JxlVarDctEncoder {
                 }
             }
         }
-        return tokens
     }
 }

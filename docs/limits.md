@@ -535,6 +535,13 @@ JVM, with 4 cores and libjxl 0.7:
 The djxl times include starting the tool and writing its output. A 6-megapixel lossy photo
 therefore needs about 300 MB of heap to decode, which is more than many Android apps get.
 
+The encoder holds about 45 bytes for each pixel at its peak besides the bitmap, for a lossless and
+for a lossy file (#308): the samples as `Int` planes, the channels after the colour transform or the
+coefficients, and the numbers to code, which wait until one code is made for all of them. An RGB
+photo of 12 megapixels encodes on a heap of 700 MB with its bitmap. Learning the trees takes up to
+25 MB more at effort 2 and 75 MB at effort 3, whatever the size. `JxlEncodeBenchmarkTest` prints the peak
+for each pixel.
+
 `JxlNativeBenchmarkTest` decodes the same two files on linuxX64. It ran on a 4-core Intel Xeon at
 2.3 GHz with libjxl 0.7, in the release test build (`-v release`) and in the debug one, next to
 the JVM test on the same machine and day. Its peak is how far the resident memory of the process

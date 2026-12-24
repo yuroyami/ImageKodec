@@ -71,6 +71,8 @@ reviewable in the diff.
 - Decoding a lossy JPEG XL takes the sRGB, BT.709, PQ and gamma curves from tables instead of a power for each
   sample, with the same 8-bit pixels (#307).
 - Encoding a lossy JPEG XL takes about half the CPU time at every effort. A file can differ by a few bytes (#306).
+- `encodeJxl` holds about 45 bytes for each pixel besides the bitmap, where a lossless file took about 107 and a lossy
+  one 81. A 12 megapixel photo encodes on a heap of 700 MB (#308).
 
 ### Fixed
 

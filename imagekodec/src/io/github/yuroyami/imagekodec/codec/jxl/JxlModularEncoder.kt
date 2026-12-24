@@ -21,6 +21,22 @@ internal class JxlEncTransform(val id: Int, val beginC: Int, val rctType: Int = 
 }
 
 /**
+ * One channel to code: [w] by [h] samples of [data], the first at [offset] and each row [stride]
+ * after the one before, so that a group's part of a channel is a [part] of it and not a copy.
+ */
+internal class JxlEncChannel(
+    val w: Int,
+    val h: Int,
+    val hshift: Int = 0,
+    val vshift: Int = 0,
+    val data: IntArray = IntArray(w * h),
+    val offset: Int = 0,
+    val stride: Int = w,
+) {
+    fun part(x: Int, y: Int, w: Int, h: Int) = JxlEncChannel(w, h, hshift, vshift, data, offset + y * stride + x, stride)
+}
+
+/**
  * One Modular stream to code: its number in the frame, which a tree may test, the channels it
  * holds after its transforms, and the transforms its header lists. [channels] may hold channels
  * the stream does not code, which give their sizes to the transforms; [codedEnd] is where the
@@ -28,7 +44,7 @@ internal class JxlEncTransform(val id: Int, val beginC: Int, val rctType: Int = 
  */
 internal class JxlModStream(
     val streamId: Int,
-    val channels: List<JxlChannel>,
+    val channels: List<JxlEncChannel>,
     val transforms: List<JxlEncTransform> = emptyList(),
     val codedEnd: Int = channels.size,
 )
@@ -143,18 +159,19 @@ internal object JxlModularEncoder {
         useWp: Boolean,
         props: IntArray,
         preds: LongArray,
-        visit: (x: Int, y: Int, at: Int, v: Int) -> Unit,
+        visit: (v: Int) -> Unit,
     ) {
         val ch = stream.channels[chan]
         val w = ch.w
         val h = ch.h
         val data = ch.data
+        val s = ch.stride
         val wanted = maxOf(0, (numProps - NONREF + 3) / 4)
-        val refs = ArrayList<IntArray>()
+        val refs = ArrayList<JxlEncChannel>()
         var j = chan - 1
         while (j >= 0 && refs.size < wanted) {
             val o = stream.channels[j]
-            if (o.w == w && o.h == h && o.hshift == ch.hshift && o.vshift == ch.vshift) refs.add(o.data)
+            if (o.w == w && o.h == h && o.hshift == ch.hshift && o.vshift == ch.vshift) refs.add(o)
             j--
         }
         val wp = if (useWp) JxlWpState(JxlWpHeader(), w) else null
@@ -162,18 +179,18 @@ internal object JxlModularEncoder {
         props[0] = chan
         props[1] = stream.streamId
         for (y in 0 until h) {
-            val row = y * w
+            val row = ch.offset + y * s
             props[2] = y
             props[9] = 0
             for (x in 0 until w) {
                 val at = row + x
-                val left = if (x > 0) data[at - 1] else if (y > 0) data[at - w] else 0
-                val top = if (y > 0) data[at - w] else left
-                val topleft = if (x > 0 && y > 0) data[at - w - 1] else left
-                val topright = if (x + 1 < w && y > 0) data[at - w + 1] else top
+                val left = if (x > 0) data[at - 1] else if (y > 0) data[at - s] else 0
+                val top = if (y > 0) data[at - s] else left
+                val topleft = if (x > 0 && y > 0) data[at - s - 1] else left
+                val topright = if (x + 1 < w && y > 0) data[at - s + 1] else top
                 val leftleft = if (x > 1) data[at - 2] else left
-                val toptop = if (y > 1) data[at - 2 * w] else top
-                val toprightright = if (x + 2 < w && y > 0) data[at - w + 2] else topright
+                val toptop = if (y > 1) data[at - 2 * s] else top
+                val toprightright = if (x + 2 < w && y > 0) data[at - s + 2] else topright
                 props[3] = x
                 props[4] = if (top > 0) top else -top
                 props[5] = if (left > 0) left else -left
@@ -194,10 +211,12 @@ internal object JxlModularEncoder {
                 var o = NONREF
                 for (r in refs) {
                     if (o >= numProps) break
-                    val v = r[at]
-                    val vleft = if (x > 0) r[at - 1] else 0
-                    val vtop = if (y > 0) r[at - w] else vleft
-                    val vtopleft = if (x > 0 && y > 0) r[at - w - 1] else vleft
+                    val rd = r.data
+                    val ra = r.offset + y * r.stride + x
+                    val v = rd[ra]
+                    val vleft = if (x > 0) rd[ra - 1] else 0
+                    val vtop = if (y > 0) rd[ra - r.stride] else vleft
+                    val vtopleft = if (x > 0 && y > 0) rd[ra - r.stride - 1] else vleft
                     val d = v - jxlClampedGradient(vleft, vtop, vtopleft)
                     props[o] = if (v < 0) -v else v
                     props[o + 1] = v
@@ -225,7 +244,7 @@ internal object JxlModularEncoder {
                 preds[12] = (t + tr) / 2
                 preds[13] = (6L * t - 2L * toptop + 7L * l + leftleft + toprightright + 3L * tr + 8) / 16
                 val v = data[at]
-                visit(x, y, at, v)
+                visit(v)
                 wp?.update(v, x, y)
             }
         }
@@ -264,7 +283,7 @@ internal object JxlModularEncoder {
         var counter = 0L
         for (st in streams) {
             for (c in coded(st)) {
-                scan(st, c, numProps, useWp, props, preds) { _, _, _, v ->
+                scan(st, c, numProps, useWp, props, preds) { v ->
                     if (counter++ % step == 0L && n < cap) {
                         for (k in 0 until np) pv[k][n] = props[s.properties[k]]
                         for (k in 0 until npred) {
@@ -458,7 +477,8 @@ internal object JxlModularEncoder {
     }
 
     /** The tokens of [stream] under [tree]: each sample's difference from its leaf's prediction, with the leaf's context. */
-    fun tokenize(stream: JxlModStream, tree: JxlEncTree, out: JxlTokens) {
+    fun tokenize(stream: JxlModStream, tree: JxlEncTree): JxlTokens {
+        val out = JxlTokens(coded(stream).sumOf { stream.channels[it].w * stream.channels[it].h })
         val numProps = propsFor(tree.maxProperty)
         var useWp = false
         for (i in 0 until tree.size) if (tree.property[i] == WP_PROP || (tree.property[i] < 0 && tree.predictor[i] == PRED_WEIGHTED)) useWp = true
@@ -469,12 +489,13 @@ internal object JxlModularEncoder {
         val tl = tree.left
         val tr = tree.right
         for (c in coded(stream)) {
-            scan(stream, c, numProps, useWp, props, preds) { _, _, _, v ->
+            scan(stream, c, numProps, useWp, props, preds) { v ->
                 var node = 0
                 while (tp[node] >= 0) node = if (props[tp[node]] > ts[node]) tl[node] else tr[node]
                 out.add(tree.leafCtx[node], packSigned((v - preds[tree.predictor[node]]).toInt()))
             }
         }
+        return out
     }
 
     /** Writes a stream's header (18181-1 H.2): whether it uses the frame's tree, the default predictor parameters and its transforms. */
@@ -497,8 +518,7 @@ internal object JxlModularEncoder {
         writeHeader(bw, stream, false)
         if (!hasSamples(stream)) return
         val tree = learnTree(listOf(stream), effort)
-        val tokens = JxlTokens()
-        tokenize(stream, tree, tokens)
+        val tokens = tokenize(stream, tree)
         tree.write(bw, effort)
         val code = JxlEntropyEncoder.build(listOf(tokens), tree.leaves, effort)
         code.writeHeader(bw)

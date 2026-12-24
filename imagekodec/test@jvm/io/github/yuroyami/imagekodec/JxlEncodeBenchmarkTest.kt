@@ -121,4 +121,36 @@ class JxlEncodeBenchmarkTest {
         println("effort 2 total / cjxl -e 7 total = %.3f".format(ratio))
         assertTrue(ratio < 1.25, "lossless effort 2 is %.3f times cjxl's size".format(ratio))
     }
+
+    /** The most live heap over the bitmap while [encode] runs, in bytes, sampled with forced collections. */
+    private fun peakHeap(encode: () -> Unit): Long {
+        fun live(): Long {
+            System.gc()
+            return Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() }
+        }
+        encode()
+        val start = live()
+        var top = start
+        val thread = Thread(encode).apply { start() }
+        while (thread.isAlive) {
+            top = maxOf(top, live())
+            Thread.sleep(20)
+        }
+        return top - start
+    }
+
+    /** What the encoder holds for each pixel besides the bitmap (#308), the figure of docs/limits.md. */
+    @Test
+    fun thePeakOfAnEncodeForEachPixel() {
+        val side = 2048
+        val bitmap = JxlBenchmarkPicture.picture().let { p ->
+            KiteBitmap(side, side, IntArray(side * side) { p.argb[it / side % p.height * p.width + it % side % p.width] })
+        }
+        for (lossless in listOf(true, false)) for (effort in 1..2) {
+            val options = JxlEncodeOptions(lossless = lossless, distance = 1.0, effort = effort)
+            val peak = peakHeap { ImageKodec.encodeJxl(bitmap, options) }.toDouble() / (side * side)
+            println("%s effort %d: %.1f bytes a pixel".format(if (lossless) "lossless" else "lossy", effort, peak))
+            assertTrue(peak < 70, "a peak of $peak bytes a pixel")
+        }
+    }
 }

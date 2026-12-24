@@ -8,33 +8,21 @@ package io.github.yuroyami.imagekodec.codec.jxl
 internal object JxlModularTransforms {
 
     /** Channels after the transforms, the transforms in the order the header lists them, and how many channels are meta channels. */
-    class Result(val channels: List<JxlChannel>, val transforms: List<JxlEncTransform>, val metaChannels: Int)
+    class Result(val channels: List<JxlEncChannel>, val transforms: List<JxlEncTransform>, val metaChannels: Int)
 
     /** The most colours a palette may hold. */
     private const val MAX_PALETTE = 1024
 
     /**
      * The ways to code [planes]: with the best colour transform, and with a palette when the
-     * image has few colours. Effort 1 picks one; above it, both are tried and the caller keeps the smaller.
+     * image has few colours. Effort 1 picks one; above it, both are tried and the caller keeps the
+     * smaller. Each is made when its turn comes, so that the channels of only one are held.
      */
-    fun candidates(planes: List<IntArray>, w: Int, h: Int, colorPlanes: Int, bits: Int, effort: Int): List<Result> {
-        val out = ArrayList<Result>()
+    fun candidates(planes: List<IntArray>, w: Int, h: Int, colorPlanes: Int, bits: Int, effort: Int): Sequence<Result> = sequence {
         // Effort 1 takes a palette for colour images only: a gray image of 256 levels gains little from one.
         val palette = if (effort <= 1 && planes.size < 3) null else palette(planes, w, h, if (effort <= 1) 256 else MAX_PALETTE)
-        if (palette != null && effort <= 1) return listOf(palette)
-        if (palette != null) out.add(palette)
-        out.add(rct(planes, w, h, colorPlanes, bits, effort))
-        return out
-    }
-
-    private fun channelsOf(planes: List<IntArray>, w: Int, h: Int): ArrayList<JxlChannel> {
-        val list = ArrayList<JxlChannel>()
-        for (p in planes) {
-            val ch = JxlChannel(w, h)
-            p.copyInto(ch.data)
-            list.add(ch)
-        }
-        return list
+        if (palette != null) yield(palette)
+        if (palette == null || effort > 1) yield(rct(planes, w, h, colorPlanes, bits, effort))
     }
 
     /** All the planes as one palette of colours and one plane of indices, or null when there are more than [limit] colours. */
@@ -43,12 +31,14 @@ internal object JxlModularTransforms {
         val nc = planes.size
         // A colour as one key: up to four samples of 16 bits. CMYK with alpha has five, which no key holds.
         if (nc > 4) return null
-        val seen = HashMap<Long, Int>()
-        val keys = LongArray(n)
-        for (i in 0 until n) {
+        fun key(i: Int): Long {
             var k = 0L
-            for (c in 0 until nc) k = (k shl 16) or planes[c][i].toLong()
-            keys[i] = k
+            for (p in planes) k = (k shl 16) or p[i].toLong()
+            return k
+        }
+        val seen = HashMap<Long, Int>()
+        for (i in 0 until n) {
+            val k = key(i)
             if (!seen.containsKey(k)) {
                 if (seen.size >= limit) return null
                 seen[k] = 0
@@ -58,12 +48,12 @@ internal object JxlModularTransforms {
         val colors = seen.keys.sortedWith(compareBy<Long>({ key -> (0 until nc).sumOf { c -> (key ushr (16 * (nc - 1 - c))) and 0xFFFF } }, { it }))
         for ((i, k) in colors.withIndex()) seen[k] = i
         val count = colors.size
-        val pal = JxlChannel(count, nc, -1, -1)
+        val pal = JxlEncChannel(count, nc, -1, -1)
         for ((i, k) in colors.withIndex()) {
             for (c in 0 until nc) pal.data[c * count + i] = ((k ushr (16 * (nc - 1 - c))) and 0xFFFF).toInt()
         }
-        val index = JxlChannel(w, h)
-        for (i in 0 until n) index.data[i] = seen[keys[i]]!!
+        val index = JxlEncChannel(w, h)
+        for (i in 0 until n) index.data[i] = seen[key(i)]!!
         return Result(listOf(pal, index), listOf(JxlEncTransform(JxlEncTransform.PALETTE, 0, numC = nc, nbColors = count)), 1)
     }
 
@@ -75,7 +65,8 @@ internal object JxlModularTransforms {
     }
 
     private fun rct(planes: List<IntArray>, w: Int, h: Int, colorPlanes: Int, bits: Int, effort: Int): Result {
-        val channels = channelsOf(planes, w, h)
+        // The planes are only read from here on, so a channel no transform changes is its plane.
+        val channels = planes.mapTo(ArrayList()) { JxlEncChannel(w, h, data = it) }
         if (colorPlanes < 3) return Result(channels, emptyList(), 0)
         val types = rctCandidates(effort)
         // Score each on sampled pairs of rows by the bits of its gradient residuals.
@@ -121,7 +112,7 @@ internal object JxlModularTransforms {
         if (best == 0) return Result(channels, emptyList(), 0)
         val out = Array(3) { IntArray(w * h) }
         forward(best, planes[0], planes[1], planes[2], 0, w * h, out)
-        for (c in 0 until 3) out[c].copyInto(channels[c].data)
+        for (c in 0 until 3) channels[c] = JxlEncChannel(w, h, data = out[c])
         return Result(channels, listOf(JxlEncTransform(JxlEncTransform.RCT, 0, rctType = best)), 0)
     }
 
