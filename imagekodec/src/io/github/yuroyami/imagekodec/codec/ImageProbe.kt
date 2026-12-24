@@ -73,6 +73,7 @@ internal object ImageProbe {
         var depth = 8
         var colorType = 0
         var hasTrns = false
+        var paletteEntries = 0
         var frames = 1
         var loops = 1L
         var sawIhdr = false
@@ -100,7 +101,8 @@ internal object ImageProbe {
                     colorType = h.u8()
                     sawIhdr = true
                 }
-                "tRNS" -> { hasTrns = true; r.skip(minOf(n, r.remaining)) }
+                "PLTE" -> { paletteEntries = n / 3; r.skip(minOf(n, r.remaining)) }
+                "tRNS" -> { hasTrns = hasTrns || PngDecoder.trnsFits(colorType, n, paletteEntries); r.skip(minOf(n, r.remaining)) }
                 // One of another length is not an acTL, and the file is a still (#281).
                 "acTL" -> if (n != 8) r.skip(minOf(n, r.remaining)) else {
                     val a = ByteReader(r.bytes(n))

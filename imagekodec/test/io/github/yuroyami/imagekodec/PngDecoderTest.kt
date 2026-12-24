@@ -162,4 +162,49 @@ class PngDecoderTest {
             }
         }
     }
+
+    /** A chunk the image can do without is ignored when it breaks a rule, as libpng ignores it with a warning (#282). */
+    @Test
+    fun aBadAncillaryChunkDoesNotFailTheImage() {
+        fun rows(vararg pixel: Int) = Zlib.compress(ByteArray(4 * (1 + 4 * pixel.size)) { at ->
+            val x = at % (1 + 4 * pixel.size)
+            if (x == 0) 0 else pixel[(x - 1) % pixel.size].toByte()
+        })
+        fun png(colorType: Int, idat: ByteArray, vararg before: ByteArray) =
+            before.fold(PNG_SIGNATURE + pngHeader(4, 4, 8, colorType)) { a, b -> a + b } + pngChunk("IDAT", idat) + pngChunk("IEND", ByteArray(0))
+        val rgb = rows(10, 20, 30)
+        val rgba = rows(10, 20, 30, 255)
+        val gray = rows(77)
+        val indices = Zlib.compress(ByteArray(20) { byteArrayOf(0, 0, 1, 1, 0)[it % 5] })
+        val palette = pngChunk("PLTE", byteArrayOf(-1, 0, 0, 0, -1, 0))
+        val colour = IntArray(16) { argb(0xFF, 10, 20, 30) }
+        val ramp = IntArray(16) { gray(77) }
+        val stripes = IntArray(16) { if (it % 4 in 1..2) argb(0xFF, 0, 255, 0) else argb(0xFF, 255, 0, 0) }
+        val files = listOf(
+            Triple("tRNS in RGBA", png(6, rgba, pngChunk("tRNS", byteArrayOf(0, 10, 0, 20, 0, 30))), colour),
+            Triple("tRNS in gray and alpha", png(4, rows(77, 255), pngChunk("tRNS", byteArrayOf(0, 77))), ramp),
+            Triple("tRNS longer than the palette", png(3, indices, palette, pngChunk("tRNS", byteArrayOf(-128, -1, -1))), stripes),
+            Triple("tRNS before the palette", png(3, indices, pngChunk("tRNS", byteArrayOf(-128)), palette), stripes),
+            Triple("tRNS of 2 bytes in RGB", png(2, rgb, pngChunk("tRNS", byteArrayOf(0, 10))), colour),
+            Triple("empty tRNS in gray", png(0, gray, pngChunk("tRNS", ByteArray(0))), ramp),
+            Triple("PLTE of 300 entries in RGB", png(2, rgb, pngChunk("PLTE", ByteArray(900))), colour),
+            Triple("PLTE of 4 bytes in RGBA", png(6, rgba, pngChunk("PLTE", ByteArray(4))), colour),
+            Triple("two PLTE in RGB", png(2, rgb, palette, palette), colour),
+        )
+        for ((name, data, want) in files) {
+            assertContentEquals(want, ImageKodec.decode(data).argb, name)
+            assertContentEquals(want, ImageKodec.decode16(data).toBitmap().argb, "$name at 16 bits")
+            val info = ImageKodec.probe(data)
+            assertTrue(info.isDecodable, name)
+        }
+        assertTrue(!ImageKodec.probe(files.first { it.first == "tRNS of 2 bytes in RGB" }.second).hasAlpha, "an ignored tRNS gives no alpha")
+        assertTrue(!ImageKodec.probe(files.first { it.first == "tRNS longer than the palette" }.second).hasAlpha, "an ignored tRNS gives no alpha")
+
+        // A palette image cannot do without its palette.
+        for (length in intArrayOf(4, 900)) {
+            assertFailsWith<ImageDecodeException> { ImageKodec.decode(png(3, indices, pngChunk("PLTE", ByteArray(length)))) }
+        }
+        // A color key that fits still works.
+        assertContentEquals(IntArray(16) { argb(0, 10, 20, 30) }, ImageKodec.decode(png(2, rgb, pngChunk("tRNS", byteArrayOf(0, 10, 0, 20, 0, 30)))).argb)
+    }
 }

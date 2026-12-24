@@ -34,7 +34,8 @@ import io.github.yuroyami.imagekodec.internal.sourceOver16
  *    reduces them to their high byte (stb's 8-bit
  *    behaviour), sub-byte gray scales by sample replication (1/2/4-bit → ×255/×85/×17)
  *  - all five row filters (None/Sub/Up/Average/Paeth)
- *  - `tRNS` transparency for types 0/2 (color-key) and 3 (per-entry alpha)
+ *  - `tRNS` transparency for types 0/2 (color-key) and 3 (per-entry alpha); one that
+ *    does not fit the image, and a `PLTE` outside type 3, is ignored, as libpng ignores it
  *  - CRC verification on the chunks we consume (IHDR/PLTE/tRNS/IDAT/acTL/fcTL/fdAT);
  *    ancillary chunks we skip are not CRC-checked: real-world writers get those
  *    wrong, and stb doesn't check any CRC at all. [decode] and [decode16] skip the
@@ -77,6 +78,18 @@ internal object PngDecoder {
         Budget.fits(width, height, inputBytes, bitsPerPixel) -> null
         else -> "PNG: ${width}x$height cannot come from $inputBytes bytes at $bitsPerPixel bits per pixel"
     }
+
+    /**
+     * Whether a tRNS of [length] bytes says something about an image of [colorType] whose palette, read
+     * so far, has [paletteEntries]. libpng ignores any other with a warning, and the image can do without (#282).
+     */
+    internal fun trnsFits(colorType: Int, length: Int, paletteEntries: Int): Boolean = when (colorType) {
+        0 -> length == 2
+        2 -> length == 6
+        3 -> length in 1..paletteEntries
+        else -> false
+    }
+
     private const val MAX_TOTAL_PIXELS = 1L shl 28   // most frames an acTL may claim
 
     // APNG dispose_op / blend_op wire values (APNG spec).
@@ -309,12 +322,12 @@ internal object PngDecoder {
         parse@ while (!sawEnd) {
             chunk = readChunkHeader(r)
             if (!wantAnimation && chunk.type in ANIMATION_CHUNKS) {
-                r.skip(chunk.length)
-                r.skip(4)
+                skipChunk(r, chunk)
                 continue
             }
             when (chunk.type) {
-                "PLTE" -> {
+                // Outside a palette image it only suggests colours for a small display.
+                "PLTE" -> if (colorType != 3) skipChunk(r, chunk) else {
                     // A second palette would outgrow the alpha array that tRNS sized for the first.
                     if (palette != null) throw ImageDecodeException("PNG: more than one PLTE chunk")
                     if (chunk.length % 3 != 0 || chunk.length > 256 * 3) {
@@ -329,20 +342,14 @@ internal object PngDecoder {
                         (0xFF shl 24) or (rr shl 16) or (g shl 8) or b
                     }
                 }
-                "tRNS" -> {
+                "tRNS" -> if (!trnsFits(colorType, chunk.length, palette?.size ?: 0)) skipChunk(r, chunk) else {
                     val raw = r.bytes(chunk.length)
                     verifyCrc(r, "tRNS", raw)
                     val t = ByteReader(raw)
                     when (colorType) {
-                        3 -> {
-                            val pal = palette ?: throw ImageDecodeException("PNG: tRNS before PLTE")
-                            if (raw.size > pal.size) throw ImageDecodeException("PNG: tRNS longer than palette")
-                            paletteAlpha = IntArray(pal.size) { 255 }
-                            for (i in raw.indices) paletteAlpha[i] = raw[i].toInt() and 0xFF
-                        }
+                        3 -> paletteAlpha = IntArray(palette!!.size) { if (it < raw.size) raw[it].toInt() and 0xFF else 255 }
                         0 -> trnsGray = t.u16be()
-                        2 -> { trnsR = t.u16be(); trnsG = t.u16be(); trnsB = t.u16be() }
-                        else -> throw ImageDecodeException("PNG: tRNS not allowed for color type $colorType")
+                        else -> { trnsR = t.u16be(); trnsG = t.u16be(); trnsB = t.u16be() }
                     }
                 }
                 "acTL" -> {
@@ -420,12 +427,8 @@ internal object PngDecoder {
                     r.skip(4)   // CRC of empty data; constant, nothing to protect
                     sawEnd = true
                 }
-                else -> {
-                    // Ancillary chunk we don't consume (tEXt, gAMA, pHYs, …): skip data
-                    // + CRC without verifying: see class doc.
-                    r.skip(chunk.length)
-                    r.skip(4)
-                }
+                // Ancillary chunk we don't consume (tEXt, gAMA, pHYs, …).
+                else -> skipChunk(r, chunk)
             }
         }
         flushPending()
@@ -743,6 +746,12 @@ internal object PngDecoder {
             }
         }
         return ChunkHeader(length.toInt(), type)
+    }
+
+    /** Pass over the data and CRC of [chunk] without verifying: see class doc. */
+    private fun skipChunk(r: ByteReader, chunk: ChunkHeader) {
+        r.skip(chunk.length)
+        r.skip(4)
     }
 
     /** Consume the 4-byte chunk CRC and check it against type + data. */

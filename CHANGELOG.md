@@ -331,6 +331,8 @@ reviewable in the diff.
 - `decode` and `decode16` of an APNG copied and checked every animation chunk, and one that was
   damaged failed the still image. They now skip those chunks, and `probe` reports a file whose `acTL`
   has a wrong length as a still (#281).
+- A PNG was refused for a `tRNS` chunk that does not fit its color type or palette, or for a `PLTE` of a
+  wrong length in an image without a palette. The decoder now ignores such a chunk, as libpng does (#282).
 
 ## [0.5.0] - 2026-12-14
 
