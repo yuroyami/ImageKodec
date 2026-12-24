@@ -57,6 +57,39 @@ class WebpLossyEncoderTest {
         }
     }
 
+    /**
+     * A frame header gives the modes of all macroblocks 19 bits of size (#293). With that limit
+     * lowered, the modes shrink to fit it, down to what the largest picture leaves each macroblock.
+     */
+    @Test
+    fun theModesFitTheFirstPartition() {
+        val foliage = PhotoScenes.foliage(480, 320).bitmap
+        val city = PhotoScenes.city(480, 320).bitmap
+        for ((b, effort) in listOf(foliage to 1, city to 2, foliage to 3)) {
+            val planes = Vp8Import.planes(b.argb, b.width, b.height, sharp = false)
+            val free = Vp8Encoder.encodeForTest(planes, 90, effort, filterOff = true)
+            val whole = firstPartitionSize(free.bytes)
+            val same = Vp8Encoder.encodeForTest(planes, 90, effort, filterOff = true, partitionLimit = whole)
+            assertContentEquals(free.bytes, same.bytes, "a limit that is not passed changes nothing")
+            // 1024 macroblocks a side and 4 bits each fill the partition. The 1056 token probabilities come on top.
+            val floor = planes.mbW * planes.mbH / 2 + 1100
+            assertTrue(floor < whole, "$floor of $whole")
+            for (limit in listOf(whole - 1, (whole + floor) / 2, floor)) {
+                val r = Vp8Encoder.encodeForTest(planes, 90, effort, filterOff = true, partitionLimit = limit)
+                val what = "effort $effort in $limit of $whole bytes"
+                val size = firstPartitionSize(r.bytes)
+                assertTrue(size <= limit, "$what: $size bytes")
+                val d = Vp8Decoder.decode(r.bytes, 0, r.bytes.size)
+                assertContentEquals(r.y, d.y, "$what: Y")
+                assertContentEquals(r.u, d.u, "$what: U")
+                assertContentEquals(r.v, d.v, "$what: V")
+            }
+        }
+    }
+
+    private fun firstPartitionSize(vp8: ByteArray): Int =
+        ((vp8[0].toInt() and 0xFF) or ((vp8[1].toInt() and 0xFF) shl 8) or ((vp8[2].toInt() and 0xFF) shl 16)) ushr 5
+
     @Test
     fun edgeSizesReadBackCloseToTheirSource() {
         val pictures = listOf(

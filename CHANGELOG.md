@@ -357,6 +357,8 @@ reviewable in the diff.
   metadata (#225).
 - `encodeWebp` could write a lossless file that no decoder reads for a picture of more than 63
   megapixels, because a tile size did not fit its three bits (#292).
+- `encodeWebp` failed on a large detailed picture at a high quality, whose prediction modes did not fit
+  the 512 KB that a VP8 file has for them. It now codes such a picture with cheaper modes (#293).
 
 ## [0.5.0] - 2026-12-14
 

@@ -34,6 +34,7 @@ internal class Vp8Encoder private constructor(
     private val effort: Int,
     private val cancel: (() -> Unit)?,
     private val filterOff: Boolean = false,
+    private val partitionLimit: Int = MAX_FIRST_PARTITION,
 ) {
     private val mbW = planes.mbW
     private val mbH = planes.mbH
@@ -136,6 +137,7 @@ internal class Vp8Encoder private constructor(
     private val i4Rec = IntArray(256)
     private val i4Lev = IntArray(16 * 16)
     private val i4Modes = IntArray(16)
+    private var i4ModeBits = 0
     private val edge = IntArray(13)
     private val p4 = IntArray(16)
     private val r4 = IntArray(16)
@@ -154,24 +156,54 @@ internal class Vp8Encoder private constructor(
     private val predU = IntArray(64)
     private val predV = IntArray(64)
 
+    // What keeps the modes inside the first partition, see squeeze().
+
+    /** How many times its bits a mode costs in the scores. */
+    private var modeWeight = 1
+
+    /** Only the 16x16 and chroma DC modes, and no skip flags. */
+    private var plain = false
+
     private fun run(): ByteArray {
         analyse()
         val passes = if (effort >= 2) 2 else 1
-        for (pass in 0 until passes) {
+        var pass = 1
+        while (true) {
             computeTokenCosts()
-            encodePass()
-            if (pass < passes - 1) fitProbabilities()
+            if (encodePass(measuring = pass < passes)) {
+                fitProbabilities()
+                if (pass++ < passes) continue
+                decideSkip()
+                chooseFilter()
+                val first = writeFirstPartition()
+                if (first.size <= partitionLimit) return frame(first, writeTokens())
+            }
+            squeeze()
         }
-        fitProbabilities()
-        decideSkip()
-        val tokens = writeTokens()
-        chooseFilter()
-        val first = writeFirstPartition()
-        require(first.size < (1 shl 19)) {
-            "a ${planes.width}x${planes.height} picture needs a VP8 first partition of ${first.size} bytes, " +
-                "past the format's 524287"
+    }
+
+    /**
+     * Makes the modes of the next pass take fewer bits, after one that overflowed the first
+     * partition: a frame header stores its size in 19 bits, 4 bits for each macroblock of the
+     * largest picture, and sixteen 4x4 modes take up to about 80. A heavier weight on the mode bits
+     * leaves them where they gain the most. When that is not enough the segment map goes, up to 2
+     * bits for each macroblock, and last every choice: one flag and two DC modes take 3.4 bits.
+     */
+    private fun squeeze() {
+        useSkip = false
+        when {
+            modeWeight < MAX_MODE_WEIGHT -> modeWeight *= 2
+            segmentCount > 1 -> {
+                segmentCount = 1
+                segmentOf.fill(0)
+                segmentQ[0] = baseQuantizer(quality)
+                setQuantizer(segments[0], segmentQ[0])
+            }
+            else -> {
+                check(!plain) { "the modes of a ${planes.width}x${planes.height} picture do not fit $partitionLimit bytes" }
+                plain = true
+            }
         }
-        return frame(first, tokens)
     }
 
     private fun frame(first: ByteArray, tokens: ByteArray): ByteArray {
@@ -255,17 +287,26 @@ internal class Vp8Encoder private constructor(
 
     // --- one pass over the macroblocks ----------------------------------------------------------
 
-    private fun encodePass() {
+    /**
+     * Codes every macroblock. False when their modes and segments alone overflow the first partition,
+     * which a pass that only measures the token statistics may do.
+     */
+    private fun encodePass(measuring: Boolean): Boolean {
         nzTopY.fill(0); nzTopU.fill(0); nzTopV.fill(0); nzDcTop.fill(0)
         modeTop.fill(B_DC)
         levelsSize = 0
+        // Bits are counted in 1/256; the coder's bytes stay within a hundredth of them.
+        val limit = partitionLimit * 8.0 * 256 * 1.01
+        var bits = segmentBits()
         for (mbY in 0 until mbH) {
             nzLeftY.fill(0); nzLeftU.fill(0); nzLeftV.fill(0); nzDcLeft = 0
             modeLeft.fill(B_DC)
-            for (mbX in 0 until mbW) encodeMacroblock(mbX, mbY)
+            for (mbX in 0 until mbW) bits += encodeMacroblock(mbX, mbY)
             cancel?.invoke()
+            if (!measuring && bits > limit) return false
         }
         levelsStart[mbCount] = levelsSize
+        return true
     }
 
     private fun loadContext(mbX: Int, mbY: Int) {
@@ -316,15 +357,17 @@ internal class Vp8Encoder private constructor(
         }
     }
 
-    private fun encodeMacroblock(mbX: Int, mbY: Int) {
+    /** Codes one macroblock and returns the cost of its modes in the first partition. */
+    private fun encodeMacroblock(mbX: Int, mbY: Int): Int {
         val mb = mbY * mbW + mbX
         val seg = segments[segmentOf[mb].toInt()]
         loadContext(mbX, mbY)
 
         // 16x16 luma: each of the four modes, coded in full.
+        val modes = if (plain) 1 else 4
         var bestI16 = Double.MAX_VALUE
         var bestMode16 = DC_PRED
-        for (mode in 0 until 4) {
+        for (mode in 0 until modes) {
             val score = tryI16(mode, seg, mbX)
             if (score < bestI16) {
                 bestI16 = score
@@ -333,7 +376,7 @@ internal class Vp8Encoder private constructor(
                 tryLev.copyInto(i16Lev)
             }
         }
-        val scoreI4 = tryI4(seg, mbX, bestI16)
+        val scoreI4 = if (plain) Double.MAX_VALUE else tryI4(seg, mbX, bestI16)
         val useI4 = scoreI4 < bestI16
         isI4[mb] = useI4
         mode16[mb] = bestMode16.toByte()
@@ -341,7 +384,7 @@ internal class Vp8Encoder private constructor(
         // Chroma.
         var bestUv = Double.MAX_VALUE
         var bestUvMode = DC_PRED
-        for (mode in 0 until 4) {
+        for (mode in 0 until modes) {
             val score = tryUv(mode, seg, mbX)
             if (score < bestUv) {
                 bestUv = score
@@ -408,6 +451,7 @@ internal class Vp8Encoder private constructor(
             if (by == 1) { nzTopU[mbX * 2 + bx] = nzU; nzTopV[mbX * 2 + bx] = nzV }
             if (bx == 1) { nzLeftU[by] = nzU; nzLeftV[by] = nzV }
         }
+        return UV_MODE_COST[bestUvMode] + if (useI4) i4ModeBits else MODE16_COST[bestMode16]
     }
 
     private fun storeBlock(lev: IntArray, at: Int): Boolean {
@@ -438,7 +482,7 @@ internal class Vp8Encoder private constructor(
         // The DC terms come back through the inverse Walsh-Hadamard transform, as the decoder's do.
         dequantize(tryLev, 256, seg.y2Dc, seg.y2Ac, tmp)
         iwht(tmp, dcs, scratch)
-        var rate = MODE16_COST[mode]
+        var rate = MODE16_COST[mode] * modeWeight
         val dcCtx = nzDcTop[mbX] + nzDcLeft
         rate += blockCost(tryLev, 256, 0, TYPE_Y2, dcCtx)
         var tnz = 0
@@ -491,9 +535,10 @@ internal class Vp8Encoder private constructor(
 
     // --- 4x4 luma -------------------------------------------------------------------------------
 
-    /** The best sixteen 4x4 modes, in [i4Rec], [i4Lev] and [i4Modes]; gives up past [limit]. */
+    /** The best sixteen 4x4 modes, in [i4Rec], [i4Lev], [i4Modes] and [i4ModeBits]; gives up past [limit]. */
     private fun tryI4(seg: Segment, mbX: Int, limit: Double): Double {
-        var score = seg.lambda4 * I4_FLAG_COST
+        var score = seg.lambda4 * (I4_FLAG_COST * modeWeight)
+        i4ModeBits = I4_FLAG_COST
         var tnz = 0
         var lnz = 0
         for (i in 0 until 4) { tnz = tnz or (nzTopY[mbX * 4 + i] shl i); lnz = lnz or (nzLeftY[i] shl i) }
@@ -512,7 +557,7 @@ internal class Vp8Encoder private constructor(
                     predict4(m, edge, p4)
                     var e = 0
                     for (k in 0 until 16) { val d = l4[k] - p4[k]; e += d * d }
-                    preScore[m] = e * 4096.0 + seg.lambda4 * bmodeCost(probs, m)
+                    preScore[m] = e * 4096.0 + seg.lambda4 * (bmodeCost(probs, m) * modeWeight)
                     candidates[m] = m
                 }
                 for (i in 0 until 3) {
@@ -537,7 +582,7 @@ internal class Vp8Encoder private constructor(
                 } else {
                     quantize(d4, 0, seg.y1Dc, seg.y1Ac, 0, r4, 0, Y1_ROUND)
                 }
-                val rate = bmodeCost(probs, m) + blockCost(r4, 0, 0, TYPE_I4, ctx)
+                val rate = bmodeCost(probs, m) * modeWeight + blockCost(r4, 0, 0, TYPE_I4, ctx)
                 dequantize(r4, 0, seg.y1Dc, seg.y1Ac, tmp)
                 val sse = reconstruct4(tmp, p4, 0, 4, d4, l4)
                 val s = sse * 4096.0 + seg.lambda4 * rate
@@ -551,6 +596,7 @@ internal class Vp8Encoder private constructor(
             score += best
             if (score >= limit) return Double.MAX_VALUE
             i4Modes[b] = bestMode
+            i4ModeBits += bmodeCost(probs, bestMode)
             best4Lev.copyInto(i4Lev, b * 16)
             for (j in 0 until 4) for (i in 0 until 4) i4Rec[(by * 4 + j) * 16 + bx * 4 + i] = best4Rec[j * 4 + i]
             val nz = if (lastNonZero(best4Lev, 0, 0) >= 0) 1 else 0
@@ -596,7 +642,7 @@ internal class Vp8Encoder private constructor(
     private fun tryUv(mode: Int, seg: Segment, mbX: Int): Double {
         predict8(mode, topU, leftU, predU)
         predict8(mode, topV, leftV, predV)
-        var rate = UV_MODE_COST[mode]
+        var rate = UV_MODE_COST[mode] * modeWeight
         var sse = 0
         for (plane in 0 until 2) {
             val src = if (plane == 0) srcU else srcV
@@ -971,6 +1017,7 @@ internal class Vp8Encoder private constructor(
     /** Use the skip flag when it costs less than coding the empty blocks of skipped macroblocks. */
     private fun decideSkip() {
         useSkip = false
+        if (plain) return
         var skipped = 0
         for (s in skip) if (s) skipped++
         if (skipped == 0) return
@@ -1027,18 +1074,13 @@ internal class Vp8Encoder private constructor(
         bw.put(0, 128) // clamping required
         val useSegments = segmentCount > 1
         bw.put(if (useSegments) 1 else 0, 128)
-        val counts = IntArray(4)
-        for (s in segmentOf) counts[s.toInt()]++
-        val segProbs = IntArray(3)
+        val segProbs = segmentProbs()
         if (useSegments) {
             bw.put(1, 128) // update the map
             bw.put(1, 128) // update the segment data
             bw.put(1, 128) // absolute values
             for (s in 0 until 4) bw.optionalSigned(segmentQ[s], 7)
             for (s in 0 until 4) bw.optionalSigned(segments[s].filterLevel, 6)
-            segProbs[0] = treeProb(counts[0] + counts[1], counts[2] + counts[3])
-            segProbs[1] = treeProb(counts[0], counts[1])
-            segProbs[2] = treeProb(counts[2], counts[3])
             for (p in segProbs) {
                 if (p == 255) {
                     bw.put(0, 128)
@@ -1118,6 +1160,26 @@ internal class Vp8Encoder private constructor(
         return bw.finish()
     }
 
+    /** The probabilities of the segment tree's three nodes. */
+    private fun segmentProbs(): IntArray {
+        val counts = IntArray(4)
+        for (s in segmentOf) counts[s.toInt()]++
+        return intArrayOf(
+            treeProb(counts[0] + counts[1], counts[2] + counts[3]),
+            treeProb(counts[0], counts[1]),
+            treeProb(counts[2], counts[3]),
+        )
+    }
+
+    /** The cost of the segment map. */
+    private fun segmentBits(): Double {
+        if (segmentCount == 1) return 0.0
+        val probs = segmentProbs()
+        var bits = 0.0
+        for (s in segmentOf) bits += bitCost(probs[0], s.toInt() shr 1) + bitCost(if (s < 2) probs[1] else probs[2], s.toInt() and 1)
+        return bits
+    }
+
     private fun treeProb(zeros: Int, ones: Int): Int {
         val total = zeros + ones
         if (total == 0 || ones == 0) return 255
@@ -1132,8 +1194,14 @@ internal class Vp8Encoder private constructor(
         fun encode(planes: Vp8Planes, quality: Int, effort: Int, cancel: (() -> Unit)? = null): ByteArray =
             Vp8Encoder(planes, quality, effort, cancel).run()
 
-        internal fun encodeForTest(planes: Vp8Planes, quality: Int, effort: Int, filterOff: Boolean): Result {
-            val e = Vp8Encoder(planes, quality, effort, null, filterOff)
+        internal fun encodeForTest(
+            planes: Vp8Planes,
+            quality: Int,
+            effort: Int,
+            filterOff: Boolean,
+            partitionLimit: Int = MAX_FIRST_PARTITION,
+        ): Result {
+            val e = Vp8Encoder(planes, quality, effort, null, filterOff, partitionLimit)
             val bytes = e.run()
             return Result(bytes, e.recY, e.recU, e.recV)
         }
@@ -1160,6 +1228,12 @@ internal class Vp8Encoder private constructor(
         const val TYPE_I4 = 3
         const val NUM_CTX = 4 * 8 * 3
         const val MAX_LEVEL = 2047
+
+        /** The largest first partition: a frame header has 19 bits for its size (RFC 6386 section 9.1). */
+        const val MAX_FIRST_PARTITION = (1 shl 19) - 1
+
+        /** Past this weight the modes hardly get any cheaper. */
+        const val MAX_MODE_WEIGHT = 64
 
         // Tuning, set by measuring the size at equal SSIMULACRA 2 against cwebp -m 4 on PhotoScenes.
         /** Rounding of quantization, in 1/256 of a step: below 128 widens the band that goes to zero. */
