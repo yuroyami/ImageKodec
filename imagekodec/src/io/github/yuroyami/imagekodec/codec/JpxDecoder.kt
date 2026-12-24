@@ -1095,20 +1095,12 @@ public object JpxDecoder {
         return t
     }
 
-    private class T1(val w: Int, val h: Int, val vsc: Boolean) {
-        val sig = IntArray(w * h)      // 1 = significant
-        val visited = IntArray(w * h)  // pass-local flag
-        val refined = IntArray(w * h)  // has had a refinement pass
+    /** The samples of a code-block as its passes leave them, row by row. */
+    private class T1(val w: Int, val h: Int) {
         val sign = IntArray(w * h)     // 1 = negative
         val mag = IntArray(w * h)
         /** Bitplane of the last pass that touched the coefficient (for the r=0.5 bias). */
         val lastPlane = IntArray(w * h)
-
-        /**
-         * False where the vertically causal mode (D.7) hides the row below: on the last row of a
-         * stripe, the next stripe counts as insignificant, for significance and sign alike.
-         */
-        fun seesBelow(y: Int): Boolean = !vsc || y and 3 != 3
     }
 
     /**
@@ -1150,11 +1142,8 @@ public object JpxDecoder {
         val h = cb.y1 - cb.y0
         if (w <= 0 || h <= 0) return
         val style = cod.cbStyle
-        val cx = IntArray(19)
-        resetContexts(cx)
 
-        val t1 = T1(w, h, style and Jp2Headers.STYLE_VSC != 0)
-        val zc = zeroCodingTable(band.orient)
+        val t1 = T1(w, h)
 
         // OpenJPEG's numbps and bpno_plus_one: the block's magnitude bitplanes, and one more than
         // the plane the next pass codes, which an ROI shift (H.1) raises by the shift.
@@ -1176,13 +1165,13 @@ public object JpxDecoder {
                 style and Jp2Headers.STYLE_VSC != 0, t1.mag, t1.sign, t1.lastPlane,
             )
         } else {
-            decodePasses(cb, t1, cx, zc, style, plane, numbps)
+            decodePasses(cb, BlockPasses(t1, band.orient, style and Jp2Headers.STYLE_VSC != 0), style, plane, numbps)
         }
         finishCodeBlock(cb, band, cod, roiShift, t1, w, h)
     }
 
     /** The Part 1 coding passes of [cb] from the plane below [start] down (Annex D). */
-    private fun decodePasses(cb: CodeBlock, t1: T1, cx: IntArray, zc: IntArray, style: Int, start: Int, numbps: Int) {
+    private fun decodePasses(cb: CodeBlock, passes: BlockPasses, style: Int, start: Int, numbps: Int) {
         var plane = start
         var passType = 2 // start with cleanup
         val bypass = style and Jp2Headers.STYLE_BYPASS != 0
@@ -1200,17 +1189,17 @@ public object JpxDecoder {
             while (n > 0 && plane >= 1) {
                 val bp = plane - 1
                 when (passType) {
-                    0 -> sigPropPass(t1, raw, if (raw == null) mq() else null, cx, zc, bp)
-                    1 -> magRefPass(t1, raw, if (raw == null) mq() else null, cx, bp)
+                    0 -> passes.significance(raw, if (raw == null) mq() else null, bp)
+                    1 -> passes.refinement(raw, if (raw == null) mq() else null, bp)
                     else -> {
                         val m = mq()
-                        cleanupPass(t1, m, cx, zc, bp)
+                        passes.cleanup(m, bp)
                         // The segmentation symbol 1010 after each cleanup pass (D.5): read, not checked,
                         // as OpenJPEG reads it.
-                        if (segsym) repeat(4) { m.bit(cx, CTX_UNI) }
+                        if (segsym) repeat(4) { m.bit(passes.cx, CTX_UNI) }
                     }
                 }
-                if (reset && raw == null) resetContexts(cx)
+                if (reset && raw == null) resetContexts(passes.cx)
                 n--
                 if (++passType == 3) { passType = 0; plane-- }
             }
@@ -1224,161 +1213,175 @@ public object JpxDecoder {
         // with the half step in its low bits, where an ROI shift (H.1) moves a coefficient at or
         // above 2^s back down. Reversible plane zero stays exact; irreversible magnitudes keep twice
         // the value so the dequantizer can retain its fractional half step.
-        for (i in t1.mag.indices) {
-            val m = t1.mag[i]
-            if (m == 0) continue
-            var v = (m shl 1) or (1 shl t1.lastPlane[i])
-            if (roiShift in 1..30 && v >= 1 shl roiShift) v = v shr roiShift
-            t1.mag[i] = if (cod.reversible) v shr 1 else v
-        }
-
-        // Store signed magnitudes into the band's coefficient array.
+        val roi = roiShift in 1..30
         val bw = band.x1 - band.x0
-        for (y in 0 until h) for (x in 0 until w) {
-            val m = t1.mag[y * w + x]
-            if (m == 0) continue
-            val v = if (t1.sign[y * w + x] == 1) -m else m
-            band.coeffs[(cb.y0 - band.y0 + y) * bw + (cb.x0 - band.x0 + x)] = v
+        val out = band.coeffs
+        for (y in 0 until h) {
+            val row = y * w
+            val to = (cb.y0 - band.y0 + y) * bw + (cb.x0 - band.x0)
+            for (x in 0 until w) {
+                val m = t1.mag[row + x]
+                if (m == 0) continue
+                var v = (m shl 1) or (1 shl t1.lastPlane[row + x])
+                if (roi && v >= 1 shl roiShift) v = v shr roiShift
+                if (cod.reversible) v = v shr 1
+                out[to + x] = if (t1.sign[row + x] == 1) -v else v
+            }
         }
+    }
+
+    // What a sample's flags hold: which of its eight neighbours are significant, the signs of the four
+    // beside it, and its own state.
+    private const val WEST = 0x001
+    private const val EAST = 0x002
+    private const val NORTH = 0x004
+    private const val SOUTH = 0x008
+    private const val NORTH_WEST = 0x010
+    private const val NORTH_EAST = 0x020
+    private const val SOUTH_WEST = 0x040
+    private const val SOUTH_EAST = 0x080
+    private const val NEIGHBOURS = 0x0FF
+    private const val WEST_NEGATIVE = 0x100
+    private const val EAST_NEGATIVE = 0x200
+    private const val NORTH_NEGATIVE = 0x400
+    private const val SOUTH_NEGATIVE = 0x800
+    private const val SIGNIFICANT = 0x1000
+
+    /** Coded by the significance pass of this bitplane, so its other passes leave the sample out. */
+    private const val VISITED = 0x2000
+    private const val REFINED = 0x4000
+    private const val BELOW = SOUTH or SOUTH_WEST or SOUTH_EAST or SOUTH_NEGATIVE
+
+    /** The zero coding context for each value of the [NEIGHBOURS] flags, by the tables of [zeroCodingTable]. */
+    private fun flagTable(zc: IntArray) = IntArray(256) { f ->
+        fun n(flag: Int) = if (f and flag != 0) 1 else 0
+        val d = n(NORTH_WEST) + n(NORTH_EAST) + n(SOUTH_WEST) + n(SOUTH_EAST)
+        zc[(n(WEST) + n(EAST)) * 12 + (n(NORTH) + n(SOUTH)) * 4 + min(d, 3)]
+    }
+
+    private val ZC_FLAGS_LL = flagTable(ZC_LL)
+    private val ZC_FLAGS_HL = flagTable(ZC_HL)
+    private val ZC_FLAGS_HH = flagTable(ZC_HH)
+
+    /** [signContextOf] by the four neighbours' significance in the low half and their signs in the high half. */
+    private val SIGN_FLAGS = IntArray(256) { f ->
+        fun c(flag: Int) = if (f and flag == 0) 0 else if (f and (flag shl 4) != 0) -1 else 1
+        signContextOf((c(WEST) + c(EAST)).coerceIn(-1, 1), (c(NORTH) + c(SOUTH)).coerceIn(-1, 1))
     }
 
     /**
-     * The zero-coding table index `hh * 12 + vv * 4 + dd` of the neighbour significance sums,
-     * packed into one Int: a Triple per coefficient was most of a decode's garbage (#116).
+     * The three coding passes over [t1] (D.3). Every context comes from the neighbours of a sample, and
+     * a sample becomes significant once but is asked about in every pass, so it leaves its mark in the
+     * flags of its neighbours then, and a pass reads one word a sample. The flags have a border
+     * of one sample, where the neighbours of the block's edge leave theirs.
      */
-    private fun T1.neighborSums(x: Int, y: Int): Int {
-        fun s(px: Int, py: Int) = if (px in 0 until w && py in 0 until h) sig[py * w + px] else 0
-        val below = seesBelow(y)
-        val hh = s(x - 1, y) + s(x + 1, y)
-        val vv = s(x, y - 1) + (if (below) s(x, y + 1) else 0)
-        val dd = s(x - 1, y - 1) + s(x + 1, y - 1) + (if (below) s(x - 1, y + 1) + s(x + 1, y + 1) else 0)
-        return min(hh, 2) * 12 + min(vv, 2) * 4 + min(dd, 3)
-    }
+    private class BlockPasses(private val t1: T1, orient: Int, private val causal: Boolean) {
+        val cx = IntArray(19).also { resetContexts(it) }
+        private val w = t1.w
+        private val h = t1.h
+        private val stride = w + 2
+        private val flags = IntArray(stride * (h + 2))
+        private val zc = when (orient) { 1 -> ZC_FLAGS_HL; 3 -> ZC_FLAGS_HH; else -> ZC_FLAGS_LL }
 
-    /** Sign context (ctx 9..13) shifted left once, or'd with the XOR bit, from the H/V neighbour signs. */
-    private fun T1.signContext(x: Int, y: Int): Int {
-        fun c(px: Int, py: Int): Int {
-            if (px !in 0 until w || py !in 0 until h) return 0
-            if (sig[py * w + px] == 0) return 0
-            return if (sign[py * w + px] == 1) -1 else 1
+        /**
+         * The flags of a sample in row [y] that the contexts read. The vertically causal mode (D.7) hides
+         * the row below on the last row of a stripe: the next stripe counts as insignificant, for
+         * significance and sign alike.
+         */
+        private fun seen(f: Int, y: Int): Int = if (causal && y and 3 == 3) f and BELOW.inv() else f
+
+        /** Makes the sample at [i], whose flags are at [at], significant on plane [bp]. */
+        private fun found(i: Int, at: Int, negative: Int, bp: Int) {
+            val f = flags
+            f[at] = f[at] or SIGNIFICANT
+            f[at - 1] = f[at - 1] or (EAST or negative * EAST_NEGATIVE)
+            f[at + 1] = f[at + 1] or (WEST or negative * WEST_NEGATIVE)
+            val up = at - stride
+            f[up - 1] = f[up - 1] or SOUTH_EAST
+            f[up] = f[up] or (SOUTH or negative * SOUTH_NEGATIVE)
+            f[up + 1] = f[up + 1] or SOUTH_WEST
+            val down = at + stride
+            f[down - 1] = f[down - 1] or NORTH_EAST
+            f[down] = f[down] or (NORTH or negative * NORTH_NEGATIVE)
+            f[down + 1] = f[down + 1] or NORTH_WEST
+            t1.sign[i] = negative
+            t1.mag[i] = 1 shl bp
+            t1.lastPlane[i] = bp
         }
-        val hc = (c(x - 1, y) + c(x + 1, y)).coerceIn(-1, 1)
-        val vc = (c(x, y - 1) + (if (seesBelow(y)) c(x, y + 1) else 0)).coerceIn(-1, 1)
-        return signContextOf(hc, vc)
-    }
 
-    /** The significance propagation pass, MQ coded, or raw when [raw] is given: its bits then carry no context and the sign no XOR. */
-    private fun sigPropPass(t1: T1, raw: RawBits?, mq: MqDecoder?, cx: IntArray, zc: IntArray, bp: Int) {
-        val w = t1.w; val h = t1.h
-        var y0 = 0
-        while (y0 < h) {
-            for (x in 0 until w) {
+        /** The sign bit of a sample that the contexts see as [f]. */
+        private fun sign(mq: MqDecoder, f: Int): Int {
+            val sc = SIGN_FLAGS[(f and 0x0F) or ((f shr 4) and 0xF0)]
+            return mq.bit(cx, sc shr 1) xor (sc and 1)
+        }
+
+        /** The significance propagation pass, MQ coded, or raw when [raw] is given: its bits then carry no context and the sign no XOR. */
+        fun significance(raw: RawBits?, mq: MqDecoder?, bp: Int) {
+            for (y0 in 0 until h step 4) for (x in 0 until w) {
                 for (y in y0 until min(y0 + 4, h)) {
-                    val i = y * w + x
-                    t1.visited[i] = 0
-                    if (t1.sig[i] != 0) continue
-                    val ctx = zc[t1.neighborSums(x, y)]
-                    if (ctx == 0) continue
-                    t1.visited[i] = 1
-                    if ((raw?.bit() ?: mq!!.bit(cx, ctx)) == 1) {
-                        val sbit = if (raw != null) raw.bit() else {
-                            val sc = t1.signContext(x, y)
-                            mq!!.bit(cx, sc shr 1) xor (sc and 1)
-                        }
-                        t1.sig[i] = 1
-                        t1.sign[i] = sbit
-                        t1.mag[i] = 1 shl bp
-                        t1.lastPlane[i] = bp
+                    val at = (y + 1) * stride + x + 1
+                    val f = seen(flags[at], y)
+                    if (f and NEIGHBOURS == 0 || f and SIGNIFICANT != 0) continue
+                    flags[at] = flags[at] or VISITED
+                    if (raw != null) {
+                        if (raw.bit() == 1) found(y * w + x, at, raw.bit(), bp)
+                    } else if (mq!!.bit(cx, zc[f and NEIGHBOURS]) == 1) {
+                        found(y * w + x, at, sign(mq, f), bp)
                     }
                 }
             }
-            y0 += 4
         }
-    }
 
-    /** The magnitude refinement pass, MQ coded, or raw when [raw] is given. */
-    private fun magRefPass(t1: T1, raw: RawBits?, mq: MqDecoder?, cx: IntArray, bp: Int) {
-        val w = t1.w; val h = t1.h
-        var y0 = 0
-        while (y0 < h) {
-            for (x in 0 until w) {
+        /** The magnitude refinement pass, MQ coded, or raw when [raw] is given. */
+        fun refinement(raw: RawBits?, mq: MqDecoder?, bp: Int) {
+            for (y0 in 0 until h step 4) for (x in 0 until w) {
                 for (y in y0 until min(y0 + 4, h)) {
-                    val i = y * w + x
+                    val at = (y + 1) * stride + x + 1
+                    val f = flags[at]
                     // Refine only coefficients significant BEFORE this plane's SPP
                     // (the visited flag marks everything SPP coded this plane).
-                    if (t1.sig[i] == 0 || t1.visited[i] == 1) continue
+                    if (f and (SIGNIFICANT or VISITED) != SIGNIFICANT) continue
                     val bit = if (raw != null) raw.bit() else {
-                        val ctx = when {
-                            t1.refined[i] != 0 -> 16
-                            else -> {
-                                // Every sum is at least 0, so the index is 0 only when all are.
-                                if (t1.neighborSums(x, y) > 0) 15 else 14
-                            }
-                        }
-                        mq!!.bit(cx, ctx)
+                        mq!!.bit(cx, if (f and REFINED != 0) 16 else if (seen(f, y) and NEIGHBOURS != 0) 15 else 14)
                     }
-                    t1.refined[i] = 1
+                    flags[at] = f or REFINED
+                    val i = y * w + x
                     t1.lastPlane[i] = bp
                     if (bit == 1) t1.mag[i] = t1.mag[i] or (1 shl bp)
                 }
             }
-            y0 += 4
         }
-    }
 
-    private fun cleanupPass(t1: T1, mq: MqDecoder, cx: IntArray, zc: IntArray, bp: Int) {
-        val w = t1.w; val h = t1.h
-        var y0 = 0
-        while (y0 < h) {
-            for (x in 0 until w) {
+        fun cleanup(mq: MqDecoder, bp: Int) {
+            for (y0 in 0 until h step 4) for (x in 0 until w) {
                 var y = y0
-                val stripeH = min(4, h - y0)
-                // Run-length mode: full stripe of 4, nothing significant or visited,
-                // and every ZC context zero.
-                var runMode = false
-                if (stripeH == 4) {
-                    runMode = true
-                    for (yy in y0 until y0 + 4) {
-                        val i = yy * w + x
-                        if (t1.sig[i] != 0 || t1.visited[i] != 0) { runMode = false; break }
-                        if (zc[t1.neighborSums(x, yy)] != 0) { runMode = false; break }
+                val top = (y0 + 1) * stride + x + 1
+                // Run-length mode: a full stripe of 4 with nothing significant or visited in it, nor
+                // any significant neighbour, which is when every ZC context is zero.
+                if (h - y0 >= 4) {
+                    val column = flags[top] or flags[top + stride] or flags[top + 2 * stride] or seen(flags[top + 3 * stride], 3)
+                    if (column and (NEIGHBOURS or SIGNIFICANT or VISITED) == 0) {
+                        if (mq.bit(cx, CTX_RLC) == 0) continue // whole column stays insignificant
+                        val skipped = (mq.bit(cx, CTX_UNI) shl 1) or mq.bit(cx, CTX_UNI)
+                        y = y0 + skipped
+                        // The first significant coefficient: sign only (the 1 is implied).
+                        val at = top + skipped * stride
+                        found(y * w + x, at, sign(mq, seen(flags[at], y)), bp)
+                        y++
                     }
                 }
-                if (runMode) {
-                    if (mq.bit(cx, CTX_RLC) == 0) continue // whole column stays insignificant
-                    val pos = (mq.bit(cx, CTX_UNI) shl 1) or mq.bit(cx, CTX_UNI)
-                    y = y0 + pos
-                    // The first significant coefficient: sign only (the 1 is implied).
-                    val i = y * w + x
-                    val sc = t1.signContext(x, y)
-                    val sbit = mq.bit(cx, sc shr 1) xor (sc and 1)
-                    t1.sig[i] = 1
-                    t1.sign[i] = sbit
-                    t1.mag[i] = 1 shl bp
-                    t1.lastPlane[i] = bp
-                    y++
-                }
-                while (y < y0 + stripeH) {
-                    val i = y * w + x
-                    if (t1.sig[i] == 0 && t1.visited[i] == 0) {
-                        val ctx = zc[t1.neighborSums(x, y)]
-                        if (mq.bit(cx, ctx) == 1) {
-                            val sc = t1.signContext(x, y)
-                            val sbit = mq.bit(cx, sc shr 1) xor (sc and 1)
-                            t1.sig[i] = 1
-                            t1.sign[i] = sbit
-                            t1.mag[i] = 1 shl bp
-                            t1.lastPlane[i] = bp
-                        }
+                while (y < min(y0 + 4, h)) {
+                    val at = (y + 1) * stride + x + 1
+                    if (flags[at] and (SIGNIFICANT or VISITED) == 0) {
+                        val f = seen(flags[at], y)
+                        if (mq.bit(cx, zc[f and NEIGHBOURS]) == 1) found(y * w + x, at, sign(mq, f), bp)
                     }
-                    t1.visited[i] = 0
+                    // Clear for the next bitplane's SPP.
+                    flags[at] = flags[at] and VISITED.inv()
                     y++
                 }
             }
-            y0 += 4
         }
-        // Clear visited for the next bitplane's SPP.
-        for (i in t1.visited.indices) t1.visited[i] = 0
     }
 
     // ---- component reconstruction ----------------------------------------------
@@ -1431,34 +1434,32 @@ public object JpxDecoder {
         // 16-bit image, through the synthesis and the ICT, and rounds once at the end, as
         // OpenJPEG keeps real values through dwt.c and mct.c and rounds in tcd.c (#101).
         val prec = s.prec[tc.comp]
-        var current = FixedGrid(ll.x0, ll.y0, ll.x1, ll.y1, dequantize(ll, prec))
-        for (rr in 1..top) {
-            val res = tc.resolutions[rr]
-            current = synthesizeFixed(current, res, res.bands.map { dequantize(it, prec) })
-        }
+        var current = FixedGrid(ll.x0, ll.y0, ll.x1, ll.y1, LongArray(ll.coeffs.size))
+        dequantize(ll, prec, current.data, 0, 1, ll.x1 - ll.x0)
+        for (rr in 1..top) current = synthesizeFixed(current, tc.resolutions[rr], prec)
         return TileSamples(current.x0, current.y0, current.x1, current.y1, null, current.data)
     }
 
     /**
      * [band]'s coefficients times their step size (E.1.1: 2^(Rb - eps_b) * (1 + mu_b / 2^11)), in
      * fixed point. The magnitudes arrive doubled, carrying the half-step bias, hence the /2 folded
-     * into the scale. The band's integers are released: the synthesis reads only these.
+     * into the scale. The first goes to [out] at [from], and the others [step] apart in rows [stride] apart. The
+     * band's integers are released: the synthesis reads only these.
      */
-    private fun dequantize(band: Band, prec: Int): LongArray {
+    private fun dequantize(band: Band, prec: Int, out: LongArray, from: Int, step: Int, stride: Int) {
         val gain = when (band.orient) { 0 -> 0; 3 -> 2; else -> 1 }
         val rb = prec + gain
         val delta = (1.0 + band.stepMant / 2048.0) * pow2((rb - band.stepExp).toDouble()) / 2.0
         val scale = delta * (1L shl FRACT)
-        val out = LongArray(band.coeffs.size)
-        for (i in out.indices) {
-            val c = band.coeffs[i]
+        val w = band.x1 - band.x0
+        for (y in 0 until band.y1 - band.y0) for (x in 0 until w) {
+            val c = band.coeffs[y * w + x]
             if (c == 0) continue
             val v = (c * scale).roundToLong()
             if (v > MAX_FIXED || v < -MAX_FIXED) throw ImageDecodeException("JPEG 2000: a coefficient beyond the range of the 9/7 transform")
-            out[i] = v
+            out[from + y * stride + x * step] = v
         }
         band.coeffs = IntArray(0)
-        return out
     }
 
     /** [samples], after any MCT, shifted to the unsigned display range and clipped into the component's [plane]. */
@@ -1472,14 +1473,12 @@ public object JpxDecoder {
         val displayOffset = 1 shl (prec - 1)
         val maxV = (1 shl prec) - 1
         val w = rect.w
-        for (y in rect.y0 until rect.y1) for (x in rect.x0 until rect.x1) {
-            val ppx = x - px0
-            val ppy = y - py0
-            if (ppx !in 0 until pw || ppy !in 0 until ph) continue
-            var v = samples[(y - rect.y0) * w + (x - rect.x0)] + displayOffset
-            if (v < 0) v = 0
-            if (v > maxV) v = maxV
-            plane[ppy * pw + ppx] = v
+        val x0 = max(rect.x0, px0)
+        val x1 = min(rect.x1, px0 + pw)
+        for (y in max(rect.y0, py0) until min(rect.y1, py0 + ph)) {
+            val from = (y - rect.y0) * w - rect.x0
+            val to = (y - py0) * pw - px0
+            for (x in x0 until x1) plane[to + x] = min(max(samples[from + x] + displayOffset, 0), maxV)
         }
     }
 
@@ -1520,42 +1519,29 @@ public object JpxDecoder {
 
     private class FixedGrid(val x0: Int, val y0: Int, val x1: Int, val y1: Int, val data: LongArray)
 
-    /** [synthesize] for the 9/7 filter, on fixed-point values; [bands] holds res.bands dequantized. */
-    private fun synthesizeFixed(ll: FixedGrid, res: Resolution, bands: List<LongArray>): FixedGrid {
+    /**
+     * Where the first sample of a band of orientation [orient] that starts at ([bx0], [by0]) lands on
+     * the grid of [res], [w] samples wide: band sample (u, v) is sample (2u + xo, 2v + yo) of the level
+     * above it (F.3.3). The bounds of B-15 make those exactly the samples of the resolution, so the
+     * others follow two columns and two rows apart with no test of their own.
+     */
+    private fun firstOf(res: Resolution, w: Int, orient: Int, bx0: Int, by0: Int): Int =
+        (2 * by0 + (orient shr 1) - res.y0) * w + (2 * bx0 + (orient and 1) - res.x0)
+
+    /** [synthesize] for the 9/7 filter, on fixed-point values. */
+    private fun synthesizeFixed(ll: FixedGrid, res: Resolution, prec: Int): FixedGrid {
         val x0 = res.x0; val y0 = res.y0; val x1 = res.x1; val y1 = res.y1
         val w = x1 - x0; val h = y1 - y0
         if (w <= 0 || h <= 0) return FixedGrid(x0, y0, x1, y1, LongArray(0))
         val a = LongArray(w * h)
+        val lw = ll.x1 - ll.x0
+        val first = firstOf(res, w, 0, ll.x0, ll.y0)
+        for (y in 0 until ll.y1 - ll.y0) for (x in 0 until lw) a[first + y * 2 * w + 2 * x] = ll.data[y * lw + x]
+        for (band in res.bands) dequantize(band, prec, a, firstOf(res, w, band.orient, band.x0, band.y0), 2, 2 * w)
 
-        fun scatter(bx0: Int, by0: Int, bx1: Int, by1: Int, data: LongArray, xo: Int, yo: Int) {
-            val bw = bx1 - bx0
-            for (v in by0 until by1) for (u in bx0 until bx1) {
-                val gx = 2 * u + xo
-                val gy = 2 * v + yo
-                if (gx in x0 until x1 && gy in y0 until y1) {
-                    a[(gy - y0) * w + (gx - x0)] = data[(v - by0) * bw + (u - bx0)]
-                }
-            }
-        }
-        scatter(ll.x0, ll.y0, ll.x1, ll.y1, ll.data, 0, 0)
-        for ((i, band) in res.bands.withIndex()) {
-            scatter(band.x0, band.y0, band.x1, band.y1, bands[i], band.orient and 1, (band.orient shr 1) and 1)
-        }
-
-        val row = LongArray(w)
-        for (y in 0 until h) {
-            for (x in 0 until w) row[x] = a[y * w + x]
-            liftFixed(row, x0 and 1, (x0 and 1) + w)
-            for (x in 0 until w) a[y * w + x] = row[x]
-        }
-        val col = LongArray(h)
-        for (x in 0 until w) {
-            for (y in 0 until h) col[y] = a[y * w + x]
-            liftFixed(col, y0 and 1, (y0 and 1) + h)
-            for (y in 0 until h) a[y * w + x] = col[y]
-        }
-        for (v in a) {
-            if (v > MAX_FIXED || v < -MAX_FIXED) throw ImageDecodeException("JPEG 2000: wavelet samples beyond the range of the 9/7 transform")
+        for (y in 0 until h) liftFixed(a, y * w, w, x0 and 1)
+        if (!liftFixedColumns(a, w, h, y0 and 1)) {
+            throw ImageDecodeException("JPEG 2000: wavelet samples beyond the range of the 9/7 transform")
         }
         return FixedGrid(x0, y0, x1, y1, a)
     }
@@ -1566,120 +1552,125 @@ public object JpxDecoder {
         val w = x1 - x0; val h = y1 - y0
         if (w <= 0 || h <= 0) return SubbandGrid(x0, y0, x1, y1, IntArray(0))
         val a = IntArray(w * h)
-
-        fun scatter(bx0: Int, by0: Int, bx1: Int, by1: Int, data: IntArray, xo: Int, yo: Int) {
-            val bw = bx1 - bx0
-            for (v in by0 until by1) for (u in bx0 until bx1) {
-                val gx = 2 * u + xo
-                val gy = 2 * v + yo
-                if (gx in x0 until x1 && gy in y0 until y1) {
-                    a[(gy - y0) * w + (gx - x0)] = data[(v - by0) * bw + (u - bx0)]
-                }
-            }
+        fun scatter(orient: Int, bx0: Int, by0: Int, bw: Int, bh: Int, data: IntArray) {
+            val first = firstOf(res, w, orient, bx0, by0)
+            for (y in 0 until bh) for (x in 0 until bw) a[first + y * 2 * w + 2 * x] = data[y * bw + x]
         }
-        scatter(ll.x0, ll.y0, ll.x1, ll.y1, ll.data, 0, 0)
-        for (band in res.bands) {
-            val xo = band.orient and 1
-            val yo = (band.orient shr 1) and 1
-            scatter(band.x0, band.y0, band.x1, band.y1, band.coeffs, xo, yo)
-        }
+        scatter(0, ll.x0, ll.y0, ll.x1 - ll.x0, ll.y1 - ll.y0, ll.data)
+        for (band in res.bands) scatter(band.orient, band.x0, band.y0, band.x1 - band.x0, band.y1 - band.y0, band.coeffs)
 
         // Horizontal pass on every row, then vertical on every column (T.800 F.3.4:
         // the order is interchangeable for these filters).
-        val row = IntArray(w)
-        for (y in 0 until h) {
-            for (x in 0 until w) row[x] = a[y * w + x]
-            lift1d(row, x0 and 1, (x0 and 1) + w)
-            for (x in 0 until w) a[y * w + x] = row[x]
-        }
-        val col = IntArray(h)
-        for (x in 0 until w) {
-            for (y in 0 until h) col[y] = a[y * w + x]
-            lift1d(col, y0 and 1, (y0 and 1) + h)
-            for (y in 0 until h) a[y * w + x] = col[y]
-        }
+        for (y in 0 until h) lift1d(a, y * w, w, x0 and 1)
+        liftColumns(a, w, h, y0 and 1)
         return SubbandGrid(x0, y0, x1, y1, a)
     }
 
     /**
-     * In-place 1D synthesis over samples with GLOBAL indices [i0, i1), of which only the parity
-     * counts, so a caller far out on the grid gives small ones that the steps here cannot pass;
-     * X[k] holds global index i0+k. Interleaved layout: even global indices
-     * are low-pass, odd are high-pass.
+     * In-place 1D synthesis over [n] interleaved samples of [x] from [at] on. Those at even
+     * indices of the reference grid are low-pass and the others high-pass; [odd] is 1 when the
+     * first one is high-pass. The symmetric extension gives a sample at an end its one neighbour twice.
      */
-    internal fun lift1d(x: IntArray, i0: Int, i1: Int) {
-        val n = i1 - i0
+    internal fun lift1d(x: IntArray, at: Int, n: Int, odd: Int) {
         if (n <= 0) return
         if (n == 1) {
             // T.800 F.3.6 defines the singleton rule before selecting either
             // filter: an odd high-pass sample halves, including fixed-point 9/7.
-            if (i0 % 2 != 0) x[0] = x[0] shr 1
+            if (odd != 0) x[at] = x[at] shr 1
             return
         }
-        fun get(i: Int): Int {
-            // Symmetric extension around the boundaries.
-            var k = i
-            val last = i1 - 1
-            while (k < i0 || k > last) {
-                k = if (k < i0) 2 * i0 - k else 2 * last - k
-            }
-            return x[k - i0]
-        }
-        fun set(i: Int, v: Int) { if (i in i0 until i1) x[i - i0] = v }
-
         // 5/3: even then odd (T.800 F.3.8.2.1).
-        var i = if (i0 % 2 == 0) i0 else i0 + 1
-        while (i < i1) {
-            set(i, get(i) - ((get(i - 1) + get(i + 1) + 2) shr 2))
-            i += 2
+        val last = at + n - 1
+        var i = at + odd
+        if (i == at) { x[at] -= (2 * x[at + 1] + 2) shr 2; i += 2 }
+        while (i < last) { x[i] -= (x[i - 1] + x[i + 1] + 2) shr 2; i += 2 }
+        if (i == last) x[last] -= (2 * x[last - 1] + 2) shr 2
+        i = at + 1 - odd
+        if (i == at) { x[at] += (2 * x[at + 1]) shr 1; i += 2 }
+        while (i < last) { x[i] += (x[i - 1] + x[i + 1]) shr 1; i += 2 }
+        if (i == last) x[last] += (2 * x[last - 1]) shr 1
+    }
+
+    /**
+     * [lift1d] down every column of the [w] by [h] samples [a]. A lifting step adds the rows above and
+     * below into a row, so it runs along the rows, in memory order, and the steps follow each other a row
+     * behind, so that one sweep over the image does them all while its rows are in the cache.
+     */
+    private fun liftColumns(a: IntArray, w: Int, h: Int, odd: Int) {
+        if (h == 1) {
+            if (odd != 0) for (x in 0 until w) a[x] = a[x] shr 1
+            return
         }
-        i = if (i0 % 2 == 0) i0 + 1 else i0
-        while (i < i1) {
-            set(i, get(i) + ((get(i - 1) + get(i + 1)) shr 1))
-            i += 2
+        for (y in 1..h + 1) {
+            val low = y - 1
+            if (low < h && low and 1 == odd) {
+                val r = low * w
+                val up = (if (low == 0) 1 else low - 1) * w
+                val down = (if (low == h - 1) h - 2 else low + 1) * w
+                for (x in 0 until w) a[r + x] -= (a[up + x] + a[down + x] + 2) shr 2
+            }
+            val high = y - 2
+            if (high >= 0 && high and 1 != odd) {
+                val r = high * w
+                val up = (if (high == 0) 1 else high - 1) * w
+                val down = (if (high == h - 1) h - 2 else high + 1) * w
+                for (x in 0 until w) a[r + x] += (a[up + x] + a[down + x]) shr 1
+            }
         }
     }
 
     /** [lift1d] for the 9/7 filter, on fixed-point values (T.800 F.3.8.2.2). */
-    internal fun liftFixed(x: LongArray, i0: Int, i1: Int) {
-        val n = i1 - i0
+    internal fun liftFixed(x: LongArray, at: Int, n: Int, odd: Int) {
         if (n <= 0) return
         if (n == 1) {
             // T.800 F.3.6 defines the singleton rule before selecting either
             // filter: an odd high-pass sample halves, including fixed-point 9/7.
-            if (i0 % 2 != 0) x[0] = x[0] shr 1
+            if (odd != 0) x[at] = x[at] shr 1
             return
         }
-        fun get(i: Int): Long {
-            // Symmetric extension around the boundaries.
-            var k = i
-            val last = i1 - 1
-            while (k < i0 || k > last) {
-                k = if (k < i0) 2 * i0 - k else 2 * last - k
-            }
-            return x[k - i0]
+        for (i in 0 until n) {
+            val k = if (i and 1 == odd) K_FIX else INV_K_FIX
+            x[at + i] = (x[at + i] * k) shr FIX_SHIFT
         }
-        fun set(i: Int, v: Long) { if (i in i0 until i1) x[i - i0] = v }
-        fun stepScale(parity: Int, factorNum: Long) {
-            var i = if (i0 % 2 == parity) i0 else i0 + 1
-            while (i < i1) {
-                set(i, (get(i) * factorNum) shr FIX_SHIFT)
-                i += 2
-            }
+        val last = at + n - 1
+        for (s in STEPS_FIX.indices) {
+            val k = STEPS_FIX[s]
+            var i = at + (odd xor (s and 1))
+            if (i == at) { x[at] += (2 * x[at + 1] * k) shr FIX_SHIFT; i += 2 }
+            while (i < last) { x[i] += ((x[i - 1] + x[i + 1]) * k) shr FIX_SHIFT; i += 2 }
+            if (i == last) x[last] += (2 * x[last - 1] * k) shr FIX_SHIFT
         }
-        fun stepLift(parity: Int, coefNum: Long) {
-            var i = if (i0 % 2 == parity) i0 else i0 + 1
-            while (i < i1) {
-                set(i, get(i) + (((get(i - 1) + get(i + 1)) * coefNum) shr FIX_SHIFT))
-                i += 2
+    }
+
+    /** [liftFixed] down every column, as [liftColumns] does it; false when a sample leaves [MAX_FIXED]. */
+    private fun liftFixedColumns(a: LongArray, w: Int, h: Int, odd: Int): Boolean {
+        // Negative once a sample lies outside.
+        var range = 0L
+        if (h == 1) {
+            for (x in 0 until w) {
+                if (odd != 0) a[x] = a[x] shr 1
+                range = range or (a[x] + MAX_FIXED) or (MAX_FIXED - a[x])
             }
+            return range >= 0
         }
-        stepScale(0, K_FIX)         // even *= K
-        stepScale(1, INV_K_FIX)     // odd  *= 1/K
-        stepLift(0, NEG_DELTA_FIX)  // even -= delta * (odd neighbours)
-        stepLift(1, NEG_GAMMA_FIX)
-        stepLift(0, NEG_BETA_FIX)
-        stepLift(1, NEG_ALPHA_FIX)
+        for (y in 0 until h + STEPS_FIX.size) {
+            if (y < h) {
+                val k = if (y and 1 == odd) K_FIX else INV_K_FIX
+                for (i in y * w until (y + 1) * w) a[i] = (a[i] * k) shr FIX_SHIFT
+            }
+            for (s in STEPS_FIX.indices) {
+                val row = y - 1 - s
+                if (row < 0 || row >= h || row and 1 != odd xor (s and 1)) continue
+                val k = STEPS_FIX[s]
+                val r = row * w
+                val up = (if (row == 0) 1 else row - 1) * w
+                val down = (if (row == h - 1) h - 2 else row + 1) * w
+                for (x in 0 until w) a[r + x] += ((a[up + x] + a[down + x]) * k) shr FIX_SHIFT
+            }
+            val done = y - STEPS_FIX.size
+            if (done >= 0) for (i in done * w until (done + 1) * w) range = range or (a[i] + MAX_FIXED) or (MAX_FIXED - a[i])
+        }
+        return range >= 0
     }
 
     // The lifting parameters of the 9/7 filter (T.800 Table F.4), which the forward transform of the encoder shares.
@@ -1692,10 +1683,9 @@ public object JpxDecoder {
     private const val FIX_SHIFT = 16
     private val K_FIX = (K_97 * (1 shl FIX_SHIFT)).toLong()
     private val INV_K_FIX = ((1.0 / K_97) * (1 shl FIX_SHIFT)).toLong()
-    private val NEG_ALPHA_FIX = (-ALPHA_97 * (1 shl FIX_SHIFT)).toLong()
-    private val NEG_BETA_FIX = (-BETA_97 * (1 shl FIX_SHIFT)).toLong()
-    private val NEG_GAMMA_FIX = (-GAMMA_97 * (1 shl FIX_SHIFT)).toLong()
-    private val NEG_DELTA_FIX = (-DELTA_97 * (1 shl FIX_SHIFT)).toLong()
+
+    /** The factors of the four lifting steps in their order, the first and third on the low-pass samples. */
+    private val STEPS_FIX = doubleArrayOf(DELTA_97, GAMMA_97, BETA_97, ALPHA_97).let { f -> LongArray(4) { (-f[it] * (1 shl FIX_SHIFT)).toLong() } }
 
     // ---- inverse MCT + assembly ---------------------------------------------------
 
@@ -1792,6 +1782,9 @@ public object JpxDecoder {
         val height: Int
         fun precision(c: Int): Int
         fun sample(c: Int, x: Int, y: Int): Int
+
+        /** The samples of component [c] row by row, when it has one for each image position, else null. */
+        fun plane(c: Int): IntArray? = null
     }
 
     /**
@@ -1807,6 +1800,10 @@ public object JpxDecoder {
         override fun precision(c: Int): Int = rec.s.prec[c]
         override fun sample(c: Int, x: Int, y: Int): Int {
             return rec.planes[c][rows[c][y] * rec.planeW[c] + columns[c][x]]
+        }
+
+        override fun plane(c: Int): IntArray? = rec.planes[c].takeIf {
+            rec.s.dx[c] == 1 && rec.s.dy[c] == 1 && rec.planeW[c] == width && rec.planeH[c] == height
         }
 
         private val columns = Array(components) { c -> nearest(rec.s.xosiz, width, rec.s.dx[c], rec.planeX0[c], rec.planeW[c]) }
@@ -1854,7 +1851,18 @@ public object JpxDecoder {
         val samples = IntArray(colors.size)
         val rgb = IntArray(3)
         val lab = if (plan.space == Jp2Color.Space.LAB) Jp2Lab(boxes.colors.first { it.enumerated == 14 }.lab, precs) else null
-        for (y in 0 until imgH) for (x in 0 until imgW) {
+
+        /** The channel's samples row by row where nothing has to be looked up for each, else null. */
+        fun direct(ch: Jp2Color.Channel): IntArray? = if (ch.column < 0) grid.plane(ch.component) else null
+        val planes = if (plan.space == Jp2Color.Space.GRAY || plan.space == Jp2Color.Space.RGB) List(n) { direct(colors[it]) } else emptyList()
+        val plain = planes.isNotEmpty() && planes.all { it != null }
+        if (plain) for (k in 0 until n) {
+            val plane = planes[k]!!
+            val prec = precs[k]
+            for (i in 0 until imgW * imgH) out[i * n + k] = to8(plane[i], prec).toByte()
+            if (out16 != null) for (i in 0 until imgW * imgH) out16[i * n + k] = to16(plane[i], prec).toShort()
+        }
+        if (!plain) for (y in 0 until imgH) for (x in 0 until imgW) {
             for (k in colors.indices) samples[k] = value(colors[k], x, y)
             val o = (y * imgW + x) * n
             when (plan.space) {

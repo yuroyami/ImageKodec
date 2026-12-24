@@ -57,6 +57,8 @@ reviewable in the diff.
   memory for a page that is one region (#265).
 - A TIFF whose tiles are far larger than the file could fill is refused before a tile is unpacked, by the
   bounds that hold for the image. Before, a damaged file could ask for a buffer of 1 GiB (#271).
+- JPEG 2000 decodes faster, to the same pixels: a lossy 2048 by 2048 RGB picture takes about 40 percent
+  of the CPU time on the JVM, and a lossless one about 65 percent (#266).
 - An animation decode now runs two checks instead of one: the frames it keeps must fit the memory
   limit, and the pixels it decodes must fit a work limit of the input size, at most 2^30 pixels.
   `decodeAnimationDownscaledTo` counts its scaled frames against the memory limit, so it accepts

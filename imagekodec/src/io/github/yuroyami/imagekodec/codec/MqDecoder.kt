@@ -11,11 +11,12 @@ package io.github.yuroyami.imagekodec.codec
  * 2000's UNIFORM/RLC contexts) by writing that packed form directly.
  */
 internal class MqDecoder(val d: ByteArray, start: Int, val end: Int) {
-    var bp = start
-    var chigh = if (start < d.size) d[start].toInt() and 0xFF else 0xFF
-    var clow = 0
-    var a = 0
-    var ct = 0
+    private var bp = start
+
+    /** Chigh and Clow of the software conventions (T.88 Figure E.20) in one word, so that a carry and a shift cross them unaided. */
+    private var c = (if (start < d.size) d[start].toInt() and 0xFF else 0xFF) shl 16
+    private var a = 0x8000
+    private var ct = 0
 
     /**
      * How many bytes the coder has made up because its data had ended: past [end], or at a
@@ -31,52 +32,57 @@ internal class MqDecoder(val d: ByteArray, start: Int, val end: Int) {
 
     init {
         byteIn()
-        chigh = ((chigh shl 7) and 0xFFFF) or ((clow shr 9) and 0x7F)
-        clow = (clow shl 7) and 0xFFFF
+        c = c shl 7
         ct -= 7
-        a = 0x8000
     }
 
     private fun byteIn() {
         if (bp < end && (d[bp].toInt() and 0xFF) == 0xFF) {
             val b1 = if (bp + 1 < end) d[bp + 1].toInt() and 0xFF else 0xFF
-            if (b1 > 0x8F) { clow += 0xFF00; ct = 8; madeUp++ } else { bp++; clow += b1 shl 9; ct = 7 }
+            if (b1 > 0x8F) { c += 0xFF00; ct = 8; madeUp++ } else { bp++; c += b1 shl 9; ct = 7 }
         } else {
             bp++
-            if (bp < end) clow += (d[bp].toInt() and 0xFF) shl 8 else { clow += 0xFF00; madeUp++ }
+            if (bp < end) c += (d[bp].toInt() and 0xFF) shl 8 else { c += 0xFF00; madeUp++ }
             ct = 8
         }
-        if (clow > 0xFFFF) { chigh += clow shr 16; clow = clow and 0xFFFF }
     }
 
     /** Decode one bit against context store [cx] at index [pos]. */
     fun bit(cx: IntArray, pos: Int): Int {
-        var i = cx[pos] shr 1
-        var mps = cx[pos] and 1
-        val qe = QE[i]
+        val state = cx[pos]
+        val qe = QE_OF[state]
         a -= qe
-        val d: Int
-        if (chigh < qe) {
-            if (a < qe) { a = qe; d = mps; i = NMPS[i] }
-            else { a = qe; d = 1 xor mps; if (SW[i] == 1) mps = d; i = NLPS[i] }
+        var bit = state and 1
+        val more: Boolean
+        if ((c ushr 16) < qe) {
+            // The exchange of T.88 Figure E.17: the smaller interval is the less probable symbol's.
+            more = a < qe
+            a = qe
         } else {
-            chigh -= qe
-            if ((a and 0x8000) != 0) { cx[pos] = (i shl 1) or mps; return mps }
-            if (a < qe) { d = 1 xor mps; if (SW[i] == 1) mps = d; i = NLPS[i] }
-            else { d = mps; i = NMPS[i] }
+            c -= qe shl 16
+            if (a and 0x8000 != 0) return bit
+            more = a >= qe
         }
-        do {
+        if (more) {
+            cx[pos] = AFTER_MPS[state]
+        } else {
+            bit = bit xor 1
+            cx[pos] = AFTER_LPS[state]
+        }
+        // RENORMD, as many places at once as the byte in the register allows.
+        var shift = a.countLeadingZeroBits() - 16
+        a = a shl shift
+        while (true) {
             if (ct == 0) byteIn()
-            a = a shl 1
-            chigh = ((chigh shl 1) and 0xFFFF) or ((clow shr 15) and 1)
-            clow = (clow shl 1) and 0xFFFF
-            ct--
-        } while ((a and 0x8000) == 0)
-        cx[pos] = (i shl 1) or mps
-        return d
+            val n = if (shift < ct) shift else ct
+            c = c shl n
+            ct -= n
+            shift -= n
+            if (shift == 0) return bit
+        }
     }
 
-    companion object {
+        companion object {
         /**
          * A flush (T.88 E.2.9) ends the data with the two bytes the decoder still needs, and the
          * decoder reads at most a couple of bytes ahead of the symbol it is on, so a valid stream
@@ -105,5 +111,10 @@ internal class MqDecoder(val d: ByteArray, start: Int, val end: Int) {
             1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         )
+
+        // The same tables by a context's packed value, so that a symbol costs one read of each.
+        private val QE_OF = IntArray(2 * QE.size) { QE[it shr 1] }
+        private val AFTER_MPS = IntArray(2 * QE.size) { (NMPS[it shr 1] shl 1) or (it and 1) }
+        private val AFTER_LPS = IntArray(2 * QE.size) { (NLPS[it shr 1] shl 1) or ((it and 1) xor SW[it shr 1]) }
     }
 }

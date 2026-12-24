@@ -200,12 +200,12 @@ internal object Jp2Wavelet {
         if (reversible) {
             var x = IntArray(len)
             x[len / 2 + if (high) 1 else 0] = IMPULSE_53
-            JpxDecoder.lift1d(x, 0, len)
+            JpxDecoder.lift1d(x, 0, len, 0)
             repeat(d - 1) {
                 val y = IntArray(len * 2)
                 for (i in 0 until len) y[2 * i] = x[i]
                 len *= 2
-                JpxDecoder.lift1d(y, 0, len)
+                JpxDecoder.lift1d(y, 0, len, 0)
                 x = y
             }
             var sum = 0.0
@@ -214,12 +214,12 @@ internal object Jp2Wavelet {
         }
         var x = LongArray(len)
         x[len / 2 + if (high) 1 else 0] = IMPULSE_97
-        JpxDecoder.liftFixed(x, 0, len)
+        JpxDecoder.liftFixed(x, 0, len, 0)
         repeat(d - 1) {
             val y = LongArray(len * 2)
             for (i in 0 until len) y[2 * i] = x[i]
             len *= 2
-            JpxDecoder.liftFixed(y, 0, len)
+            JpxDecoder.liftFixed(y, 0, len, 0)
             x = y
         }
         var sum = 0.0
