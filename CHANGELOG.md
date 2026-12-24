@@ -75,6 +75,9 @@ reviewable in the diff.
   the newest listener hears the result (#216).
 - `KiteAsyncImage` draws the placeholder of its `ImageRequest` or `ImageLoader`, also one named by
   `placeholderMemoryCacheKey`, when it has no `placeholder` painter of its own (#222).
+- On Android, an animated drawable that another Coil decoder returns, such as one from `coil-gif`,
+  now plays in `KiteAsyncImage`. Its painter was made again at every recomposition and never
+  started (#223).
 
 ## [0.5.0] - 2026-12-14
 

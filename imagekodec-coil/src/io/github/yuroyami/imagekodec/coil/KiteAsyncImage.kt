@@ -173,7 +173,7 @@ public fun KiteAsyncImage(
                 )
             } else {
                 Image(
-                    painter = image.asPainter(context, filterQuality),
+                    painter = rememberPainter(image, context, filterQuality),
                     contentDescription = contentDescription,
                     modifier = chainedModifier,
                     alignment = alignment,
@@ -183,8 +183,10 @@ public fun KiteAsyncImage(
                 )
             }
         }
-        r is ErrorResult -> PainterOrEmpty(error ?: r.image?.asPainter(context, filterQuality),
-            contentDescription, chainedModifier, alignment, contentScale, alpha, colorFilter)
+        r is ErrorResult -> PainterOrEmpty(
+            error ?: r.image?.let { rememberPainter(it, context, filterQuality) },
+            contentDescription, chainedModifier, alignment, contentScale, alpha, colorFilter,
+        )
         else -> PainterOrEmpty(
             placeholder ?: remember(request, imageLoader) { imageLoader.placeholder(request) }?.let { rememberPainter(it, context, filterQuality) },
             contentDescription, chainedModifier, alignment, contentScale, alpha, colorFilter,
