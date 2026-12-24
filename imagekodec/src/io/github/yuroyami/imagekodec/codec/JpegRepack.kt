@@ -11,11 +11,14 @@ import io.github.yuroyami.imagekodec.internal.flate.ByteArrayBuilder
  * Annex K.2, limited to 16 bits as K.3 describes. Every segment outside the entropy coding stays
  * in its order: the `APPn` and `COM` segments, the quantization tables and the frame header. The
  * restart interval goes, as `jpegtran` drops it. Arithmetic-coded, lossless and hierarchical files
- * come back unchanged, and so does a file the repack would not make smaller.
+ * come back unchanged, and so do a file the repack would not make smaller and one that gives a
+ * component another quantization table after its first scan (#275).
  */
 internal object JpegRepack {
 
-    private class Component(val id: Int, val h: Int, val v: Int) {
+    private class Component(val id: Int, val h: Int, val v: Int, val tq: Int) {
+        /** The table that held at the component's first scan, which a decoder keeps for all of them. */
+        var quantization: IntArray? = null
         var blocksWide = 0
         var blocksHigh = 0
 
@@ -59,6 +62,7 @@ internal object JpegRepack {
         var frame: Frame? = null
         val dc = arrayOfNulls<Huffman>(4)
         val ac = arrayOfNulls<Huffman>(4)
+        val quantization = arrayOfNulls<IntArray>(4)
         var restart = 0
         var at = 2
         var end = -1
@@ -83,9 +87,13 @@ internal object JpegRepack {
                 }
                 0xC4 -> readTables(data, body, next, dc, ac)
                 0xDD -> restart = u16(data, body)
+                0xDB -> {
+                    readQuantization(data, body, next, quantization)
+                    kept += intArrayOf(at, next)
+                }
                 0xDA -> {
                     val f = frame ?: throw Unsupported()
-                    at = decodeScan(data, body, next, f, dc, ac, restart)
+                    at = decodeScan(data, body, next, f, dc, ac, quantization, restart)
                     scans++
                     continue
                 }
@@ -97,6 +105,9 @@ internal object JpegRepack {
         }
         val f = frame ?: return null
         if (end < 0 || scans == 0) return null
+        // Every table goes before the first new scan, so the last one of a slot is what each component
+        // of that slot gets. A file that means another one for a scan cannot be written this way (#275).
+        for (c in f.components) if (c.quantization != null && !c.quantization.contentEquals(quantization[c.tq])) return null
 
         val out = ByteArrayBuilder(data.size)
         out.append(data, 0, 2)
@@ -128,7 +139,9 @@ internal object JpegRepack {
             val h = sampling shr 4
             val v = sampling and 15
             if (h !in 1..4 || v !in 1..4) throw Unsupported()
-            Component(d[c].toInt() and 0xFF, h, v)
+            val tq = d[c + 2].toInt() and 0xFF
+            if (tq > 3) throw Unsupported()
+            Component(d[c].toInt() and 0xFF, h, v, tq)
         }
         val frame = Frame(progressive, precision, width, height, components)
         for (c in components) {
@@ -176,6 +189,18 @@ internal object JpegRepack {
             val table = Huffman(counts, values)
             if (info shr 4 == 0) dc[info and 15] = table else ac[info and 15] = table
             at += 17 + total
+        }
+    }
+
+    private fun readQuantization(d: ByteArray, from: Int, end: Int, tables: Array<IntArray?>) {
+        var at = from
+        while (at < end) {
+            val info = d[at].toInt() and 0xFF
+            val wide = info shr 4
+            val size = 64 * (wide + 1)
+            if (wide > 1 || info and 15 > 3 || at + 1 + size > end) throw Unsupported()
+            tables[info and 15] = IntArray(64) { if (wide == 1) u16(d, at + 1 + 2 * it) else d[at + 1 + it].toInt() and 0xFF }
+            at += 1 + size
         }
     }
 
@@ -244,7 +269,7 @@ internal object JpegRepack {
     private fun extend(v: Int, n: Int): Int = if (n == 0) 0 else if (v < (1 shl (n - 1))) v - (1 shl n) + 1 else v
 
     /** Decodes the scan whose header sits at [header]..[headerEnd], and returns where the next marker starts. */
-    private fun decodeScan(d: ByteArray, header: Int, headerEnd: Int, f: Frame, dc: Array<Huffman?>, ac: Array<Huffman?>, restart: Int): Int {
+    private fun decodeScan(d: ByteArray, header: Int, headerEnd: Int, f: Frame, dc: Array<Huffman?>, ac: Array<Huffman?>, quantization: Array<IntArray?>, restart: Int): Int {
         val count = d[header].toInt() and 0xFF
         if (count !in 1..4 || header + 1 + count * 2 + 3 > headerEnd) throw Unsupported()
         val comps = ArrayList<Component>()
@@ -253,7 +278,9 @@ internal object JpegRepack {
         for (i in 0 until count) {
             val id = d[header + 1 + i * 2].toInt() and 0xFF
             val tables = d[header + 2 + i * 2].toInt() and 0xFF
-            comps += f.components.firstOrNull { it.id == id } ?: throw Unsupported()
+            val component = f.components.firstOrNull { it.id == id } ?: throw Unsupported()
+            if (component.quantization == null) component.quantization = quantization[component.tq] ?: throw Unsupported()
+            comps += component
             dcTables += dc[(tables shr 4) and 3]
             acTables += ac[tables and 3]
         }

@@ -75,6 +75,18 @@ class JpegRepackTest {
     }
 
     @Test
+    fun a_quantization_table_replaced_between_scans_leaves_the_file_unchanged() {
+        val same = nonInterleavedJpeg(120, 88, listOf(0x11, 0x11, 0x11))
+        val replaced = nonInterleavedJpeg(120, 88, listOf(0x11, 0x11, 0x11), qualities = listOf(80, 40, 40))
+        for (progressive in listOf(false, true)) {
+            val out = ImageKodec.repackJpeg(same, progressive)
+            assertTrue(out.size < same.size)
+            assertContentEquals(ImageKodec.decode(same).argb, ImageKodec.decode(out).argb)
+            assertSame(replaced, ImageKodec.repackJpeg(replaced, progressive))
+        }
+    }
+
+    @Test
     fun what_it_cannot_shrink_comes_back_as_it_is() {
         val png = ImageKodec.encodePng(photo(8, 8, 7))
         assertSame(png, ImageKodec.repackJpeg(png))

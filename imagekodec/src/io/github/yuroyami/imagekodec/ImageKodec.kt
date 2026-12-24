@@ -1317,8 +1317,9 @@ public object ImageKodec {
      *
      * With [progressive], the coefficients go out in a progressive scan script, which is often
      * smaller still and which a browser draws coarse first. A file this would not make smaller
-     * comes back unchanged, and so do arithmetic-coded, lossless and hierarchical files and
-     * anything that is not a JPEG it can read.
+     * comes back unchanged, and so do arithmetic-coded, lossless and hierarchical files, a file that
+     * replaces a quantization table between two scans that need it, and anything that is not a JPEG
+     * it can read.
      */
     public fun repackJpeg(bytes: ByteArray, progressive: Boolean = false): ByteArray = JpegRepack.repack(bytes, progressive)
 

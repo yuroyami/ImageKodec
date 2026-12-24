@@ -61,6 +61,8 @@ reviewable in the diff.
 
 ### Fixed
 
+- `repackJpeg` returns a file unchanged when it replaces a quantization table that an earlier scan used.
+  Before, the last table applied to every scan, and the colours changed (#275).
 - A JPEG 1 to 4 pixels wide with chroma halved across decodes to the colours of libjpeg, which repeats
   such chroma samples. Before, colours were up to 69 levels away (#315).
 - `decode16` with a colour target decodes an 8-bit CMYK or YCCK JPEG once. Before, it ran the whole

@@ -4,6 +4,46 @@ package io.github.yuroyami.imagekodec
 internal fun jpegSegment(marker: Int, body: ByteArray): ByteArray =
     byteArrayOf(0xFF.toByte(), marker.toByte(), ((body.size + 2) ushr 8).toByte(), (body.size + 2).toByte()) + body
 
+/**
+ * A baseline JPEG, [width] by [height], of three YCbCr components with a scan each. [factors] holds
+ * their sampling as the frame header stores it, and [qualities] each one's quality. All three use
+ * quantization slot 0, written again before each scan whose quality differs from the last (#275, #276).
+ */
+internal fun nonInterleavedJpeg(width: Int, height: Int, factors: List<Int>, qualities: List<Int> = List(3) { 80 }): ByteArray {
+    val hMax = factors.maxOf { it shr 4 }
+    val vMax = factors.maxOf { it and 15 }
+    // A gray JPEG of the component's own size codes the blocks its scan holds, in the same order.
+    val planes = List(3) { c ->
+        val w = (width * (factors[c] shr 4) + hMax - 1) / hMax
+        val h = (height * (factors[c] and 15) + vMax - 1) / vMax
+        val plane = KiteBitmap(w, h, IntArray(w * h) { i ->
+            val x = i % w * width / w
+            val y = i / w * height / h
+            gray((x * (2 + c) + y * (3 - c) + (if ((x / 11 + y / 7 + c) % 3 == 0) 50 else 0) + (x * 7 + y * 13) % 9) and 0xFF)
+        })
+        ImageKodec.encodeJpeg(plane, JpegEncodeOptions(quality = qualities[c], grayscale = JpegGrayscale.Always))
+    }
+    fun segments(jpeg: ByteArray, marker: Int): ByteArray {
+        var out = ByteArray(0)
+        var at = 2
+        while (true) {
+            val end = at + 2 + (((jpeg[at + 2].toInt() and 0xFF) shl 8) or (jpeg[at + 3].toInt() and 0xFF))
+            if (jpeg[at + 1] == marker.toByte()) out += jpeg.copyOfRange(at, end)
+            // The scan's data follows its header, and only EOI follows that.
+            if (jpeg[at + 1] == 0xDA.toByte()) return if (marker == 0xDA) jpeg.copyOfRange(end, jpeg.size - 2) else out
+            at = end
+        }
+    }
+    val frame = byteArrayOf(8, (height ushr 8).toByte(), height.toByte(), (width ushr 8).toByte(), width.toByte(), 3) +
+        factors.flatMapIndexed { c, f -> listOf((c + 1).toByte(), f.toByte(), 0) }.toByteArray()
+    var out = byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + jpegSegment(0xC0, frame) + segments(planes[0], 0xC4)
+    for (c in 0..2) {
+        if (c == 0 || qualities[c] != qualities[c - 1]) out += segments(planes[c], 0xDB)
+        out += jpegSegment(0xDA, byteArrayOf(1, (c + 1).toByte(), 0, 0, 63, 0)) + segments(planes[c], 0xDA)
+    }
+    return out + byteArrayOf(0xFF.toByte(), 0xD9.toByte())
+}
+
 /** [jpeg] without its segments of type [marker] before the first scan: 0xC4 gives a Motion JPEG frame (#210). */
 internal fun withoutSegments(jpeg: ByteArray, marker: Int): ByteArray {
     var out = jpeg.copyOf(2)
