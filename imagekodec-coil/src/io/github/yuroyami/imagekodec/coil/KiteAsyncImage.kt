@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +21,8 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.Image
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
+import coil3.compose.AsyncImageModelEqualityDelegate
+import coil3.compose.LocalAsyncImageModelEqualityDelegate
 import coil3.compose.LocalPlatformContext
 import coil3.compose.asPainter
 import coil3.compose.rememberConstraintsSizeResolver
@@ -64,6 +67,9 @@ import io.github.yuroyami.imagekodec.compose.KiteAnimatedImage
  *
  * [model] may be anything Coil accepts as data, or a prebuilt [ImageRequest]
  * (with size and scale inferred from [contentScale] when not explicitly set).
+ * As in `AsyncImage`, `LocalAsyncImageModelEqualityDelegate` decides whether a new
+ * [model] is another picture. By default the listener of a request does not count, so
+ * a request built in composition loads once, and its newest listener hears the result.
  * [animate] pins animated results to their first frame when false, and then the
  * request asks for that frame alone through [maxFrames] unless [model] sets its
  * own, so a grid of paused thumbnails decodes one frame of each. Turning it on
@@ -103,20 +109,23 @@ public fun KiteAsyncImage(
     // the in-flight request; every branch below must keep it in the chain.
     val chainedModifier = modifier.then(sizeResolver)
 
+    // A request built in composition has new listeners each time, and is still the same model (#216).
+    val key = ModelKey(model, LocalAsyncImageModelEqualityDelegate.current)
+    val currentListener = rememberUpdatedState((model as? ImageRequest)?.listener)
+
     // Both outlive a request that only changes how many frames it decodes, so the
     // pinned frame stays up while the rest decode.
-    var result by remember(model, context, sizeResolver, contentScale, imageLoader) { mutableStateOf<ImageResult?>(null) }
-    var hasEveryFrame by remember(model, context, sizeResolver, contentScale, imageLoader) { mutableStateOf(false) }
+    var result by remember(key, context, sizeResolver, contentScale, imageLoader) { mutableStateOf<ImageResult?>(null) }
+    var hasEveryFrame by remember(key, context, sizeResolver, contentScale, imageLoader) { mutableStateOf(false) }
     val firstFrameOnly = !animate && !hasEveryFrame
 
-    val request = remember(model, context, sizeResolver, contentScale, firstFrameOnly) {
+    val request = remember(key, context, sizeResolver, contentScale, firstFrameOnly) {
         val setSize = model !is ImageRequest || model.defined.sizeResolver == null
         val setScale = model !is ImageRequest || model.defined.scale == null
         val setFrames = firstFrameOnly && (model !is ImageRequest || model.maxFrames == Int.MAX_VALUE)
         // As in AsyncImage: a cached image smaller than the slot still serves it (#195).
         val setPrecision = model !is ImageRequest || model.defined.precision == null
-        if (model is ImageRequest && !setSize && !setScale && !setFrames && !setPrecision) return@remember model
-        val builder = if (model is ImageRequest) model.newBuilder() else ImageRequest.Builder(context).data(model)
+        val builder = if (model is ImageRequest) model.newBuilder().listener(NewestListener(currentListener)) else ImageRequest.Builder(context).data(model)
         if (setSize) builder.size(if (contentScale == ContentScale.None) SizeResolver.ORIGINAL else sizeResolver)
         if (setScale) {
             builder.scale(if (contentScale == ContentScale.Fit || contentScale == ContentScale.Inside) Scale.FIT else Scale.FILL)
@@ -175,6 +184,22 @@ public fun KiteAsyncImage(
             contentDescription, chainedModifier, alignment, contentScale, alpha, colorFilter)
         else -> PainterOrEmpty(placeholder, contentDescription, chainedModifier, alignment, contentScale, alpha, colorFilter)
     }
+}
+
+/** [model] as a key of `remember`, equal to another when [equality] says that both give the same picture. */
+private class ModelKey(private val model: Any?, private val equality: AsyncImageModelEqualityDelegate) {
+    override fun equals(other: Any?): Boolean =
+        other is ModelKey && equality == other.equality && equality.equals(model, other.model)
+
+    override fun hashCode(): Int = equality.hashCode(model)
+}
+
+/** Passes the events of a request to the listener of the newest model, which can change while the request runs. */
+private class NewestListener(private val newest: State<ImageRequest.Listener?>) : ImageRequest.Listener {
+    override fun onStart(request: ImageRequest) { newest.value?.onStart(request) }
+    override fun onCancel(request: ImageRequest) { newest.value?.onCancel(request) }
+    override fun onError(request: ImageRequest, result: ErrorResult) { newest.value?.onError(request, result) }
+    override fun onSuccess(request: ImageRequest, result: SuccessResult) { newest.value?.onSuccess(request, result) }
 }
 
 /**

@@ -70,6 +70,9 @@ reviewable in the diff.
   after 64 KiB of metadata, which then failed to load (#215).
 - A Coil mapper or keyer that throws no longer crashes the composition of `KiteAsyncImage`. The
   request reports the error to `onError`, as in `AsyncImage` (#217).
+- `KiteAsyncImage` loaded again at every recomposition when its `ImageRequest` had an inline listener.
+  It now compares models with Coil's `LocalAsyncImageModelEqualityDelegate`, as `AsyncImage` does, and
+  the newest listener hears the result (#216).
 
 ## [0.5.0] - 2026-12-14
 
