@@ -157,7 +157,39 @@ internal object Jbig2Fixtures {
         )
     }
 
+    /**
+     * A page, then a refinement region that refers to no region, so that it refines the page
+     * (T.88 7.4.7), in both templates, with and without typical prediction: the whole page, and a part
+     * of it with moved adaptive pixels. The dots of the page put the context that codes the typical
+     * prediction of a row to use for pixels too, or its place would not show (#207).
+     *
+     * jbig2dec 0.20 reads the typical prediction of template 1 in the context of another pixel, and
+     * refines the top left of the page wherever the region is. poppler 24.02 draws typical prediction
+     * wrong in both templates.
+     */
+    fun refinementRegions(): List<Jbig2Fixture> = buildList {
+        for (template in 0..1) for (typical in listOf(false, true)) for (part in listOf(false, true)) {
+            val random = Random(207 + template)
+            val page = boxes(random, 100, 100)
+            repeat(250) { random.nextInt(page.bits.size).let { i -> page.bits[i] = page.bits[i] xor 1 } }
+            val x0 = if (part) 10 else 0
+            val y0 = if (part) 20 else 0
+            val under = Glyph(100 - 2 * x0, 100 - y0, IntArray((100 - 2 * x0) * (100 - y0)) { page[x0 + it % (100 - 2 * x0), y0 + it / (100 - 2 * x0)] })
+            val refined = changed(random, under, 30)
+            val at = if (part) intArrayOf(-3, -2, 4, 3) else Jbig2Writer.NOMINAL_REFINEMENT_AT
+            val expected = Glyph(100, 100, page.bits.copyOf())
+            Jbig2Writer.compose(expected, refined, x0, y0, Jbig2Writer.REPLACE)
+            val stream = Jbig2Writer.pageInfo(100, 100) + Jbig2Writer.genericRegion(1, Jbig2Writer.GENERIC_REGION, page, 0, 0, Jbig2Writer.OR) +
+                Jbig2Writer.refinementRegion(2, Jbig2Writer.REFINEMENT_REGION, emptyList(), refined, under, x0, y0, Jbig2Writer.REPLACE, template, typical, at)
+            val name = "a refinement of ${if (part) "a part of the page" else "the page"}, template $template${if (typical) ", typical" else ""}"
+            val readers = setOfNotNull(
+                Jbig2Reader.PDFium, Jbig2Reader.Poppler.takeIf { !typical }, Jbig2Reader.Jbig2dec.takeIf { !part && !(template == 1 && typical) },
+            )
+            add(Jbig2Fixture(name, stream, 100, 100, Jbig2Writer.packed(expected), readers = readers))
+        }
+    }
+
     val all: List<Jbig2Fixture> by lazy {
-        List(4) { sharedContexts(it) } + sharedRefinementContexts() + oneSymbol() + intermediateRegions()
+        List(4) { sharedContexts(it) } + sharedRefinementContexts() + oneSymbol() + intermediateRegions() + refinementRegions()
     }
 }

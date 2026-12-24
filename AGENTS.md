@@ -245,3 +245,6 @@ being true.
   the colour (with alpha) as `out-ec0.ppm` and the black as `out-ec1.pgm` (#189).
 - No JBIG2 reader is enough alone: jbig2dec 0.20 and poppler 24.02 do not read a symbol dictionary that starts from
   another's coding contexts, which PDFium does. `Jbig2Fixtures` names the readers of each page (#204, #273).
+- jbig2dec 0.20 codes the typical prediction of refinement template 1 in the context 0x40 where T.88 Figure 15 has the
+  centre pixel, 0x80, and refines the top left of the page wherever the region is; poppler 24.02 draws typical
+  prediction wrong in both templates. The wrong context shows only when pixels use it too, so a page needs dots (#207).

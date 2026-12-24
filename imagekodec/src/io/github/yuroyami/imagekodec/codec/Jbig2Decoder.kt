@@ -357,7 +357,9 @@ public object Jbig2Decoder {
                 (ref.get(x - dx, y - dy - 1) shl 9)
         }
 
-        val startCtx = if (template == 0) 0x0100 else 0x0040
+        // Every pixel 0 but the centre one of the reference (6.3.5.6, Figures 14 and 15). jbig2dec has
+        // 0x0040 for template 1, the pixel right of the centre; PDFium and pdf.js follow the figure.
+        val startCtx = if (template == 0) 0x0100 else 0x0080
         var ltp = 0
         for (y in 0 until h) {
             if (tpgron) {

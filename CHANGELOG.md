@@ -128,6 +128,8 @@ reviewable in the diff.
   hold a single symbol, and drew the characters in the wrong places (#205).
 - `Jbig2Decoder` painted JBIG2 intermediate regions on the page. They are now kept aside, and the
   refinement region that refers to one refines it instead of the page (#206).
+- `Jbig2Decoder` decoded a JBIG2 refinement region with template 1 and typical prediction to noise,
+  because it read the prediction bit in the wrong context (#207).
 
 ## [0.5.0] - 2026-12-14
 
