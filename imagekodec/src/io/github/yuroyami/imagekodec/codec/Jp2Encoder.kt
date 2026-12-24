@@ -168,8 +168,7 @@ internal object Jp2Encoder {
         val tilesY = (h + tileH - 1) / tileH
         require(tilesX.toLong() * tilesY <= 65535) { "a ${w}x$h image in ${tileW}x$tileH tiles needs ${tilesX.toLong() * tilesY} tiles, more than the 65535 a codestream holds" }
         // A level halves a side, rounding up; past the shorter side of a whole tile the bands would be empty.
-        var levels = o.levels
-        while (levels > 0 && minOf(tileW, tileH) < (1 shl levels)) levels--
+        val levels = minOf(o.levels, 31 - minOf(tileW, tileH).countLeadingZeroBits())
         val reversible = o.lossless
         var style = if (o.highThroughput) Jp2Headers.STYLE_HT else 0
         if (o.bypass) style = style or Jp2Headers.STYLE_BYPASS

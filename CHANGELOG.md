@@ -123,6 +123,9 @@ reviewable in the diff.
 - A small TIFF whose many strips or tiles all claim the same large part of the file is refused. Before,
   20,000 strips in a file of 4.25 MB took 23 seconds to decode, and old-style JPEG strips of this kind
   were joined to one stream in memory. Blocks that share their own data, as in blank pages, decode.
+- `encodeJp2` with `levels = 31` or `32` lowers the levels to what the picture's size allows, as it does
+  for every other number. Before, it wrote all of them, and OpenJPEG decoded some of these files to a
+  wrong picture (#257).
 - A JPEG 2000 file whose tile size is 2^31 or more decodes. T.800 allows any 32-bit size, and a tile
   larger than the image means a single tile. Before, `probe` called it decodable and `decode` gave a black
   picture. An image that ends past 2^31 - 1 on the reference grid, which was misread too, throws

@@ -237,4 +237,23 @@ class Jp2EncoderTest {
             "wide lossy 1741 3bdc0425",
         )
     }
+
+    /** The levels of a tile stop where its shorter side does, also where 1 shl levels leaves an Int (#257). */
+    @Test
+    fun theLevelsFollowTheShorterSide() {
+        fun levels(w: Int, h: Int, options: Jp2EncodeOptions): Int {
+            val bytes = ImageKodec.encodeJp2(picture(w, h), options)
+            val cod = (0 until bytes.size - 1).first { bytes[it] == 0xFF.toByte() && bytes[it + 1] == 0x52.toByte() }
+            return bytes[cod + 9].toInt()
+        }
+        for (asked in listOf(5, 6, 30, 31, 32)) for (lossless in listOf(false, true)) {
+            assertEquals(5, levels(64, 48, Jp2EncodeOptions(lossless = lossless, levels = asked)), "$asked levels")
+            assertEquals(0, levels(1, 48, Jp2EncodeOptions(lossless = lossless, levels = asked)), "$asked levels")
+            assertEquals(4, levels(64, 48, Jp2EncodeOptions(lossless = lossless, levels = asked, tileWidth = 31, tileHeight = 16)), "$asked levels, tiled")
+        }
+        for (p in Jp2Progression.entries) {
+            val want = ImageKodec.encodeJp2(picture(64, 48), Jp2EncodeOptions(lossless = true, levels = 5, progression = p))
+            for (asked in listOf(31, 32)) assertContentEquals(want, ImageKodec.encodeJp2(picture(64, 48), Jp2EncodeOptions(lossless = true, levels = asked, progression = p)), "$asked levels, $p")
+        }
+    }
 }

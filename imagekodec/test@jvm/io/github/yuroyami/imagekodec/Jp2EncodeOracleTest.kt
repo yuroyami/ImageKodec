@@ -184,6 +184,8 @@ class Jp2EncodeOracleTest {
             for (p in Jp2Progression.entries) {
                 list += Case("$tag $p precincts 32", o(progression = p, precinct = 32, layers = 2, cbw = 16, cbh = 16))
             }
+            // More levels than any side has, which the encoder lowers (#257): OpenJPEG misreads 31 in a spatial order.
+            for (levels in listOf(31, 32)) list += Case("$tag levels $levels RPCL", o(levels = levels, progression = Jp2Progression.RPCL))
             list += Case("$tag precincts 8", o(precinct = 8, progression = Jp2Progression.RPCL, levels = 3))
             list += Case("$tag precincts 2", o(precinct = 2, levels = 2, cbw = 4, cbh = 4))
             list += Case("$tag tiles and RPCL", o(tileW = 33, tileH = 29, precinct = 16, progression = Jp2Progression.RPCL, levels = 2, layers = 2))
