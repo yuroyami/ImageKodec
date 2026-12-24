@@ -5,6 +5,7 @@ import io.github.yuroyami.archivekodec.codec.lzw.LzwOptions
 import io.github.yuroyami.imagekodec.ImageMetadata
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
+import io.github.yuroyami.imagekodec.KiteFrame
 import io.github.yuroyami.imagekodec.internal.flate.ByteArrayBuilder
 
 /**
@@ -44,12 +45,36 @@ internal object GifEncoder {
 
     fun encode(animation: KiteAnimation, dither: Boolean = true, metadata: ImageMetadata = ImageMetadata()): ByteArray {
         val frames = animation.frames.map { it.bitmap }
-        // Delays travel in centiseconds on the wire; round the millisecond value.
-        val delays = IntArray(animation.frames.size) { i ->
-            val f = animation.frames[i]
-            if (f.delayRawCentiseconds > 0) f.delayRawCentiseconds else (f.delayMillis + 5) / 10
-        }
+        val delays = delaysCs(animation.frames)
         return write(frames, delays, animation.loopCount, animated = frames.size > 1, dither = dither, metadata = metadata)
+    }
+
+    /**
+     * The delay each frame states. The total is rounded, not each delay, so that a loop keeps its
+     * length. A player shows 0 and 1 for 100 ms, so 2 is the least. What a shorter frame overruns by
+     * is taken back from later ones, but none loses a whole centisecond to it: a pause that follows a
+     * thousand short frames has to stay a pause.
+     */
+    private fun delaysCs(frames: List<KiteFrame>): IntArray {
+        // The milliseconds still to state: less than 0 after a frame that was too short.
+        var owed = 0L
+        return IntArray(frames.size) { i ->
+            val millis = maxOf(0, frames[i].delayMillis)
+            val raw = frames[i].delayRawCentiseconds
+            when {
+                // What a GIF states for "as fast as possible" goes back as it was.
+                millis == 100 && raw in 0..1 -> raw
+                // A still that came through decodeAnimation has no delay to keep.
+                millis == 0 && frames.size == 1 -> 0
+                else -> {
+                    owed += millis
+                    val delay = maxOf(2L, millis / 10L, (owed + 5) / 10)
+                    owed -= delay * 10
+                    if (delay > 0xFFFF) owed = 0
+                    minOf(delay, 0xFFFF).toInt()
+                }
+            }
+        }
     }
 
     // --- container --------------------------------------------------------------
@@ -130,7 +155,7 @@ internal object GifEncoder {
             val packed = (disposal shl 2) or (if (quant.transparentIndex >= 0) 1 else 0)
             out.append(0x21.toByte()); out.append(0xF9.toByte()); out.append(4)
             out.append(packed.toByte())
-            out.u16(delaysCs.getOrElse(index) { 0 }.coerceIn(0, 0xFFFF))
+            out.u16(delaysCs[index])
             out.append((if (quant.transparentIndex >= 0) quant.transparentIndex else 0).toByte())
             out.append(0)
 

@@ -1715,6 +1715,10 @@ public object ImageKodec {
      * delays, and the NETSCAPE2.0 loop count. Frames must all be canvas-sized,
      * which is exactly what [decodeAnimation] produces.
      *
+     * A GIF counts delays in hundredths of a second. The encoder rounds the running total, so a loop
+     * keeps its length to 10 ms. A frame of less than 20 ms gets 20, the shortest delay that players
+     * show as stated: they show a shorter one for 100 ms.
+     *
      * @throws IllegalArgumentException if the canvas is larger than 65535 on a side, which a GIF
      *   cannot store, if the frames are not all canvas-sized, or if the total play
      *   count is outside GIF's 0..65536 range (0 means forever)

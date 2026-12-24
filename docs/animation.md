@@ -82,6 +82,11 @@ JPEG XL store no centiseconds, so for them the figure comes from the stated dela
 frame lasts from its composition time to the next frame's, and the last frame for its own sample
 duration.
 
+Every encoder writes `KiteFrame.delayMillis`. A GIF counts in hundredths of a second, so `encodeGif`
+rounds the running total and a loop keeps its length to 10 ms. The shortest delay that a player shows
+as stated is 20 ms, so a shorter frame gets 20 ms, and an animation of more than 50 frames a second
+plays slower as a GIF. A decoded GIF keeps its delays of 0 and 10 ms.
+
 ## GIF background disposal
 
 GIF "restore to background" clears to transparent instead of to the declared background color.

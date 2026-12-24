@@ -9,6 +9,10 @@ package io.github.yuroyami.imagekodec
  * the browser quirk applied: a stored delay of 0 or 1 centisecond means "as fast
  * as possible", which every major renderer clamps to 100 ms, so ImageKodec does
  * too. [delayRawCentiseconds] keeps the wire value for anyone who disagrees.
+ *
+ * Every encoder writes [delayMillis]. `encodeGif` looks at [delayRawCentiseconds] only when
+ * [delayMillis] is 100, to write a stored 0 or 1 back as it was, so a caller that changes the
+ * speed of an animation changes [delayMillis] alone.
  */
 public class KiteFrame(
     public val bitmap: KiteBitmap,

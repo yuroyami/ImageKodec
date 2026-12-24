@@ -158,6 +158,10 @@ reviewable in the diff.
   `UnsupportedImageException`, and `probe` gives the same reason (#256).
 - `decode16` keeps the clear pixels around a GIF frame that is smaller than the screen. Before, they
   became opaque black (#202).
+- `encodeGif` keeps the length of an animation. It rounds the running total of the delays, not each
+  delay, and writes no delay below 20 ms, which players show as 100 ms. Before, a 75 fps animation
+  played seven times too slow. `KiteFrame.delayMillis` now decides the delay, as in every other
+  encoder. Before, `delayRawCentiseconds` won when the two disagreed (#218).
 - `repackJpeg` marks a file with 16-bit quantization tables as extended sequential (SOF1), not as
   baseline (#277).
 - `repackJpeg` gives each component its own scan when the sampling factors add up to more than 10 blocks.
