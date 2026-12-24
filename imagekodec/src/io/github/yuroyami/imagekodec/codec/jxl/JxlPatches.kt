@@ -29,16 +29,17 @@ internal class JxlPatches private constructor(
     val totalArea: Long,
 ) {
     /**
-     * Blends every patch onto the frame: [color] are the 3 colour planes, [extra] the extra
+     * Blends every patch onto the frame: [color] are the colour planes, three or a gray frame's one, [extra] the extra
      * planes. Works in place. The extra planes are read and written only when
      * [usesExtraChannels] is true, and then they must have the size of the colour planes.
      */
     fun apply(color: Array<JxlPlane>, extra: Array<JxlPlane>) {
         if (count == 0) return
-        if (color.size != 3) jxlFail("patches need three colour planes")
+        val colors = color.size
+        if (colors != 3 && colors != 1) jxlFail("patches need one colour plane or three")
         val w = color[0].w
         val h = color[0].h
-        if (color[1].w != w || color[1].h != h || color[2].w != w || color[2].h != h) {
+        if (color.any { it.w != w || it.h != h }) {
             jxlFail("patches need colour planes of one size")
         }
         val numEc = if (usesExtraChannels) image.extraChannels.size else 0
@@ -46,8 +47,8 @@ internal class JxlPatches private constructor(
         for (i in 0 until numEc) {
             if (extra[i].w != w || extra[i].h != h) jxlFail("patches blend an extra channel that is not the size of the colour")
         }
-        val channels = 3 + numEc
-        val planes = Array(channels) { if (it < 3) color[it] else extra[it - 3] }
+        val channels = colors + numEc
+        val planes = Array(channels) { if (it < colors) color[it] else extra[it - colors] }
         var widest = 0
         for (s in 0 until sources.size / SOURCE_FIELDS) widest = maxOf(widest, sources[s * SOURCE_FIELDS + 3])
         widest = minOf(widest, w)
@@ -87,13 +88,13 @@ internal class JxlPatches private constructor(
             for (iy in 0 until rows) {
                 val to = (py + iy) * w + px
                 for (c in 0 until channels) {
-                    val from = if (c < 3) source.color[c] else source.extra[c - 3]
+                    val from = if (c < colors) source.color.colour(c) else source.extra[c - colors]
                     val at = (sy + iy) * from.w + sx
                     from.data.copyInto(fg[c], 0, at, at + n)
                     planes[c].data.copyInto(bg[c], 0, to, to + n)
                 }
                 // The frame is the background and the saved frame the foreground, as in AddOneRow.
-                JxlBlend.blendRow(bg, fg, out, n, colorMode, ecModes, image.extraChannels)
+                JxlBlend.blendRow(bg, fg, out, n, colors, colorMode, ecModes, image.extraChannels)
                 for (c in 0 until channels) out[c].copyInto(planes[c].data, to, 0, n)
             }
         }
@@ -165,7 +166,7 @@ internal class JxlPatches private constructor(
                 if (!frame.beforeColorTransform) jxlFail("patch from a frame saved after its colour transform")
                 val fw = frame.color[0].w
                 val fh = frame.color[0].h
-                for (c in 1 until 3) {
+                for (c in 1 until frame.color.size) {
                     if (frame.color[c].w != fw || frame.color[c].h != fh) jxlFail("saved frame with planes of different sizes")
                 }
                 usedFrames = usedFrames or (1 shl ref.toInt())

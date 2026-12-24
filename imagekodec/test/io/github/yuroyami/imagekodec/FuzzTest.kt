@@ -209,6 +209,9 @@ class FuzzTest {
         // JPEG XL from libjxl: both coding modes, the container, an ICC profile, passes, an LF frame, patches,
         // splines, noise, upsampling, a recompressed JPEG, float samples and a blended animation (#42).
         *JxlFixtures.all.map { (name, data) -> "jxl-$name" to data }.toTypedArray(),
+        // One plane of gray through the filters, the upsampling and, widened to three, the noise (#303).
+        "jxl-gray-upsampled" to JxlGrayTest.upsampled,
+        "jxl-gray-noise" to JxlGrayTest.noisy,
         // ImageKodec's own JPEG XL encoder: a small lossy VarDCT frame with Modular alpha beside it (#179).
         "jxl-encoder" to ImageKodec.encodeJxl(
             KiteBitmap(16, 12, IntArray(192) { ((it * 21) and 0xFF shl 24) or (it * 1311 and 0xFFFFFF) }),

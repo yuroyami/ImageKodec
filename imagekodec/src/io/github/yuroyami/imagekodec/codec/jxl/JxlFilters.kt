@@ -79,12 +79,12 @@ internal object JxlFilters {
 
     /**
      * Gaborish (render_pipeline/stage_gaborish.cc): the 3x3 smoothing of each of the three
-     * planes, with the weights of [lf]. Returns new planes. Planes can differ in size from
+     * planes, or of the one plane of a gray frame, with the weights of [lf]. Returns new planes. Planes can differ in size from
      * each other.
      */
     fun gaborish(planes: Array<JxlPlane>, lf: JxlLoopFilter): Array<JxlPlane> {
-        if (planes.size != 3) jxlFail("Gaborish given ${planes.size} planes")
-        return Array(3) { c ->
+        if (planes.size != 3 && planes.size != 1) jxlFail("Gaborish given ${planes.size} planes")
+        return Array(planes.size) { c ->
             checkPlane(planes[c])
             // libjxl scales the kernel to a sum of 1 in 32-bit floats. Each step is rounded
             // the same way here, which gives the same weights.
@@ -127,10 +127,10 @@ internal object JxlFilters {
      * The edge-preserving filter (render_pipeline/stage_epf.cc), all of the steps
      * lf.epfIters asks for, in libjxl's order. [sigma] has one value for each 8x8 block:
      * libjxl's stored 1/sigma value; it is ceil(w/8) by ceil(h/8). The three planes have
-     * one size. Returns new planes.
+     * one size. One plane alone is filtered as three equal ones are. Returns new planes.
      */
     fun epf(planes: Array<JxlPlane>, lf: JxlLoopFilter, sigma: JxlPlane): Array<JxlPlane> {
-        if (planes.size != 3) jxlFail("edge-preserving filter given ${planes.size} planes")
+        if (planes.size != 3 && planes.size != 1) jxlFail("edge-preserving filter given ${planes.size} planes")
         val w = planes[0].w
         val h = planes[0].h
         for (p in planes) {
@@ -148,7 +148,7 @@ internal object JxlFilters {
             if (lf.epfIters >= 1) cur = epfStep(cur, lf, sigma, 1, true, f32(scale))
             if (lf.epfIters >= 2) cur = epfStep(cur, lf, sigma, 1, false, f32(f32(lf.epfPass2SigmaScale) * scale))
         }
-        return if (cur === planes) Array(3) { JxlPlane(w, h, planes[it].data.copyOf(w * h)) } else cur
+        return if (cur === planes) Array(planes.size) { JxlPlane(w, h, planes[it].data.copyOf(w * h)) } else cur
     }
 
     /**
@@ -183,8 +183,9 @@ internal object JxlFilters {
         val strip = minOf(w, EPF_STRIP)
         val win = RowWindow(src, if (plus) radius + 1 else radius, strip)
         val b0 = win.rows[0]
-        val b1 = win.rows[1]
-        val b2 = win.rows[2]
+        val gray = src.size == 1
+        val b1 = if (gray) b0 else win.rows[1]
+        val b2 = if (gray) b0 else win.rows[2]
         // For each neighbour, three rows of how far a sample is from the sample at that
         // neighbour's offset, with one column more on both sides. Row yy is at slot (yy + 1) % 3.
         // A plus-shaped SAD is the sum of five of these, so each one is worked out once, not five times.
@@ -192,10 +193,10 @@ internal object JxlFilters {
         val dist = DoubleArray(if (plus) n * 3 * dStride else 0)
         val near = IntArray(n)
 
-        val out = Array(3) { newPlane(w, h) }
+        val out = Array(src.size) { newPlane(w, h) }
         val o0 = out[0].data
-        val o1 = out[1].data
-        val o2 = out[2].data
+        val o1 = if (gray) o0 else out[1].data
+        val o2 = if (gray) o0 else out[2].data
         val sig = sigma.data
         val lastBx = sigma.w - 1
         val lastBy = sigma.h - 1
@@ -214,7 +215,10 @@ internal object JxlFilters {
                         for (i in 0 until n) {
                             val b = win.row(yy + dy[i]) + dx[i]
                             val d = (i * 3 + (yy + 1) % 3) * dStride + 1
-                            for (x in -1..width) {
+                            if (gray) for (x in -1..width) {
+                                val step = abs(b0[a + x].toDouble() - b0[b + x].toDouble())
+                                dist[d + x] = scale0 * step + scale1 * step + scale2 * step
+                            } else for (x in -1..width) {
                                 dist[d + x] = scale0 * abs(b0[a + x].toDouble() - b0[b + x].toDouble()) +
                                     scale1 * abs(b1[a + x].toDouble() - b1[b + x].toDouble()) +
                                     scale2 * abs(b2[a + x].toDouble() - b2[b + x].toDouble())
@@ -238,6 +242,27 @@ internal object JxlFilters {
                         continue
                     }
                     val c0 = b0[centre + lx].toDouble()
+                    if (gray) {
+                        val invSigma = s * if (rowEdge || (x and 7) == 0 || (x and 7) == 7) bsm else sm
+                        var sum = c0
+                        var sumW = 1.0
+                        for (i in 0 until n) {
+                            val n0 = b0[near[i] + lx].toDouble()
+                            val sad = if (plus) {
+                                val d = i * 3 * dStride + lx
+                                dist[d + dMid] + dist[d + dUp] + dist[d + dMid - 1] + dist[d + dDown] + dist[d + dMid + 1]
+                            } else {
+                                val step = abs(n0 - c0)
+                                scale0 * step + scale1 * step + scale2 * step
+                            }
+                            var weight = sad * invSigma + 1.0
+                            if (weight < 0.0) weight = 0.0
+                            sumW += weight
+                            sum += weight * n0
+                        }
+                        o0[o + lx] = (sum * (1.0 / sumW)).toFloat()
+                        continue
+                    }
                     val c1 = b1[centre + lx].toDouble()
                     val c2 = b2[centre + lx].toDouble()
                     val invSigma = s * if (rowEdge || (x and 7) == 0 || (x and 7) == 7) bsm else sm

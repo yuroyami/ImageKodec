@@ -99,7 +99,7 @@ internal class JxlVarDct(
             if (fh.dcLevel >= store.lfFrames.size) jxlFail("LF frame of a level that does not exist")
             val planes = store.lfFrames[fh.dcLevel] ?: jxlFail("frame uses an LF frame that the file does not have")
             if (planes[0].w < xb || planes[0].h < yb) jxlFail("LF frame is smaller than the frame that uses it")
-            lf = Array(3) { planes[it].data }
+            lf = Array(3) { planes.colour(it).data }
             lfStride = planes[0].w
         } else {
             lf = Array(3) { FloatArray(xb * yb) }

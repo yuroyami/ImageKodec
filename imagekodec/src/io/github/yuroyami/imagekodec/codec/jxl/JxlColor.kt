@@ -33,7 +33,7 @@ internal object JxlColor {
      * XYB to the colour encoding [outputEncoding] names. [xybToLinear] undoes the cube root and
      * applies the matrix for the target primaries and white point. Then the target's transfer
      * function turns linear light into samples, as [linearToEncoded] does.
-     * Returns three new planes; the input is not changed.
+     * Returns new planes, three or one for gray; the input is not changed.
      */
     fun xybToEncoded(planes: Array<JxlPlane>, image: JxlImageHeader): Array<JxlPlane> {
         val out = xybToLinear(planes, image)
@@ -101,20 +101,22 @@ internal object JxlColor {
      * XYB to linear light in the primaries and white point of [outputEncoding]
      * (render_pipeline/stage_xyb.cc, `XybToRgb` in dec_xyb-inl.h). A sample of 1.0 stands for
      * the intensity target, which is a brightness in nits that the header gives.
-     * For a gray target the three planes hold the same value. For an XYB target the planes hold
-     * libjxl's scaled XYB, not linear light. Returns three new planes; the input is not changed.
+     * For an XYB target the planes hold libjxl's scaled XYB, not linear light. Returns three new
+     * planes, or one for a gray target, whose three would be equal (#303); the input is not changed.
      */
     fun xybToLinear(planes: Array<JxlPlane>, image: JxlImageHeader): Array<JxlPlane> {
         val n = sampleCount(planes)
         checkEncoding(image.color)
         val target = outputEncoding(image)
-        val out = Array(3) { JxlPlane(planes[it].w, planes[it].h, FloatArray(n)) }
+        // Spot colours tint each plane in its own way, and may do so before the transfer function.
+        val gray = target.isGray && image.extraChannels.none { it.type == JxlExtraChannel.SPOT_COLOR }
+        val out = Array(if (gray) 1 else 3) { JxlPlane(planes[it].w, planes[it].h, FloatArray(n)) }
         val inX = planes[0].data
         val inY = planes[1].data
         val inB = planes[2].data
         val out0 = out[0].data
-        val out1 = out[1].data
-        val out2 = out[2].data
+        val out1 = out.colour(1).data
+        val out2 = out.colour(2).data
 
         if (target.colorSpace == JxlColorEncoding.XYB) {
             // The image asks for XYB itself. libjxl then moves X, Y and B minus Y into the 0 to 1 range.
@@ -145,6 +147,7 @@ internal object JxlColor {
             val mixedM = gammaM * gammaM * gammaM + bias1
             val mixedS = gammaS * gammaS * gammaS + bias2
             out0[i] = (m[0] * mixedL + m[1] * mixedM + m[2] * mixedS).toFloat()
+            if (gray) continue
             out1[i] = (m[3] * mixedL + m[4] * mixedM + m[5] * mixedS).toFloat()
             out2[i] = (m[6] * mixedL + m[7] * mixedM + m[8] * mixedS).toFloat()
         }
@@ -153,11 +156,11 @@ internal object JxlColor {
 
     /**
      * Applies the transfer function of [outputEncoding] to the planes [xybToLinear] returns
-     * (render_pipeline/stage_from_linear.cc). Returns three new planes; the input is not changed.
+     * (render_pipeline/stage_from_linear.cc). Returns as many new planes; the input is not changed.
      */
     fun linearToEncoded(planes: Array<JxlPlane>, image: JxlImageHeader): Array<JxlPlane> {
-        sampleCount(planes)
-        val out = Array(3) { JxlPlane(planes[it].w, planes[it].h, planes[it].data.copyOf()) }
+        if (planes.size != 1) sampleCount(planes)
+        val out = Array(planes.size) { JxlPlane(planes[it].w, planes[it].h, planes[it].data.copyOf()) }
         encodeInPlace(out, image)
         return out
     }
@@ -190,21 +193,21 @@ internal object JxlColor {
     /**
      * Mixes every spot colour channel into the colour (render_pipeline/stage_spot.cc). A spot
      * colour is an ink with its own colour; its channel says how much ink each pixel gets.
-     * Returns three new planes; inputs are not changed.
+     * Returns as many new planes as [color] has; inputs are not changed.
      *
      * libjxl runs this step on linear light when the frame is XYB, is not blended and is not
      * saved after its colour transform. In every other case it runs on encoded samples.
      */
     fun renderSpotColors(color: Array<JxlPlane>, extra: Array<JxlPlane>, image: JxlImageHeader): Array<JxlPlane> {
-        val n = sampleCount(color)
-        val out = Array(3) { JxlPlane(color[it].w, color[it].h, color[it].data.copyOf()) }
+        val n = if (color.size == 1) color[0].data.size else sampleCount(color)
+        val out = Array(color.size) { JxlPlane(color[it].w, color[it].h, color[it].data.copyOf()) }
         for (index in image.extraChannels.indices) {
             val channel = image.extraChannels[index]
             if (channel.type != JxlExtraChannel.SPOT_COLOR) continue
             if (index >= extra.size || extra[index].data.size != n) jxlFail("spot colour channel $index does not match the colour planes")
             val coverage = extra[index].data
             val solidity = channel.spotColor[3]
-            for (c in 0 until 3) {
+            for (c in color.indices) {
                 val ink = channel.spotColor[c]
                 val samples = out[c].data
                 for (i in 0 until n) {
@@ -396,7 +399,7 @@ internal object JxlColor {
 
     // ---- Transfer functions, from linear light to encoded samples ----
 
-    /** Applies the transfer function of the output encoding to the three planes. */
+    /** Applies the transfer function of the output encoding to the planes. */
     private fun encodeInPlace(planes: Array<JxlPlane>, image: JxlImageHeader) {
         val target = outputEncoding(image)
         if (target.colorSpace == JxlColorEncoding.XYB) return
@@ -405,12 +408,15 @@ internal object JxlColor {
             // Linear sRGB into the file's own profile, as libjxl's colour engine writes it.
             val rgb = DoubleArray(3)
             val p0 = planes[0].data
-            val p1 = planes[1].data
-            val p2 = planes[2].data
+            val p1 = planes.colour(1).data
+            val p2 = planes.colour(2).data
             for (i in p0.indices) {
                 rgb[0] = p0[i].toDouble(); rgb[1] = p1[i].toDouble(); rgb[2] = p2[i].toDouble()
                 inverse.encode(rgb)
-                p0[i] = rgb[0].toFloat(); p1[i] = rgb[1].toFloat(); p2[i] = rgb[2].toFloat()
+                p0[i] = rgb[0].toFloat()
+                if (planes.size == 1) continue
+                p1[i] = rgb[1].toFloat()
+                p2[i] = rgb[2].toFloat()
             }
             return
         }
@@ -435,8 +441,8 @@ internal object JxlColor {
     }
 
     private inline fun eachSample(planes: Array<JxlPlane>, curve: (Double) -> Double) {
-        for (c in 0 until 3) {
-            val data = planes[c].data
+        for (plane in planes) {
+            val data = plane.data
             for (i in data.indices) data[i] = curve(data[i].toDouble()).toFloat()
         }
     }
@@ -482,8 +488,8 @@ internal object JxlColor {
         // libjxl skips the OOTF when it would change almost nothing.
         val applyOotf = exponent < -0.01 || exponent > 0.01
         val red = planes[0].data
-        val green = planes[1].data
-        val blue = planes[2].data
+        val green = planes.colour(1).data
+        val blue = planes.colour(2).data
         for (i in red.indices) {
             var r = red[i].toDouble()
             var g = green[i].toDouble()
@@ -497,6 +503,7 @@ internal object JxlColor {
                 b *= ratio
             }
             red[i] = hlgFromScene(r).toFloat()
+            if (planes.size == 1) continue
             green[i] = hlgFromScene(g).toFloat()
             blue[i] = hlgFromScene(b).toFloat()
         }

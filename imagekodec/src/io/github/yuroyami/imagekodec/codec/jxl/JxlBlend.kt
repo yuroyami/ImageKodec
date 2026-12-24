@@ -18,7 +18,7 @@ internal object JxlBlend {
     const val WEIGHTED_ADD_ABOVE = 6
     const val WEIGHTED_ADD_BELOW = 7
 
-    /** How one channel, or the three colour channels together, are blended. */
+    /** How one channel, or the colour channels together, are blended. */
     class Mode(val mode: Int, val alphaChannel: Int, val clamp: Boolean)
 
     /** True when [fh] is drawn over an earlier frame, or covers only part of the image. */
@@ -42,8 +42,8 @@ internal object JxlBlend {
     )
 
     /**
-     * Blends [frame] over its backgrounds and gives the whole image: three colour planes
-     * and the extra planes. A frame that has no background is drawn over zeros.
+     * Blends [frame] over its backgrounds and gives the whole image: as many colour planes
+     * as the frame has, and the extra planes. A frame that has no background is drawn over zeros.
      */
     fun blend(frame: JxlFrame, image: JxlImageHeader, store: JxlFrameStore): Pair<Array<JxlPlane>, Array<JxlPlane>> {
         val fh = frame.header
@@ -56,7 +56,8 @@ internal object JxlBlend {
             return bg
         }
         val colorBg = background(fh.blending.source)
-        val color = Array(3) { copyOrZero(colorBg?.color?.get(it), w, h) }
+        val colors = frame.color.size
+        val color = Array(colors) { copyOrZero(colorBg?.color?.colour(it), w, h) }
         val extra = Array(frame.extra.size) { copyOrZero(background(fh.ecBlending[it].source)?.extra?.get(it), w, h) }
 
         val fw = frame.color[0].w
@@ -69,21 +70,21 @@ internal object JxlBlend {
         val n = x1 - x0
         val colorMode = frameMode(fh.blending)
         val ecModes = Array(frame.extra.size) { frameMode(fh.ecBlending[it]) }
-        val channels = 3 + frame.extra.size
+        val channels = colors + frame.extra.size
         val bg = Array(channels) { FloatArray(n) }
         val fg = Array(channels) { FloatArray(n) }
         val out = Array(channels) { FloatArray(n) }
         for (y in y0 until y1) {
             for (c in 0 until channels) {
-                val to = if (c < 3) color[c] else extra[c - 3]
-                val from = if (c < 3) frame.color[c] else frame.extra[c - 3]
+                val to = if (c < colors) color[c] else extra[c - colors]
+                val from = if (c < colors) frame.color[c] else frame.extra[c - colors]
                 to.data.copyInto(bg[c], 0, y * w + x0, y * w + x1)
                 val at = (y - fh.y0) * fw + (x0 - fh.x0)
                 from.data.copyInto(fg[c], 0, at, at + n)
             }
-            blendRow(bg, fg, out, n, colorMode, ecModes, image.extraChannels)
+            blendRow(bg, fg, out, n, colors, colorMode, ecModes, image.extraChannels)
             for (c in 0 until channels) {
-                val to = if (c < 3) color[c] else extra[c - 3]
+                val to = if (c < colors) color[c] else extra[c - colors]
                 out[c].copyInto(to.data, y * w + x0, 0, n)
             }
         }
@@ -107,14 +108,15 @@ internal object JxlBlend {
     private fun clamp01(x: Double): Double = maxOf(minOf(1.0, x), 0.0)
 
     /**
-     * Blends [n] samples of every channel: [fg] over [bg], into [out]. Channels 0 to 2 are
-     * the colour, blended as [color] says; the others are the extra channels.
+     * Blends [n] samples of every channel: [fg] over [bg], into [out]. The first
+     * [colors] channels are the colour, blended as [color] says; the others are the extra channels.
      */
     fun blendRow(
         bg: Array<FloatArray>,
         fg: Array<FloatArray>,
         out: Array<FloatArray>,
         n: Int,
+        colors: Int,
         color: Mode,
         ec: Array<Mode>,
         info: List<JxlExtraChannel>,
@@ -122,8 +124,8 @@ internal object JxlBlend {
         val hasAlpha = info.any { it.type == JxlExtraChannel.ALPHA }
         for (i in ec.indices) {
             val m = ec[i]
-            val c = 3 + i
-            val a = 3 + m.alphaChannel
+            val c = colors + i
+            val a = colors + m.alphaChannel
             when (m.mode) {
                 ADD -> for (x in 0 until n) out[c][x] = (bg[c][x].toDouble() + fg[c][x]).toFloat()
                 BLEND_ABOVE -> alphaBlendChannel(bg[c], bg[a], fg[c], fg[a], out[c], n, c == a, info[m.alphaChannel].alphaAssociated, m.clamp)
@@ -135,39 +137,39 @@ internal object JxlBlend {
                 else -> bg[c].copyInto(out[c], 0, 0, n)
             }
         }
-        val a = 3 + color.alphaChannel
+        val a = colors + color.alphaChannel
         when (color.mode) {
-            ADD -> add(bg, fg, out, n)
-            WEIGHTED_ADD_ABOVE -> if (hasAlpha) for (c in 0 until 3) weightedAdd(bg[c], fg[c], fg[a], out[c], n, false, color.clamp) else add(bg, fg, out, n)
-            WEIGHTED_ADD_BELOW -> if (hasAlpha) for (c in 0 until 3) weightedAdd(fg[c], bg[c], bg[a], out[c], n, false, color.clamp) else add(bg, fg, out, n)
-            BLEND_ABOVE -> if (hasAlpha) alphaBlend(bg, fg, out, a, n, info[color.alphaChannel].alphaAssociated, color.clamp) else copy(fg, out, n)
-            BLEND_BELOW -> if (hasAlpha) alphaBlend(fg, bg, out, a, n, info[color.alphaChannel].alphaAssociated, color.clamp) else copy(fg, out, n)
-            MUL -> for (c in 0 until 3) mul(bg[c], fg[c], out[c], n, color.clamp)
-            REPLACE -> copy(fg, out, n)
-            else -> copy(bg, out, n)
+            ADD -> add(bg, fg, out, n, colors)
+            WEIGHTED_ADD_ABOVE -> if (hasAlpha) for (c in 0 until colors) weightedAdd(bg[c], fg[c], fg[a], out[c], n, false, color.clamp) else add(bg, fg, out, n, colors)
+            WEIGHTED_ADD_BELOW -> if (hasAlpha) for (c in 0 until colors) weightedAdd(fg[c], bg[c], bg[a], out[c], n, false, color.clamp) else add(bg, fg, out, n, colors)
+            BLEND_ABOVE -> if (hasAlpha) alphaBlend(bg, fg, out, a, n, colors, info[color.alphaChannel].alphaAssociated, color.clamp) else copy(fg, out, n, colors)
+            BLEND_BELOW -> if (hasAlpha) alphaBlend(fg, bg, out, a, n, colors, info[color.alphaChannel].alphaAssociated, color.clamp) else copy(fg, out, n, colors)
+            MUL -> for (c in 0 until colors) mul(bg[c], fg[c], out[c], n, color.clamp)
+            REPLACE -> copy(fg, out, n, colors)
+            else -> copy(bg, out, n, colors)
         }
     }
 
-    private fun add(bg: Array<FloatArray>, fg: Array<FloatArray>, out: Array<FloatArray>, n: Int) {
-        for (c in 0 until 3) for (x in 0 until n) out[c][x] = (bg[c][x].toDouble() + fg[c][x]).toFloat()
+    private fun add(bg: Array<FloatArray>, fg: Array<FloatArray>, out: Array<FloatArray>, n: Int, colors: Int) {
+        for (c in 0 until colors) for (x in 0 until n) out[c][x] = (bg[c][x].toDouble() + fg[c][x]).toFloat()
     }
 
-    private fun copy(src: Array<FloatArray>, out: Array<FloatArray>, n: Int) {
-        for (c in 0 until 3) src[c].copyInto(out[c], 0, 0, n)
+    private fun copy(src: Array<FloatArray>, out: Array<FloatArray>, n: Int, colors: Int) {
+        for (c in 0 until colors) src[c].copyInto(out[c], 0, 0, n)
     }
 
     /** The colour of [top] over [bottom], and the alpha of the two together in channel [a]. */
-    private fun alphaBlend(bottom: Array<FloatArray>, top: Array<FloatArray>, out: Array<FloatArray>, a: Int, n: Int, premultiplied: Boolean, clamp: Boolean) {
+    private fun alphaBlend(bottom: Array<FloatArray>, top: Array<FloatArray>, out: Array<FloatArray>, a: Int, n: Int, colors: Int, premultiplied: Boolean, clamp: Boolean) {
         for (x in 0 until n) {
             val fga = if (clamp) clamp01(top[a][x].toDouble()) else top[a][x].toDouble()
             val bga = bottom[a][x].toDouble()
             val keep = r(1.0 - fga)
             val newA = r(1.0 - r(keep * r(1.0 - bga)))
             if (premultiplied) {
-                for (c in 0 until 3) out[c][x] = (top[c][x] + r(bottom[c][x] * keep)).toFloat()
+                for (c in 0 until colors) out[c][x] = (top[c][x] + r(bottom[c][x] * keep)).toFloat()
             } else {
                 val inv = if (newA > 0) r(1.0 / newA) else 0.0
-                for (c in 0 until 3) {
+                for (c in 0 until colors) {
                     out[c][x] = (r(r(top[c][x] * fga) + r(r(bottom[c][x] * bga) * keep)) * inv).toFloat()
                 }
             }

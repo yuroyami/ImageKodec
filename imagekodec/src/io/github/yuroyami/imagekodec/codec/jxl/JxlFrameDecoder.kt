@@ -9,6 +9,7 @@ import io.github.yuroyami.imagekodec.internal.Budget
 /**
  * A frame before it is blended with the frames under it: three colour planes in the frame's
  * coded colour space, and one plane for each extra channel. Every plane has the frame's size.
+ * A gray frame may have one colour plane, which stands for three equal ones (#303).
  */
 internal class JxlFrame(
     val header: JxlFrameHeader,
@@ -17,6 +18,9 @@ internal class JxlFrame(
     /** Where the next frame starts in the codestream. */
     val end: Int,
 )
+
+/** Colour plane [c] of an array of three, or of one that stands for three equal planes. */
+internal fun Array<JxlPlane>.colour(c: Int): JxlPlane = this[if (size == 1) 0 else c]
 
 /** What a later frame may ask for from the frames before it. */
 internal class JxlFrameStore {
@@ -135,19 +139,19 @@ internal class JxlFrameDecoder(
         }
         modular.finish()
 
-        val color = vardct?.planes() ?: modular.colorPlanes(lfQuant)
+        val coded = vardct?.planes() ?: modular.colorPlanes(lfQuant)
         val extra = Array(image.extraChannels.size) { modular.extraPlane(it) }
         // Chroma from luma at its base value; a Modular frame has the defaults.
         val yToX = vardct?.baseYToX ?: 0.0
         val yToB = vardct?.baseYToB ?: 1.0
-        restore(fh, color, extra, vardct?.sigma, patches, splines, noise, yToX, yToB)
+        val color = restore(fh, coded, extra, vardct?.sigma, patches, splines, noise, yToX, yToB)
         return JxlFrame(fh, color, extra, toc.end)
     }
 
-    /** The steps between the decoded samples and the colour transform, in libjxl's order. They replace the planes in the two arrays. */
+    /** The steps between the decoded samples and the colour transform, in libjxl's order. They replace the planes in the two arrays and give the colour ones. */
     private fun restore(
         fh: JxlFrameHeader,
-        color: Array<JxlPlane>,
+        coded: Array<JxlPlane>,
         extra: Array<JxlPlane>,
         blockSigma: JxlPlane?,
         patches: JxlPatches?,
@@ -155,10 +159,15 @@ internal class JxlFrameDecoder(
         noise: JxlNoise?,
         yToX: Double,
         yToB: Double,
-    ) {
+    ): Array<JxlPlane> {
         val dim = fh.dim
         val lf = fh.loopFilter
-        for (c in 0 until 3) {
+        // Splines and noise draw something else on each plane, and Gaborish may smooth each with weights of
+        // its own, which the edge-preserving filter then sees. Only then does a gray frame need all three.
+        val g = lf.gabWeights
+        val apart = splines != null || noise != null || (lf.gab && lf.epfIters > 0 && (2 until 6).any { g[it] != g[it - 2] })
+        val color = if (coded.size == 1 && apart) Array(3) { JxlPlane(coded[0].w, coded[0].h, coded[0].data.copyOf()) } else coded
+        for (c in color.indices) {
             if (fh.hShift(c) != 0) color[c] = JxlFilters.upsampleChroma(color[c], horizontal = true, outSize = dim.xsize)
             if (fh.vShift(c) != 0) color[c] = JxlFilters.upsampleChroma(color[c], horizontal = false, outSize = dim.ysize)
         }
@@ -186,7 +195,7 @@ internal class JxlFrameDecoder(
         patches?.apply(color, extra)
         splines?.apply(color, yToX, yToB, dim.xsizeUpsampled, dim.ysizeUpsampled)
         if (fh.upsampling != 1) {
-            for (c in 0 until 3) color[c] = JxlFilters.upsample(color[c], fh.upsampling, image, dim.xsizeUpsampled, dim.ysizeUpsampled)
+            for (c in color.indices) color[c] = JxlFilters.upsample(color[c], fh.upsampling, image, dim.xsizeUpsampled, dim.ysizeUpsampled)
             if (late) {
                 for (ec in extra.indices) extra[ec] = JxlFilters.upsample(extra[ec], fh.upsampling, image, dim.xsizeUpsampled, dim.ysizeUpsampled)
             }
@@ -194,6 +203,7 @@ internal class JxlFrameDecoder(
         noise?.apply(color, yToX, yToB, dim.groupDim, store.visibleFrames, store.nonvisibleFrames)
         for (p in color) checkSize(p, dim)
         for (p in extra) checkSize(p, dim)
+        return color
     }
 
     private fun checkSize(p: JxlPlane, dim: JxlFrameDim) {

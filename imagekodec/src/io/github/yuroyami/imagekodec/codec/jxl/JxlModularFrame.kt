@@ -136,7 +136,7 @@ internal class JxlModularFrame(private val fh: JxlFrameHeader, private val image
     }
 
     /**
-     * The colour of a Modular frame as three planes of floats. [lfQuant] scales the three
+     * The colour of a Modular frame as planes of floats: one for a gray frame, else three. [lfQuant] scales the three
      * channels of an XYB frame, whose samples are quantized the way a VarDCT frame's LF is.
      */
     fun colorPlanes(lfQuant: FloatArray): Array<JxlPlane> {
@@ -145,15 +145,9 @@ internal class JxlModularFrame(private val fh: JxlFrameHeader, private val image
         val float = depth.floatingPoint && !xyb
         val bits = full.bitDepth
         val factor = if (bits < 32) 1.0 / ((1L shl bits) - 1) else 0.0
-        val planes = arrayOfNulls<JxlPlane>(3)
-        for (c in 0 until 3) {
-            // An XYB frame keeps Y first; a gray frame keeps one channel for all three.
-            val cIn = if (xyb) (if (c < 2) 1 - c else c) else if (colorChannels == 1) 0 else c
-            val ch = full.channels[cIn]
-            if (colorChannels == 1 && c > 0) {
-                planes[c] = JxlPlane(ch.w, ch.h, planes[0]!!.data.copyOf())
-                continue
-            }
+        return Array(colorChannels) { c ->
+            // An XYB frame keeps Y first.
+            val ch = full.channels[if (xyb && c < 2) 1 - c else c]
             val hs = if (fh.colorTransform == JxlFrameHeader.YCBCR) fh.hShift(c) else 0
             val vs = if (fh.colorTransform == JxlFrameHeader.YCBCR) fh.vShift(c) else 0
             if (ch.w != JxlFrameDim.ceilDiv(dim.xsize, 1 shl hs) || ch.h != JxlFrameDim.ceilDiv(dim.ysize, 1 shl vs)) {
@@ -176,10 +170,8 @@ internal class JxlModularFrame(private val fh: JxlFrameHeader, private val image
                 float -> intToFloat(src, out, depth.bits, depth.exponentBits)
                 else -> scale(src, out, factor, bits)
             }
-            planes[c] = plane
+            plane
         }
-        @Suppress("UNCHECKED_CAST")
-        return planes as Array<JxlPlane>
     }
 
     /** Extra channel [ec] as a plane of floats, at the size the frame codes it. */
