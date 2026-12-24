@@ -86,7 +86,8 @@ internal object ColorChunks {
      */
     fun jpegIcc(data: ByteArray): ByteArray? {
         var at = 2
-        var chunks: Array<ByteArray?>? = null
+        var starts: IntArray? = null
+        var ends = IntArray(0)
         while (at + 4 <= data.size) {
             if ((data[at].toInt() and 0xFF) != 0xFF) { at++; continue }   // a stray byte, as the decoder passes over
             val marker = data[at + 1].toInt() and 0xFF
@@ -99,15 +100,23 @@ internal object ColorChunks {
                 val sequence = data[at + 16].toInt() and 0xFF
                 val count = data[at + 17].toInt() and 0xFF
                 if (count == 0 || sequence == 0 || sequence > count) return null
-                val set = chunks ?: arrayOfNulls<ByteArray>(count).also { chunks = it }
-                if (set.size != count || set[sequence - 1] != null) return null
-                set[sequence - 1] = data.copyOfRange(at + 18, at + 2 + length)
+                val set = starts ?: IntArray(count).also { starts = it; ends = IntArray(count) }
+                if (set.size != count || set[sequence - 1] != 0) return null
+                set[sequence - 1] = at + 18
+                ends[sequence - 1] = at + 2 + length
             }
             at += 2 + length
         }
-        val set = chunks ?: return null
-        if (set.any { it == null }) return null
-        return set.fold(ByteArray(0)) { all, part -> all + part!! }
+        val set = starts ?: return null
+        if (set.any { it == 0 }) return null
+        // One array of the whole size: joining part by part copies the profile once per segment (#298).
+        val profile = ByteArray(set.indices.sumOf { ends[it] - set[it] })
+        var to = 0
+        for (i in set.indices) {
+            data.copyInto(profile, to, set[i], ends[i])
+            to += ends[i] - set[i]
+        }
+        return profile
     }
 
     private fun isIccSignature(d: ByteArray, at: Int): Boolean {

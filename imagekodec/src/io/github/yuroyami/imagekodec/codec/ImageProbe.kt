@@ -149,7 +149,7 @@ internal object ImageProbe {
     // --- JPEG -------------------------------------------------------------------
 
     /** The JPEG thumbnail in the EXIF block of the JPEG [data], or null. */
-    fun jpegThumbnail(data: ByteArray): ByteArray? = MetadataIo.read(data).exif?.let { Exif.thumbnailFromTiff(it) }
+    fun jpegThumbnail(data: ByteArray): ByteArray? = MetadataIo.jpegExif(data)?.let { Exif.thumbnailFromTiff(it) }
 
     private fun jpeg(data: ByteArray): ImageInfo {
         val r = ByteReader(data, pos = 2)
@@ -168,11 +168,16 @@ internal object ImageProbe {
 
             val len = r.u16be()
             if (len < 2) throw ImageDecodeException("JPEG: segment length $len")
-            val payload = r.bytes(len - 2)
-
-            if (marker == 0xDE) hierarchy = payload
             val isSof = marker in 0xC0..0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC
-            if (!isSof) continue
+            if (!isSof && marker != 0xDE) {
+                r.skip(len - 2)
+                continue
+            }
+            val payload = r.bytes(len - 2)
+            if (marker == 0xDE) {
+                hierarchy = payload
+                continue
+            }
 
             val f = ByteReader(hierarchy ?: payload)
             val precision = f.u8()

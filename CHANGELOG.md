@@ -68,6 +68,9 @@ reviewable in the diff.
 
 ### Fixed
 
+- `probe` and `readMetadata` join the ICC segments of a JPEG with one copy, and `probe` reads only the
+  EXIF block to find the thumbnail. With 255 segments, `probe` allocated 4 GB for a 16 MB file; now it
+  allocates the size of the file (#298).
 - `removeMotion` keeps the gain map of a Samsung Motion Photo (#278), and that of a file whose MPF
   segment comes before its XMP segment (#279).
 - `motionPhoto` reports a video only where one starts, so `removeMotion` no longer cuts off the end of a

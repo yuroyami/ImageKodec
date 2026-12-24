@@ -274,8 +274,25 @@ internal object MetadataIo {
     }
 
     private fun readJpeg(data: ByteArray): ImageMetadata {
-        var exif: ByteArray? = null
         var xmp: String? = null
+        forEachJpegApp1(data) { start, end ->
+            if (xmp == null && startsWith(data, start, end, XMP_SIGNATURE.encodeToByteArray())) {
+                xmp = data.copyOfRange(start + XMP_SIGNATURE.length, end).decodeToString()
+            }
+        }
+        return ImageMetadata(jpegExif(data), xmp, ColorChunks.jpegIcc(data), UltraHdr.find(data))
+    }
+
+    /** The EXIF block of a JPEG alone, for a caller that needs no other metadata (#298). */
+    fun jpegExif(data: ByteArray): ByteArray? {
+        forEachJpegApp1(data) { start, end ->
+            if (startsWith(data, start, end, EXIF_SIGNATURE)) return data.copyOfRange(start + 6, end)
+        }
+        return null
+    }
+
+    /** Hands [action] the start and end of the body of each APP1 segment before the first scan of [data]. */
+    private inline fun forEachJpegApp1(data: ByteArray, action: (start: Int, end: Int) -> Unit) {
         var at = 2
         while (at + 4 <= data.size) {
             if ((data[at].toInt() and 0xFF) != 0xFF) { at++; continue }   // a stray byte, as the decoder passes over
@@ -285,17 +302,9 @@ internal object MetadataIo {
             if (marker == 0xDA || marker == 0xD9) break
             val length = ((data[at + 2].toInt() and 0xFF) shl 8) or (data[at + 3].toInt() and 0xFF)
             if (length < 2 || at + 2 + length > data.size) break
-            val start = at + 4
-            val end = at + 2 + length
-            if (marker == 0xE1) {
-                if (exif == null && startsWith(data, start, end, EXIF_SIGNATURE)) exif = data.copyOfRange(start + 6, end)
-                else if (xmp == null && startsWith(data, start, end, XMP_SIGNATURE.encodeToByteArray())) {
-                    xmp = data.copyOfRange(start + XMP_SIGNATURE.length, end).decodeToString()
-                }
-            }
-            at = end
+            if (marker == 0xE1) action(at + 4, at + 2 + length)
+            at += 2 + length
         }
-        return ImageMetadata(exif, xmp, ColorChunks.jpegIcc(data), UltraHdr.find(data))
     }
 
     private fun readPng(data: ByteArray): ImageMetadata {
