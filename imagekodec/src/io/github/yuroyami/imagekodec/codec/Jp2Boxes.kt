@@ -10,7 +10,7 @@ import io.github.yuroyami.imagekodec.ImageMetadata
  * XMP goes in the UUID box that XMP Part 3 (1.1.4) assigns to JPEG 2000, and EXIF, its TIFF
  * structure alone, in the UUID box that exiftool reads as `JpgTiffExif->JP2`; exiftool warns of a
  * non-standard box when the `Exif\0\0` signature of a JPEG APP1 segment comes first. An ICC profile replaces the enumerated colour space when its data colour space matches
- * the image's (I.5.3.3, method 2, a restricted profile).
+ * the image's (I.5.3.3).
  */
 internal object Jp2Boxes {
 
@@ -62,7 +62,7 @@ internal object Jp2Boxes {
         jp2h.u16(components); jp2h.add(precision - 1); jp2h.add(7); jp2h.add(0); jp2h.add(0)
         val icc = metadata.icc?.takeIf { profileFits(it, gray) }
         if (icc != null) {
-            jp2h.u32(11L + icc.size); jp2h.add(type("colr")); jp2h.add(2); jp2h.add(0); jp2h.add(0); jp2h.add(icc)
+            jp2h.u32(11L + icc.size); jp2h.add(type("colr")); jp2h.add(if (brand == JPH && !restricted(icc)) 3 else 2); jp2h.add(0); jp2h.add(0); jp2h.add(icc)
         } else {
             jp2h.u32(15); jp2h.add(type("colr")); jp2h.add(1); jp2h.add(0); jp2h.add(0); jp2h.u32(if (gray) 17L else 16L)
         }
@@ -88,6 +88,30 @@ internal object Jp2Boxes {
     /** Whether [icc]'s data colour space (ICC.1 7.2.6) is that of a gray or an RGB image. */
     private fun profileFits(icc: ByteArray, gray: Boolean): Boolean =
         ColorChunks.profileSpace(icc) == if (gray) "GRAY" else "RGB "
+
+    /**
+     * Whether [icc] is of the restricted kind that colour method 2 stands for (T.800, Table I.9): an
+     * input or display profile of one curve, or of a matrix and three curves, onto XYZ. One with lookup
+     * tables, for which a reader prefers those, is not. Method 3 holds any profile. It belongs to
+     * JPH (T.814, D.4.1), and a JP2 reader ignores a box of it, so a JP2 file says method 2 of every
+     * profile, as OpenJPEG does: readers that hand the profile to a colour engine then use it (#316).
+     */
+    private fun restricted(icc: ByteArray): Boolean {
+        if (icc.size < 132) return false
+        val deviceClass = icc.decodeToString(12, 16)
+        if (deviceClass != "scnr" && deviceClass != "mntr" || icc.decodeToString(20, 24) != "XYZ ") return false
+        val count = Jp2Color.u32(icc, 128)
+        if (count > (icc.size - 132) / 12) return false
+        val tags = (0 until count.toInt()).mapTo(HashSet()) { icc.decodeToString(132 + 12 * it, 136 + 12 * it) }
+        val model = if (ColorChunks.profileSpace(icc) == "GRAY") GRAY_MODEL else MATRIX_MODEL
+        return tags.containsAll(model) && tags.none { it.startsWith("A2B") || it.startsWith("B2A") || it.startsWith("D2B") || it.startsWith("B2D") }
+    }
+
+    private val GRAY_MODEL = setOf("kTRC")
+    private val MATRIX_MODEL = setOf("rXYZ", "gXYZ", "bXYZ", "rTRC", "gTRC", "bTRC")
+
+    /** The brand of a file with an HTJ2K codestream (T.814, Annex D). */
+    const val JPH = "jph "
 
     private fun type(name: String): ByteArray = name.encodeToByteArray()
 

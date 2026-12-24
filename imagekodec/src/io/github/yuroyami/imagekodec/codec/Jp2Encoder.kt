@@ -237,7 +237,7 @@ internal object Jp2Encoder {
         val codestream = codestream(setup, tiles, layers, metadata)
         return if (o.codestreamOnly) codestream else Jp2Boxes.file(
             image.width, image.height, image.components, image.precision, image.gray, image.alpha, metadata, codestream,
-            brand = if (o.highThroughput) "jph " else "jp2 ",
+            brand = if (o.highThroughput) Jp2Boxes.JPH else "jp2 ",
         )
     }
 

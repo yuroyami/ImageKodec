@@ -1761,7 +1761,9 @@ public object ImageKodec {
      * A JP2 file carries [metadata]: a gray or RGB ICC profile as its colour specification, and
      * without one the enumerated sRGB or greyscale space, also in place of a profile of another space,
      * CMYK say, which does not describe the image. A profile describes the channels of the samples, so
-     * with an RGB one a gray bitmap is written as RGB (#263). It also carries the XMP packet, in
+     * with an RGB one a gray bitmap is written as RGB (#263). A JPH file says of a profile with lookup
+     * tables that it may be of any kind (colour method 3). A JP2 file has no such mark that its
+     * readers know, so with a profile of tables it is not strictly within T.800 (#316). It also carries the XMP packet, in
      * the UUID box XMP assigns to JPEG 2000, and the EXIF block, in the UUID box exiftool reads. A
      * bare codestream carries none of it. [cancellationCheck] runs before each tile and each
      * code-block, and what it throws comes out of this call as it is.

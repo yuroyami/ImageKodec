@@ -123,6 +123,9 @@ reviewable in the diff.
 - A small TIFF whose many strips or tiles all claim the same large part of the file is refused. Before,
   20,000 strips in a file of 4.25 MB took 23 seconds to decode, and old-style JPEG strips of this kind
   were joined to one stream in memory. Blocks that share their own data, as in blank pages, decode.
+- `encodeJp2` with `highThroughput = true` marks an ICC profile with lookup tables as one of any kind
+  (colour method 3), as T.814 asks. Before, a JPH file said that every profile was a plain matrix or
+  curve profile. A JP2 file, where T.800 has no such mark, is unchanged (#316).
 - `encodeTiff` and `encodeJp2` write a gray picture with an RGB ICC profile as RGB, so that the colours
   of the profile stay. This is the usual case of a black and white photo. Before, the TIFF held a profile
   that does not describe its samples, and the JP2 file had none. A gray profile with a picture that has

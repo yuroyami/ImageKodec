@@ -256,4 +256,41 @@ class Jp2EncoderTest {
             for (asked in listOf(31, 32)) assertContentEquals(want, ImageKodec.encodeJp2(picture(64, 48), Jp2EncodeOptions(lossless = true, levels = asked, progression = p)), "$asked levels, $p")
         }
     }
+
+    /**
+     * A matrix profile is the restricted kind that colour method 2 allows in a JP2 file (T.800, Table
+     * I.9). A JPH file may hold any profile by method 3 (T.814, D.4.1), which a JP2 reader ignores,
+     * so a JP2 file keeps a table profile under method 2 (#316).
+     */
+    @Test
+    fun theColourMethodSaysWhetherTheProfileIsRestricted() {
+        fun method(bytes: ByteArray): Int {
+            val at = (0 until bytes.size - 4).first { bytes.decodeToString(it, it + 4) == "colr" }
+            return bytes[at + 4].toInt()
+        }
+        val colour = picture(16, 16)
+        val gray = picture(16, 16, gray = true)
+        for ((bitmap, icc, any) in listOf(
+            Triple(colour, ProfileFixtures.rgb(1.8), 2),
+            Triple(colour, ProfileFixtures.rgb(1.8, deviceClass = "scnr"), 2),
+            Triple(colour, ProfileFixtures.rgb(1.8, deviceClass = "spac"), 3),
+            Triple(colour, ProfileFixtures.rgbWithTable(1.8), 3),
+            Triple(colour, ProfileFixtures.rgbLab(), 3),
+            Triple(gray, ProfileFixtures.gray(1.8), 2),
+            Triple(gray, ProfileFixtures.grayLab(1.8), 3),
+        )) {
+            val jp2 = ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(lossless = true), ImageMetadata(icc = icc))
+            val jph = ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(lossless = true, highThroughput = true), ImageMetadata(icc = icc))
+            assertEquals(2, method(jp2))
+            assertEquals(any, method(jph))
+            for (file in listOf(jp2, jph)) {
+                assertContentEquals(icc, ImageKodec.readMetadata(file).icc)
+                assertContentEquals(icc, ImageKodec.probe(file).colorProfile?.icc)
+                assertContentEquals(bitmap.argb, ImageKodec.decode(file).argb)
+            }
+        }
+        // A profile whose tag table lies outside it is not known to be restricted.
+        val cut = ProfileFixtures.rgb(1.8).copyOf(140)
+        assertEquals(3, method(ImageKodec.encodeJp2(colour, Jp2EncodeOptions(highThroughput = true), ImageMetadata(icc = cut))))
+    }
 }

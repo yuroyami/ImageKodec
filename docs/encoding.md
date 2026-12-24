@@ -541,7 +541,9 @@ ImageKodec.encodeJp2Wide(bitmap16, Jp2EncodeOptions(lossless = true, bitsPerSamp
 - A JP2 file carries the metadata: a gray or RGB ICC profile as its colour specification, the XMP packet in the UUID box that XMP assigns to JPEG 2000, and the EXIF
   block in the UUID box exiftool reads. `readMetadata` reads all three back. With an RGB profile a gray
   picture is written as RGB, so that the profile describes its samples, and a gray profile is refused
-  for a picture with colour (#263).
+  for a picture with colour (#263). T.800 allows a JP2 file only matrix and gray curve profiles. One with
+  lookup tables is written all the same, as OpenJPEG writes it, since readers take it; a JPH
+  file marks it as T.814 asks (colour method 3, #316).
 - On the photo scenes the files match `opj_compress` (OpenJPEG 2.5.0): within 0.05 dB PSNR at ratios
   10, 20 and 40, at most its size, and about 30 bytes smaller lossless. The encode takes about twice the
   time of `opj_compress`.
