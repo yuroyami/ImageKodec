@@ -6,6 +6,7 @@ import io.github.yuroyami.imagekodec.ImageMetadata
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteFrame
+import io.github.yuroyami.imagekodec.internal.Budget
 import io.github.yuroyami.imagekodec.internal.flate.ByteArrayBuilder
 
 /**
@@ -23,17 +24,19 @@ import io.github.yuroyami.imagekodec.internal.flate.ByteArrayBuilder
  *
  * **Transparency.** GIF alpha is one bit. Pixels at or under 50% alpha take a
  * reserved transparent index; everything else is treated as opaque. That single
- * index costs one palette slot and is only reserved when a frame needs it.
+ * index costs one palette slot and is only reserved when a frame needs it, or in an
+ * animation, for the pixels that do not change.
  *
  * **Dithering.** Floyd-Steinberg error diffusion, on by default, and skipped
  * automatically when the palette is exact (there is no error to diffuse). It
  * runs in integer arithmetic so every target produces byte-identical output.
  *
  * **Animation.** One global colour table shared by all frames, a NETSCAPE2.0
- * loop block, and per-frame delays. Frames arrive from the decoder as full
- * composited canvases, so each is written full-size with "restore to background"
- * disposal: the previous frame is cleared before the next draws, which is
- * exactly the semantics a composited sequence needs.
+ * loop block, and per-frame delays. Frames arrive as full composited canvases, and
+ * each one after the first is written as the rectangle that differs from the one
+ * before, its unchanged pixels transparent, over a canvas that stays (#290). A GIF
+ * cannot draw a clear pixel over an opaque one, so where the next frame needs that,
+ * the rectangle grows to take those pixels in and is disposed to the background.
  */
 internal object GifEncoder {
 
@@ -147,31 +150,88 @@ internal object GifEncoder {
 
         // --- frames -------------------------------------------------------------
         val minCodeSize = maxOf(2, quant.tableBits)
+        val canvas = Box(0, 0, width, height)
+        // What a player shows before the frame, clear pixels as 0. A still draws over nothing.
+        val shown = if (animated) IntArray(width * height) else null
         for ((index, frame) in frames.withIndex()) {
-            val indices = map(frame, quant, dither)
+            val argb = frame.argb
+            var box = if (shown == null || index == 0) canvas else boxOf(width, height) { flat(argb[it]) != shown[it] } ?: Box(0, 0, 1, 1)
+            // After the last frame comes the first again, and not every player empties its canvas for it.
+            val following = if (animated && quant.hasClear) frames[(index + 1) % frames.size].argb else null
+            val cleared = following?.let { boxOf(width, height) { i -> flat(argb[i]) != 0 && flat(it[i]) == 0 } }
+            if (cleared != null) box = box.with(cleared)
 
-            // Graphic control extension: disposal, delay, transparent index.
-            val disposal = if (animated) 2 else 0        // restore to background
-            val packed = (disposal shl 2) or (if (quant.transparentIndex >= 0) 1 else 0)
+            var indices = map(frame, shown, box, quant, dither)
+            var data = Lzw.encode(indices, LzwOptions.gif(minCodeSize))
+            // A reader may refuse a file that is small for its pixels, as a guard against bombs, and
+            // GifDecoder does. A frame of the whole canvas, as good as empty, always pays for itself.
+            if (width.toLong() * height * (index + 1) > maxOf(Budget.MIN_PIXELS, (out.size.toLong() + data.size) * Budget.EXPANSION)) {
+                box = canvas
+                indices = map(frame, shown, box, quant, dither)
+                data = Lzw.encode(indices, LzwOptions.gif(minCodeSize))
+            }
+
+            // Graphic control extension: disposal, delay, transparent index. The index is declared only
+            // where it matters, so that an opaque animation does not declare transparency. ffmpeg
+            // clears a disposed frame to the background colour without it.
+            val disposal = if (cleared != null) 2 else if (animated) 1 else 0
+            val transparent = quant.transparentIndex >= 0 && (cleared != null || quant.transparentIndex.toByte() in indices)
+            val packed = (disposal shl 2) or (if (transparent) 1 else 0)
             out.append(0x21.toByte()); out.append(0xF9.toByte()); out.append(4)
             out.append(packed.toByte())
             out.u16(delaysCs[index])
-            out.append((if (quant.transparentIndex >= 0) quant.transparentIndex else 0).toByte())
+            out.append((if (transparent) quant.transparentIndex else 0).toByte())
             out.append(0)
 
-            // Image descriptor: full canvas, no local table, not interlaced.
+            // Image descriptor: no local table, not interlaced.
             out.append(0x2C.toByte())
-            out.u16(0); out.u16(0)
-            out.u16(width); out.u16(height)
+            out.u16(box.x); out.u16(box.y)
+            out.u16(box.width); out.u16(box.height)
             out.append(0)
 
             out.append(minCodeSize.toByte())
-            writeSubBlocks(out, Lzw.encode(indices, LzwOptions.gif(minCodeSize)))
+            writeSubBlocks(out, data)
+
+            if (shown == null) continue
+            for (y in box.y until box.y + box.height) for (i in y * width + box.x until y * width + box.x + box.width) {
+                shown[i] = if (cleared != null) 0 else flat(argb[i])
+            }
         }
 
         out.append(0x3B.toByte())                        // trailer
         return out.toByteArray()
     }
+
+    /** A rectangle of the canvas. */
+    private class Box(val x: Int, val y: Int, val width: Int, val height: Int) {
+        /** The smallest box around this one and [other]. */
+        fun with(other: Box): Box {
+            val left = minOf(x, other.x)
+            val top = minOf(y, other.y)
+            return Box(left, top, maxOf(x + width, other.x + other.width) - left, maxOf(y + height, other.y + other.height) - top)
+        }
+    }
+
+    /** The smallest box around the pixels of a [width] by [height] canvas that [hit] holds for, or null for none. */
+    private inline fun boxOf(width: Int, height: Int, hit: (Int) -> Boolean): Box? {
+        var top = -1
+        var bottom = -1
+        var left = width
+        var right = -1
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                if (!hit(y * width + x)) continue
+                if (top < 0) top = y
+                bottom = y
+                if (x < left) left = x
+                if (x > right) right = x
+            }
+        }
+        return if (top < 0) null else Box(left, top, right - left + 1, bottom - top + 1)
+    }
+
+    /** What a GIF can show of [p]: an opaque colour, or 0. */
+    private fun flat(p: Int): Int = if ((p ushr 24) < TRANSPARENT_CUTOFF) 0 else p or (0xFF shl 24)
 
     private fun ByteArrayBuilder.u16(v: Int) {
         append((v and 0xFF).toByte())
@@ -196,7 +256,8 @@ internal object GifEncoder {
 
     private class Quantised(
         val palette: IntArray,          // 0xRRGGBB entries
-        val transparentIndex: Int,      // -1 when no frame needs transparency
+        val transparentIndex: Int,      // -1 when there is none
+        val hasClear: Boolean,          // true when a frame has a clear pixel
         val tableBits: Int,             // log2 of the padded table size, 1..8
         val exact: Boolean,             // true when no colour was approximated
     ) {
@@ -214,7 +275,10 @@ internal object GifEncoder {
         // An all-transparent image still needs one colour so the table is legal.
         if (histogram.size == 0) histogram.add(0)
 
-        val budget = if (needsTransparent) 255 else 256
+        // An animation has an index for the pixels that do not change, unless its colours fill the
+        // table: it is better exact than small, and writes those pixels again.
+        val reserve = needsTransparent || (frames.size > 1 && histogram.size != 256)
+        val budget = if (reserve) 255 else 256
         val exact = histogram.size <= budget
         histogram.pack()
 
@@ -225,15 +289,15 @@ internal object GifEncoder {
             medianCut(histogram.colours, histogram.counts, histogram.size, budget)
         }
 
-        val transparentIndex = if (needsTransparent) palette.size else -1
-        val used = palette.size + if (needsTransparent) 1 else 0
+        val transparentIndex = if (reserve) palette.size else -1
+        val used = palette.size + if (reserve) 1 else 0
         // Never smaller than four entries: the LZW minimum code size is 2, and a
         // table of 2 with 4 root codes trips decoders that assume they match.
         var bits = 2
         while ((1 shl bits) < used) bits++
         if (bits > 8) bits = 8
 
-        return Quantised(palette, transparentIndex, bits, exact)
+        return Quantised(palette, transparentIndex, needsTransparent, bits, exact)
     }
 
     /**
@@ -422,21 +486,28 @@ internal object GifEncoder {
 
     // --- pixel → index mapping ---------------------------------------------------
 
-    private fun map(frame: KiteBitmap, quant: Quantised, dither: Boolean): ByteArray {
-        val w = frame.width
-        val h = frame.height
+    /**
+     * The indices of [box] of [frame]. A pixel that is clear, or that [shown] has already, gets the
+     * transparent index. Dithering passes such a pixel by: it keeps the error it was drawn with.
+     */
+    private fun map(frame: KiteBitmap, shown: IntArray?, box: Box, quant: Quantised, dither: Boolean): ByteArray {
+        val w = box.width
+        val h = box.height
         val out = ByteArray(w * h)
+        val argb = frame.argb
+        val transparent = quant.transparentIndex
+        fun isHole(i: Int): Boolean {
+            val p = flat(argb[i])
+            return transparent >= 0 && (p == 0 || (shown != null && p == shown[i]))
+        }
 
         val nearest = quant.nearest
         // An exact table has no error to spread, and each colour finds itself in it.
         if (!dither || quant.exact) {
-            for (i in out.indices) {
-                val p = frame.argb[i]
-                out[i] = if ((p ushr 24) < TRANSPARENT_CUTOFF && quant.transparentIndex >= 0) {
-                    quant.transparentIndex.toByte()
-                } else {
-                    nearest.of((p ushr 16) and 0xFF, (p ushr 8) and 0xFF, p and 0xFF).toByte()
-                }
+            for (y in 0 until h) for (x in 0 until w) {
+                val i = (box.y + y) * frame.width + box.x + x
+                val p = argb[i]
+                out[y * w + x] = if (isHole(i)) transparent.toByte() else nearest.of((p ushr 16) and 0xFF, (p ushr 8) and 0xFF, p and 0xFF).toByte()
             }
             return out
         }
@@ -447,10 +518,10 @@ internal object GifEncoder {
         for (y in 0 until h) {
             next.fill(0)
             for (x in 0 until w) {
-                val i = y * w + x
-                val p = frame.argb[i]
-                if ((p ushr 24) < TRANSPARENT_CUTOFF && quant.transparentIndex >= 0) {
-                    out[i] = quant.transparentIndex.toByte()
+                val i = (box.y + y) * frame.width + box.x + x
+                val p = argb[i]
+                if (isHole(i)) {
+                    out[y * w + x] = transparent.toByte()
                     continue
                 }
                 val r = clamp8(((p ushr 16) and 0xFF) + (curr[x * 3] shr 4))
@@ -458,7 +529,7 @@ internal object GifEncoder {
                 val b = clamp8((p and 0xFF) + (curr[x * 3 + 2] shr 4))
 
                 val idx = nearest.of(r, g, b)
-                out[i] = idx.toByte()
+                out[y * w + x] = idx.toByte()
                 val c = quant.palette[idx]
                 // Errors stay in 1/16 units so the whole diffusion is integer maths.
                 val er = (r - ((c ushr 16) and 0xFF)) shl 4

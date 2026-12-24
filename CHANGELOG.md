@@ -56,6 +56,9 @@ reviewable in the diff.
   rows above the damage. Group 3 with EOL codes goes on at the next EOL and repeats the last good row
   in place of a lost one. `CcittFax.decodeStrict`, which is new, refuses such data as before. TIFF
   files still refuse it (#203).
+- `encodeGif` stores only the rectangle that changes from frame to frame, with unchanged pixels
+  transparent. A 400 by 300 animation of 40 frames in which a small square moves takes 43 KB, where
+  it took 1,436 KB (#290).
 - `encodeGif` takes a seventh of the CPU time for a photo of 2000 by 1500 pixels, and 81 MiB of memory
   where it took 3.3 GiB. The palette is the same (#289).
 - `Jbig2Decoder` takes about a third of the time for generic and refinement regions, and half the

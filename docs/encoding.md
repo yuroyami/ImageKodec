@@ -15,7 +15,7 @@ ImageKodec.encodeJpeg(bitmap, 85, JpegEncoderKind.Jpegli) // smaller files at th
 ImageKodec.encodeJpeg(bitmap, JpegEncodeOptions(quality = 85, progressive = true)) // see "JPEG options"
 ImageKodec.encodeJpeg16(bitmap16, JpegEncodeOptions(lossless = true, precision = 16)) // every bit back
 ImageKodec.encodeGif(bitmap, dither = true)     // median cut + Floyd-Steinberg, or exact under 256 colors
-ImageKodec.encodeGif(anim)                      // animated, delays and loop count preserved
+ImageKodec.encodeGif(anim)                      // animated, delays and loop count kept, only changes stored
 ImageKodec.encodePng(anim)                      // APNG: lossless frames, alpha, delays and loop count
 ImageKodec.encodeBmp(bitmap)                    // 24-bit BI_RGB, or 32-bit V4 BITFIELDS with alpha
 ImageKodec.encodeTiff(bitmap)                   // gray or RGB, alpha when present, Deflate with the predictor
@@ -635,6 +635,9 @@ ImageKodec.encodeJxl(animation, JxlEncodeOptions(lossless = true))       // dela
   most, since a `KiteAnimation` holds 8-bit frames.
 - The JPEG encoder writes no hierarchical file, no CMYK or YCCK file and no alpha, and subsamples
   only by 2 across or by 2 across and down. Jpegli's XYB colour space is not written.
+- The GIF writer gives all frames of an animation one table of 256 colours, so scenes of different
+  colours share it. It writes no table for a single frame. Every frame after the first holds only the
+  rectangle that changed, with unchanged pixels transparent.
 - The GIF writer writes no EXIF, which a GIF has no place for, and no comment extension. It accepts
   a play count in 0..65536 and refuses a larger one. See
   [Animation](animation.md#play-counts).

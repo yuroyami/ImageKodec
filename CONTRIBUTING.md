@@ -151,6 +151,7 @@ Every codec's tests compare its output against an independent implementation:
 | JBIG2 | jbig2enc (`jbig2`) writes the streams: generic regions must decode to the source page, symbol mode must match jbig2dec. `Jbig2Writer` in the tests writes the paths no encoder reaches, and each page must be the one that PDFium (through pypdfium2), poppler's `pdfimages` and jbig2dec draw, where they read it |
 | WebP lossless encode | `dwebp` reads our output back pixel for pixel, and it must be smaller than our PNG |
 | TIFF encode | libtiff (`tiffinfo`, `tiff2rgba`) and ImageMagick read our output back, every page, at 8 and 16 bits |
+| GIF animation encode | Pillow and ffmpeg composite our frames back to the pixels and delays written |
 | APNG encode | Pillow (`python3` with `PIL`) and ffmpeg's APNG decoder read our output back, frames, delays and loop count |
 | AV1 | dav1d through ffmpeg, sample for sample, on stills and sequences from libaom, SVT-AV1 and rav1e |
 | AVIF | libavif's float conversion through `tools/avif_rgb.c`, and libheif's `heif-convert` for crops, rotations and mirrors |
