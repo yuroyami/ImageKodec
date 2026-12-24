@@ -6,12 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Build and sign the artifacts without uploading them
+        description: Build and sign the artifacts without uploading them. An upload needs a tag that names the version.
         type: boolean
         default: true
 
+# actions: read is for the check that CI passed.
 permissions:
   contents: read
+  actions: read
 
 env:
   KOTLIN_CLI_NO_WELCOME_BANNER: 1
@@ -27,6 +29,19 @@ jobs:
     # API check, which download and run the toolchain, never see them. The toolchain gets the
     # signing key only, and the upload step gets the Central Portal token only.
     steps:
+      # Central never replaces or removes a version, and this job runs no test. A pull request's run
+      # does not count, because it tests a merge commit and not this one.
+      - name: Check that CI passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success" \
+            --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | length')
+          if [ "$passed" -eq 0 ]; then
+            echo "::error::no successful CI run on $GITHUB_SHA. Wait for CI, or start the CI workflow on this tag or branch by hand."
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -47,12 +62,18 @@ jobs:
           echo "ImageKodec $version"
 
       # A release whose tag does not name the version would publish another version than the tag says.
+      # A manual run that uploads follows the same rule, so it cannot publish from a branch.
       - name: Check that the tag names the version
-        if: ${{ github.event_name == 'release' }}
+        if: ${{ github.event_name == 'release' || !inputs.dry_run }}
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
+          if [ "$REF_TYPE" != tag ]; then
+            echo "::error::an upload needs a tag, and this run is on the $REF_TYPE $TAG"
+            exit 1
+          fi
           if [ "$TAG" != "$VERSION" ] && [ "$TAG" != "v$VERSION" ]; then
             echo "::error::the release tag $TAG does not name version $VERSION of library.module-template.yaml"
             exit 1
