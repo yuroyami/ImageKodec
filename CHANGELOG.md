@@ -272,6 +272,8 @@ reviewable in the diff.
 - `probe` reports `hasAlpha` for an overlay (`iovl`) whose canvas colour is not opaque (#249).
 - A gray AVIF or HEIC grid with tiles of an odd width or height decodes. It was refused for chroma that
   it does not have (#250).
+- `probe` and `decodeThumbnail` find the same thumbnail when the primary item is a tone-mapped image
+  (`tmap`): its own or that of its base image (#251).
 
 ## [0.5.0] - 2026-12-14
 

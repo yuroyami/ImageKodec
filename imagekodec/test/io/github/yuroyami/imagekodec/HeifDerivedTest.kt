@@ -311,4 +311,35 @@ class HeifDerivedTest {
         }
         assertFailsWith<ImageDecodeException> { ImageKodec.decode(colour) }
     }
+
+    @Test
+    fun probeAndDecodeThumbnailFindTheSameThumbnailOfAToneMappedImage() {
+        val small = KiteBitmap(16, 8, IntArray(128) { 0xFF000000.toInt() or it * 0x010203 })
+        for (owner in listOf(1L, 2L, 3L)) {
+            val f = file {
+                add(1, "tmap", byteArrayOf(0, 0, 0, 0), listOf(ispe(64, 32)))
+                add(2, lossless(scene), irot(1))
+                add(3, lossless(corner))
+                add(4, lossless(small), irot(3))
+                references += Triple("dimg", 1L, longArrayOf(2, 3))
+                references += Triple("thmb", 4L, longArrayOf(owner))
+            }
+            val info = ImageKodec.probe(f)
+            val thumb = ImageKodec.decodeThumbnail(f, applyOrientation = true)
+            // The gain map's thumbnail is not the picture's.
+            assertEquals(owner != 3L, thumb != null, "owner $owner")
+            assertEquals(if (owner != 3L) 16 to 8 else 0 to 0, info.thumbnailWidth to info.thumbnailHeight, "owner $owner")
+            if (thumb != null) assertContentEquals(small.rotated90().argb, thumb.argb, "owner $owner")
+        }
+        // One that is itself an iden shows its input with both turns.
+        val derived = file {
+            add(1, lossless(scene))
+            add(2, "iden", ByteArray(0), listOf(imir(1)), hidden = true)
+            add(3, lossless(small), clap(8, 4, 2, 0))
+            references += Triple("dimg", 2L, longArrayOf(3))
+            references += Triple("thmb", 2L, longArrayOf(1))
+        }
+        assertEquals(8 to 4, ImageKodec.probe(derived).let { it.thumbnailWidth to it.thumbnailHeight })
+        assertContentEquals(small.cropped(6, 2, 8, 4).flippedHorizontal().argb, ImageKodec.decodeThumbnail(derived, applyOrientation = true)!!.argb)
+    }
 }

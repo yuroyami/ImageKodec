@@ -127,7 +127,7 @@ internal object AvifDecoder {
         val c = AvifContainer.parse(data)
         val pages = pageItems(c)
         require(page < pages.size) { "page $page asked of a HEIF file of ${maxOf(1, pages.size)} pages" }
-        info(data, itemPlan(c, base(c, pages[page], 0)), pages.size)
+        info(data, itemPlan(c, base(c, pages[page], 0)), pages.size, page)
     }
 
     /** Page [page] of [data]: the primary image for 0, else another top-level image (#168). */
@@ -177,8 +177,9 @@ internal object AvifDecoder {
     private val STER = fourcc("ster")
 
     /** The description [probe] gives of plan [p]. */
-    private fun info(data: ByteArray, p: Plan, pageCount: Int): ImageInfo {
-        val thumb = p.item?.let { thumbnails(p.c, it) }?.maxByOrNull { it.second.first.toLong() * it.second.second }
+    private fun info(data: ByteArray, p: Plan, pageCount: Int, page: Int = 0): ImageInfo {
+        val owners = if (page == 0) primaryImages(p.c) else listOfNotNull(p.item)
+        val thumb = thumbnails(p.c, owners).maxByOrNull { it.second.first.toLong() * it.second.second }
         return ImageInfo(
             format = AvifContainer.heifFormat(data) ?: ImageFormat.AVIF,
             width = p.crop?.get(2) ?: p.width,
@@ -463,18 +464,32 @@ internal object AvifDecoder {
     /** The thumbnail [decodeThumbnail] gives: its picture, its own orientation and colour. */
     class Thumbnail(val bitmap: KiteBitmap, val orientation: Orientation, val icc: ByteArray?, val cicp: IntArray?)
 
-    /** The items that a `thmb` reference names as thumbnails of [item], each with its size after its clean aperture. */
-    private fun thumbnails(c: AvifContainer, item: AvifItem): List<Pair<AvifItem, Pair<Int, Int>>> =
-        c.referencesTo(item.id, THMB).mapNotNull { c.items[it] }.mapNotNull { t ->
-            val size = try {
-                val s = shown(c, t)
+    /**
+     * The primary item and, when it is a tone-mapped image, the base image it shows: what belongs to either of
+     * them, a thumbnail or an auxiliary image, belongs to the picture (#251).
+     */
+    private fun primaryImages(c: AvifContainer): List<AvifItem> {
+        val out = LinkedHashSet<AvifItem>()
+        var at = c.primary?.let { c.items[it] }
+        while (at != null && out.add(at)) at = if (at.type == TMAP) passedOn(c, at) else null
+        return out.toList()
+    }
+
+    /**
+     * The items that a `thmb` reference names as thumbnails of one of [items], each with its size after its clean
+     * aperture. A thumbnail that is a tone-mapped image gives its base image, as the picture itself does.
+     */
+    private fun thumbnails(c: AvifContainer, items: List<AvifItem>): List<Pair<AvifItem, Pair<Int, Int>>> =
+        items.flatMap { c.referencesTo(it.id, THMB) }.distinct().mapNotNull { c.items[it] }.mapNotNull { t ->
+            try {
+                val image = base(c, t, 0)
+                val s = shown(c, image)
                 val (w, h) = itemSize(c, s.core, 0)
                 val crop = geometry(w, h, s.steps).first
-                if (crop != null) crop[2] to crop[3] else w to h
+                image to (if (crop != null) crop[2] to crop[3] else w to h)
             } catch (_: ImageDecodeException) {
-                return@mapNotNull null
+                null
             }
-            t to size
         }
 
     /**
@@ -484,8 +499,7 @@ internal object AvifDecoder {
      */
     fun thumbnail(data: ByteArray, maxWidth: Int, maxHeight: Int, cancel: (() -> Unit)?): Thumbnail? = labelled(data) {
         val c = AvifContainer.parse(data)
-        val primary = c.primary?.let { c.items[it] } ?: return@labelled null
-        val all = thumbnails(c, primary)
+        val all = thumbnails(c, primaryImages(c))
         if (all.isEmpty()) return@labelled null
         val plans = all.map { (t, _) -> itemPlan(c, t) }
         val usable = plans.filter { it.unsupported == null }
@@ -503,14 +517,11 @@ internal object AvifDecoder {
     const val APPLE_GAIN_MAP_URN = "urn:com:apple:photo:2020:aux:hdrgainmap"
 
     /**
-     * The auxiliary images of [c]'s primary item, in the order of the `auxl` references that tie
-     * them to it: items with an `auxC` property, the primary item itself left out. A tone-mapped
-     * primary item shows its base image, so the base image's auxiliary images are its own too.
+     * The auxiliary images of [c]'s primary image, in the order of the `auxl` references that tie
+     * them to it: items with an `auxC` property, the image itself left out.
      */
     private fun auxiliaryItems(c: AvifContainer): List<AvifItem> {
-        val primary = c.primary?.let { c.items[it] } ?: return emptyList()
-        val owners = linkedSetOf(primary.id)
-        if (primary.type == TMAP) c.referencesFrom(primary.id, DIMG).firstOrNull()?.let { owners += it }
+        val owners = primaryImages(c).map { it.id }
         val out = LinkedHashMap<Long, AvifItem>()
         for (owner in owners) {
             for (id in c.referencesTo(owner, AUXL)) {
