@@ -73,9 +73,21 @@ internal object Jbig2Writer {
      */
     private fun refine(
         mq: MqEncoder, cx: IntArray, target: Glyph, ref: Glyph, dx: Int, dy: Int, template: Int = 1,
-        at: IntArray = NOMINAL_REFINEMENT_AT,
+        at: IntArray = NOMINAL_REFINEMENT_AT, typical: Boolean = false,
     ) {
+        // The value typical prediction gives a pixel: its reference pixel, where the nine around it agree (6.3.5.6).
+        fun predicted(x: Int, y: Int): Int? = ref[x - dx, y - dy].takeIf { v ->
+            (-1..1).all { j -> (-1..1).all { i -> ref[x - dx + i, y - dy + j] == v } }
+        }
+        var ltp = 0
         for (y in 0 until target.h) for (x in 0 until target.w) {
+            if (typical && x == 0) {
+                val row = if ((0 until target.w).all { i -> predicted(i, y).let { it == null || it == target[i, y] } }) 1 else 0
+                // Every pixel 0 but the reference pixel in the centre (Figures 14 and 15).
+                mq.encode(cx, if (template == 0) 1 shl 8 else 1 shl 7, row xor ltp)
+                ltp = row
+            }
+            if (ltp == 1 && predicted(x, y) != null) continue
             val rx = x - dx
             val ry = y - dy
             val pixels = if (template == 0) {
@@ -191,6 +203,54 @@ internal object Jbig2Writer {
     }
 
     // ---- segments ---------------------------------------------------------------------------------
+
+    /** An immediate region with its result on the page, or an intermediate one that waits for a refinement (7.3). */
+    const val GENERIC_REGION = 38
+    const val INTERMEDIATE_GENERIC_REGION = 36
+    const val REFINEMENT_REGION = 42
+    const val INTERMEDIATE_REFINEMENT_REGION = 40
+
+    /** The combination operators of a region (7.4.1.5). */
+    const val OR = 0
+    const val AND = 1
+    const val XOR = 2
+    const val XNOR = 3
+    const val REPLACE = 4
+
+    /** [src] put on [dst] with its top left at ([x], [y]). */
+    fun compose(dst: Glyph, src: Glyph, x: Int, y: Int, op: Int) {
+        for (sy in 0 until src.h) for (sx in 0 until src.w) {
+            if (x + sx !in 0 until dst.w || y + sy !in 0 until dst.h) continue
+            val at = (y + sy) * dst.w + x + sx
+            val v = src[sx, sy]
+            dst.bits[at] = when (op) { OR -> dst.bits[at] or v; AND -> dst.bits[at] and v; XOR -> dst.bits[at] xor v; XNOR -> 1 - (dst.bits[at] xor v); else -> v }
+        }
+    }
+
+    /** The region segment information (7.4.1). */
+    private fun regionInfo(w: Int, h: Int, x: Int, y: Int, op: Int): ByteArray =
+        be(w.toLong(), 4) + be(h.toLong(), 4) + be(x.toLong(), 4) + be(y.toLong(), 4) + byteArrayOf(op.toByte())
+
+    /** A generic region (7.4.6) of [g] at ([x], [y]), arithmetic coded with [template]. */
+    fun genericRegion(number: Int, type: Int, g: Glyph, x: Int, y: Int, op: Int, template: Int = 0): ByteArray {
+        val mq = MqEncoder()
+        generic(mq, IntArray(1 shl 16), g, template)
+        return segment(number, type, emptyList(), regionInfo(g.w, g.h, x, y, op) + byteArrayOf((template shl 1).toByte()) + bytesOf(nominalAt(template)) + mq.finish())
+    }
+
+    /** A refinement region (7.4.7) that turns [ref], the page or the region of [refs], into [g]. */
+    fun refinementRegion(
+        number: Int, type: Int, refs: List<Int>, g: Glyph, ref: Glyph, x: Int, y: Int, op: Int, template: Int, typical: Boolean,
+        at: IntArray = NOMINAL_REFINEMENT_AT,
+    ): ByteArray {
+        val mq = MqEncoder()
+        refine(mq, IntArray(1 shl 16), g, ref, 0, 0, template, at, typical)
+        val flags = template or (if (typical) 2 else 0)
+        return segment(
+            number, type, refs,
+            regionInfo(g.w, g.h, x, y, op) + byteArrayOf(flags.toByte()) + (if (template == 0) bytesOf(at) else ByteArray(0)) + mq.finish(),
+        )
+    }
 
     private fun be(v: Long, n: Int) = ByteArray(n) { (v ushr (8 * (n - 1 - it))).toByte() }
 
@@ -386,6 +446,14 @@ internal object Jbig2Writer {
                 if (g[x, y] == 1 && i.s + x in 0 until width && i.t + y in 0 until height) px[(i.t + y) * width + i.s + x] = 1
             }
         }
+        return packed(Glyph(width, height, px))
+    }
+
+    /** [page] as [Jbig2Decoder] returns one: rows packed MSB first, a set bit white. */
+    fun packed(page: Glyph): ByteArray {
+        val width = page.w
+        val height = page.h
+        val px = page.bits
         val stride = (width + 7) / 8
         val out = ByteArray(stride * height)
         for (y in 0 until height) for (x in 0 until width) {

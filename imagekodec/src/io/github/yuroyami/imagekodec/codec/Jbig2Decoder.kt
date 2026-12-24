@@ -396,7 +396,10 @@ public object Jbig2Decoder {
         val data: ByteArray, val start: Int, val end: Int,
         /** The row count that ends a segment of unknown length (7.2.7), or -1. */
         val rowCount: Int = -1,
-    )
+    ) {
+        /** Whether this is one of the regions that only a later refinement reads (7.3). */
+        val intermediate: Boolean get() = type == 4 || type == 20 || type == 36 || type == 40
+    }
 
     /** [cancel] runs before each segment, and every 64 rows of a generic region (#123). */
     private class Ctx(private val cancel: (() -> Unit)? = null) {
@@ -405,6 +408,10 @@ public object Jbig2Decoder {
         private var keptContextBytes = 0L
         private val patternsBySegment = HashMap<Long, List<Bitmap>>()
         private val tablesBySegment = HashMap<Long, HuffTable>()
+
+        /** The regions that wait for a refinement and are not on the page (8.2), by segment. */
+        private val regionsBySegment = HashMap<Long, Bitmap>()
+        private var regionPixels = 0L
         private var page: Bitmap? = null
         private var pageDefault = 0
 
@@ -481,9 +488,10 @@ public object Jbig2Decoder {
          * The rows of [ri] that reach the caller's page. A region is decoded row by row, so the rows
          * below the page can be left undecoded without changing one that is shown, and a damaged
          * height costs no more than the page (#102). A negative height stays, for the refusal. Every
-         * region handler asks before it allocates, so the width check below covers them all.
+         * region handler asks before it allocates, so the width check below covers them all. An
+         * intermediate region keeps every row, since the refinement of a row reads the one below it.
          */
-        private fun rowsShown(ri: RegionInfo): Int {
+        private fun rowsShown(ri: RegionInfo, s: Segment): Int {
             // Every pixel of a row moves the arithmetic decoder, so a region decodes every column of
             // each row it shows, however far past the page they reach. A damaged width could then cost
             // a quarter of a billion pixels for a page a few thousand wide. No encoder writes a region
@@ -491,10 +499,24 @@ public object Jbig2Decoder {
             if (ri.w.toLong() > 4L * outWidth + 1024) {
                 throw ImageDecodeException("JBIG2: a region ${ri.w} pixels wide on a page $outWidth wide")
             }
+            if (s.intermediate) {
+                if (ri.h.toLong() > 4L * outHeight + 1024) {
+                    throw ImageDecodeException("JBIG2: an intermediate region ${ri.h} pixels tall on a page $outHeight tall")
+                }
+                return ri.h
+            }
             return if (ri.h < 0) ri.h else minOf(ri.h.toLong(), maxOf(0L, outHeight.toLong() - ri.y)).toInt()
         }
 
         private fun readRegionInfo(r: R) = RegionInfo(r.u32().toInt(), r.u32().toInt(), r.u32().toInt(), r.u32().toInt(), r.u8() and 7)
+
+        /** Puts the bitmap of region segment [s] on the page, or keeps it for a later refinement (8.2). */
+        private fun finishRegion(s: Segment, region: Bitmap, ri: RegionInfo) {
+            if (!s.intermediate) return blit(region, ri)
+            regionPixels += region.bits.size
+            if (regionPixels > Budget.MAX_PIXELS) throw ImageDecodeException("JBIG2: the intermediate regions pass ${Budget.MAX_PIXELS} pixels")
+            regionsBySegment[s.number] = region
+        }
 
         private fun blit(region: Bitmap, ri: RegionInfo) {
             val pg = ensurePage(ri.x + ri.w, ri.y + ri.h)
@@ -536,14 +558,14 @@ public object Jbig2Decoder {
             if (mmr == 1) {
                 // MMR (T.88 6.2.6) IS T.6 Group 4: reuse the shared CCITT
                 // decoder (T-45). blackIs1 matches JBIG2's 1=black convention.
-                val bmp = decodeMmr(s.data, r.pos, s.end, ri.w, rowsShown(ri)) ?: return
-                blit(bmp, ri)
+                val bmp = decodeMmr(s.data, r.pos, s.end, ri.w, rowsShown(ri, s)) ?: return
+                finishRegion(s, bmp, ri)
                 return
             }
             val at = readAt(r, template)
             val mq = MqDecoder(s.data, r.pos, s.end)
-            val bmp = decodeGeneric(mq, newCx(), ri.w, rowsShown(ri), template, at, tpgdon == 1, cancel = cancel)
-            blit(bmp, ri)
+            val bmp = decodeGeneric(mq, newCx(), ri.w, rowsShown(ri, s), template, at, tpgdon == 1, cancel = cancel)
+            finishRegion(s, bmp, ri)
         }
 
         /** Decode an MMR-coded region body into a bitmap via the G4 core. */
@@ -590,14 +612,18 @@ public object Jbig2Decoder {
             val template = flags and 1
             val tpgron = (flags shr 1) and 1
             val at = if (template == 0) Array(2) { Point(r.s8(), r.s8()) } else emptyArray()
-            // The reference is the page content under the region (6.3.2).
-            val pg = ensurePage(ri.x + ri.w, ri.y + ri.h)
-            val rows = rowsShown(ri)
-            val ref = Bitmap(ri.w, rows)
-            for (y in 0 until rows) for (x in 0 until ri.w) ref.set(x, y, pg.get(ri.x + x, ri.y + y))
+            val rows = rowsShown(ri, s)
+            // The reference is the region this one refers to, or the page under it (7.4.7.4).
+            val ref = if (s.refs.isEmpty()) {
+                val pg = ensurePage(ri.x + ri.w, ri.y + ri.h)
+                Bitmap(ri.w, rows).also { for (y in 0 until rows) for (x in 0 until ri.w) it.set(x, y, pg.get(ri.x + x, ri.y + y)) }
+            } else {
+                s.refs.firstOrNull { it in regionsBySegment }?.let { regionsBySegment[it] }
+                    ?: throw ImageDecodeException("JBIG2: refinement region ${s.number} refers to no region")
+            }
             val mq = MqDecoder(s.data, r.pos, s.end)
             val bmp = decodeRefinement(mq, newCx(), ri.w, rows, template, ref, 0, 0, at, tpgron == 1)
-            blit(bmp, ri)
+            finishRegion(s, bmp, ri)
         }
 
         // ---- pattern dictionary (6.7) + halftone region (6.6) ------------------
@@ -679,7 +705,7 @@ public object Jbig2Decoder {
                 for (i in p.bits.indices) p.bits[i] = (p.bits[i].toInt() xor prev.bits[i].toInt()).toByte()
             }
 
-            val region = Bitmap(ri.w, rowsShown(ri)).also { if (defPixel == 1) it.bits.fill(1) }
+            val region = Bitmap(ri.w, rowsShown(ri, s)).also { if (defPixel == 1) it.bits.fill(1) }
             for (mg in 0 until hgh) for (ng in 0 until hgw) {
                 var g = 0
                 for (j in hbpp - 1 downTo 0) g = (g shl 1) or planes[j]!!.get(ng, mg)
@@ -687,7 +713,7 @@ public object Jbig2Decoder {
                 val y = (hgy + mg * hrx - ng * hry) shr 8
                 drawInto(region, pats[minOf(g, pats.size - 1)], x, y, hCombOp)
             }
-            blit(region, ri)
+            finishRegion(s, region, ri)
         }
 
         /** One MMR bitplane from a shared stream; consumes a trailing EOFB and byte-aligns. */
@@ -1048,7 +1074,7 @@ public object Jbig2Decoder {
             for (ref in s.refs) symbolsBySegment[ref]?.let { syms.addAll(it) }
 
             val strips = 1 shl logStrips
-            val region = Bitmap(ri.w, rowsShown(ri)).also { if (defPixel == 1) it.bits.fill(1) }
+            val region = Bitmap(ri.w, rowsShown(ri, s)).also { if (defPixel == 1) it.bits.fill(1) }
             val refCx = newCx()
 
             val io: TextIo
@@ -1103,7 +1129,7 @@ public object Jbig2Decoder {
             }
 
             runTextRegion(region, io, numInstances, strips, syms, transposed == 1, refCorner, combOp, dsOffset)
-            blit(region, ri)
+            finishRegion(s, region, ri)
         }
 
         /** The symbol ID Huffman table of 7.4.3.1.7 for [numSyms] symbols: 35 runcode lengths of 4 bits, then each symbol's code length. */

@@ -112,7 +112,52 @@ internal object Jbig2Fixtures {
         )
     }
 
+    /** A page of [w] by [h] with a few filled boxes, so that it has edges to refine and areas that typical prediction covers. */
+    private fun boxes(random: Random, w: Int, h: Int): Glyph {
+        val g = Glyph(w, h, IntArray(w * h))
+        repeat(5) {
+            val box = Glyph(8 + random.nextInt(w / 3), 6 + random.nextInt(h / 3), IntArray(0))
+            Jbig2Writer.compose(g, Glyph(box.w, box.h, IntArray(box.w * box.h) { 1 }), random.nextInt(w - box.w), random.nextInt(h - box.h), Jbig2Writer.XOR)
+        }
+        return g
+    }
+
+    /**
+     * Intermediate regions (T.88 8.2), which never reach the page themselves (#206): one alone, one
+     * that a refinement region turns into another picture with OR, and two refinements in a row. The
+     * page holds a picture of its own first. jbig2dec has no intermediate regions.
+     */
+    fun intermediateRegions(): List<Jbig2Fixture> {
+        val random = Random(206)
+        val page = boxes(random, 100, 100)
+        val first = boxes(random, 70, 60)
+        val second = changed(random, first, 40)
+        val third = changed(random, second, 40)
+        val before = Jbig2Writer.pageInfo(100, 100) + Jbig2Writer.genericRegion(1, Jbig2Writer.GENERIC_REGION, page, 0, 0, Jbig2Writer.OR)
+        val hidden = Jbig2Writer.genericRegion(2, Jbig2Writer.INTERMEDIATE_GENERIC_REGION, first, 20, 30, Jbig2Writer.OR)
+        fun fixture(name: String, stream: ByteArray, shown: Glyph?): Jbig2Fixture {
+            val expected = Glyph(100, 100, page.bits.copyOf())
+            if (shown != null) Jbig2Writer.compose(expected, shown, 20, 30, Jbig2Writer.OR)
+            return Jbig2Fixture(name, stream, 100, 100, Jbig2Writer.packed(expected), readers = setOf(Jbig2Reader.PDFium, Jbig2Reader.Poppler))
+        }
+        return listOf(
+            fixture("an intermediate region alone", before + hidden, null),
+            fixture(
+                "an intermediate region refined",
+                before + hidden + Jbig2Writer.refinementRegion(3, Jbig2Writer.REFINEMENT_REGION, listOf(2), second, first, 20, 30, Jbig2Writer.OR, 0, false),
+                second,
+            ),
+            fixture(
+                "an intermediate region refined twice",
+                before + hidden +
+                    Jbig2Writer.refinementRegion(3, Jbig2Writer.INTERMEDIATE_REFINEMENT_REGION, listOf(2), second, first, 20, 30, Jbig2Writer.OR, 1, false) +
+                    Jbig2Writer.refinementRegion(4, Jbig2Writer.REFINEMENT_REGION, listOf(3), third, second, 20, 30, Jbig2Writer.OR, 0, false),
+                third,
+            ),
+        )
+    }
+
     val all: List<Jbig2Fixture> by lazy {
-        List(4) { sharedContexts(it) } + sharedRefinementContexts() + oneSymbol()
+        List(4) { sharedContexts(it) } + sharedRefinementContexts() + oneSymbol() + intermediateRegions()
     }
 }

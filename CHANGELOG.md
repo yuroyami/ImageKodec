@@ -126,6 +126,8 @@ reviewable in the diff.
   contexts no dictionary kept is refused (#204).
 - `Jbig2Decoder` read one bit too many for each character of a JBIG2 text region whose dictionaries
   hold a single symbol, and drew the characters in the wrong places (#205).
+- `Jbig2Decoder` painted JBIG2 intermediate regions on the page. They are now kept aside, and the
+  refinement region that refers to one refines it instead of the page (#206).
 
 ## [0.5.0] - 2026-12-14
 
