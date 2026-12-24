@@ -123,6 +123,8 @@ reviewable in the diff.
 - A small TIFF whose many strips or tiles all claim the same large part of the file is refused. Before,
   20,000 strips in a file of 4.25 MB took 23 seconds to decode, and old-style JPEG strips of this kind
   were joined to one stream in memory. Blocks that share their own data, as in blank pages, decode.
+- `readMetadata` finds the XMP and EXIF boxes of a JP2 file after a box whose length has 64 bits, which
+  some writers use for the codestream. Before, it stopped at such a box (#259).
 - A JPEG 2000 file with subsampled chroma whose image starts at an odd position on the reference grid,
   as a cropped file can, decodes with its chroma in place. Before, the chroma was shifted by up to one
   chroma sample (#258).

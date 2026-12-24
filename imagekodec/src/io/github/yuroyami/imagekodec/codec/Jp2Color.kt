@@ -52,11 +52,36 @@ internal object Jp2Color {
 
     private fun u16(d: ByteArray, p: Int): Int = ((d[p].toInt() and 0xFF) shl 8) or (d[p + 1].toInt() and 0xFF)
 
-    private fun u32(d: ByteArray, p: Int): Long =
+    fun u32(d: ByteArray, p: Int): Long =
         ((d[p].toLong() and 0xFF) shl 24) or ((d[p + 1].toLong() and 0xFF) shl 16) or
             ((d[p + 2].toLong() and 0xFF) shl 8) or (d[p + 3].toLong() and 0xFF)
 
     private fun damaged(what: String): Nothing = throw ImageDecodeException("JPEG 2000: $what")
+
+    /**
+     * Visits the boxes of [d] from [from] to [to] (T.800 I.4) with their type, where their contents
+     * start and end, and whether they are whole: a length may take 64 bits, 0 runs to [to], and a box
+     * that is cut off ends there too. A length shorter than the box's own header ends the walk.
+     */
+    inline fun forEachBox(d: ByteArray, from: Int, to: Int, visit: (type: Long, body: Int, end: Int, whole: Boolean) -> Unit) {
+        var p = from
+        while (to - p >= 8) {
+            var length = u32(d, p)
+            var header = 8
+            if (length == 1L) {
+                if (to - p < 16) return
+                length = (u32(d, p + 8) shl 32) or u32(d, p + 12)
+                header = 16
+            } else if (length == 0L) {
+                length = (to - p).toLong()
+            }
+            if (length < header) return
+            val whole = length <= to - p
+            val end = if (whole) p + length.toInt() else to
+            visit(u32(d, p + 4), p + header, end, whole)
+            p = end
+        }
+    }
 
     /**
      * The colour boxes of the JP2 file [data], and where its codestream lies. A raw codestream, which
@@ -74,18 +99,7 @@ internal object Jp2Color {
         var definitions: List<Definition>? = null
 
         fun walk(from: Int, to: Int) {
-            var p = from
-            while (p + 8 <= to) {
-                var len = u32(data, p)
-                val type = u32(data, p + 4)
-                var body = p + 8
-                if (len == 1L) {
-                    if (p + 16 > to) return
-                    len = (u32(data, p + 8) shl 32) or u32(data, p + 12)
-                    body = p + 16
-                }
-                val boxEnd = if (len == 0L) to else (p + len).coerceAtMost(to.toLong()).toInt()
-                if (len != 0L && len < body - p || boxEnd < body) return
+            forEachBox(data, from, to) { type, body, boxEnd, _ ->
                 when (type) {
                     0x6A703263L -> if (start < 0) { start = body; end = boxEnd }              // jp2c
                     0x6A703268L -> walk(body, boxEnd)                                         // jp2h
@@ -95,8 +109,6 @@ internal object Jp2Color {
                     0x63646566L -> if (definitions == null) definitions = readDefinitions(data, body, boxEnd) // cdef
                     else -> {}
                 }
-                if (len == 0L) break
-                p = boxEnd
             }
         }
         walk(0, data.size)

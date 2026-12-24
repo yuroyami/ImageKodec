@@ -14,6 +14,9 @@ import io.github.yuroyami.imagekodec.ImageMetadata
  */
 internal object Jp2Boxes {
 
+    /** The type of a UUID box, "uuid". */
+    private const val UUID = 0x75756964L
+
     private val XMP_UUID = byteArrayOf(
         0xBE.toByte(), 0x7A, 0xCF.toByte(), 0xCB.toByte(), 0x97.toByte(), 0xA9.toByte(), 0x42, 0xE8.toByte(),
         0x9C.toByte(), 0x71, 0x99.toByte(), 0x94.toByte(), 0x91.toByte(), 0xE3.toByte(), 0xAF.toByte(), 0xAC.toByte(),
@@ -95,28 +98,17 @@ internal object Jp2Boxes {
     fun read(data: ByteArray): ImageMetadata {
         var exif: ByteArray? = null
         var xmp: String? = null
-        var p = 0
-        while (p + 8 <= data.size) {
-            val len = u32(data, p)
-            val type = data.copyOfRange(p + 4, p + 8).decodeToString()
-            val end = when {
-                len == 0L -> data.size.toLong()
-                len < 8 -> break
-                else -> p + len
-            }
-            if (end > data.size) break
-            if (type == "uuid" && end - p >= 24) {
-                val id = data.copyOfRange(p + 8, p + 24)
-                val body = data.copyOfRange(p + 24, end.toInt())
+        // ExifTool writes the UUID boxes after the codestream, whose box may give its length in 64 bits (#186, #259).
+        Jp2Color.forEachBox(data, 0, data.size) { type, start, end, whole ->
+            if (type == UUID && whole && end - start >= 16) {
+                val id = data.copyOfRange(start, start + 16)
+                val body = data.copyOfRange(start + 16, end)
                 if (xmp == null && id.contentEquals(XMP_UUID)) xmp = body.decodeToString()
                 if (exif == null && id.contentEquals(EXIF_UUID)) {
                     val signed = body.size >= 6 && body.copyOfRange(0, 6).contentEquals(EXIF_SIGNATURE)
                     exif = if (signed) body.copyOfRange(6, body.size) else body
                 }
             }
-            // ExifTool writes the UUID boxes after the codestream, so the walk goes on past it (#186).
-            if (len == 0L) break
-            p = end.toInt()
         }
         val icc = try {
             Jp2Color.parse(data)?.colors?.firstOrNull { it.icc != null }?.icc
@@ -125,8 +117,4 @@ internal object Jp2Boxes {
         }
         return ImageMetadata(exif, xmp, icc)
     }
-
-    private fun u32(d: ByteArray, p: Int): Long =
-        ((d[p].toLong() and 0xFF) shl 24) or ((d[p + 1].toLong() and 0xFF) shl 16) or
-            ((d[p + 2].toLong() and 0xFF) shl 8) or (d[p + 3].toLong() and 0xFF)
 }

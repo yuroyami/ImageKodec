@@ -298,4 +298,40 @@ class MetadataEveryFormatTest {
         )
         assertEquals(listOf(1976783363L, 3118404835L, 4268635881L, 2815323811L, 2910795420L), got)
     }
+
+    /**
+     * A box may give its length in 64 bits (T.800 I.4), as a writer does that does not know the
+     * codestream's size when it starts it, and ExifTool puts its UUID boxes after it (#259).
+     */
+    @Test
+    fun a_jp2_box_with_a_64_bit_length_hides_nothing() {
+        fun be(v: Long, n: Int) = ByteArray(n) { (v ushr (8 * (n - 1 - it))).toByte() }
+        val jp2 = ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(lossless = true), metadata)
+        val boxes = ArrayList<Pair<String, ByteArray>>()
+        var p = 0
+        while (p < jp2.size) {
+            val length = (0..3).fold(0) { v, i -> (v shl 8) or (jp2[p + i].toInt() and 0xFF) }
+            boxes += jp2.decodeToString(p + 4, p + 8) to jp2.copyOfRange(p + 8, p + length)
+            p += length
+        }
+        assertEquals(2, boxes.count { it.first == "uuid" })
+        fun file(long: Set<String>): ByteArray = boxes.sortedBy { if (it.first == "uuid") 1 else 0 }.fold(ByteArray(0)) { out, (type, body) ->
+            out + (if (type in long) be(1, 4) + type.encodeToByteArray() + be(16L + body.size, 8) else be(8L + body.size, 4) + type.encodeToByteArray()) + body
+        }
+        for (long in listOf(emptySet(), setOf("jp2c"), setOf("uuid"), setOf("jp2h", "jp2c", "uuid"))) {
+            val data = file(long)
+            assertKept("JP2 with 64-bit lengths on $long", data)
+            assertContentEquals(bitmap.argb, ImageKodec.decode(data).argb, "$long")
+            // The last box, XMP, cut short is left out, and the box before it stays.
+            val cut = ImageKodec.readMetadata(data.copyOf(data.size - 1))
+            assertContentEquals(metadata.exif, cut.exif, "$long")
+            assertNull(cut.xmp, "$long")
+        }
+        // A 64-bit length that is shorter than its own header or negative ends the walk.
+        val at = file(setOf("jp2c")).let { d -> (0 until d.size - 4).first { d.decodeToString(it, it + 4) == "jp2c" } }
+        for (length in listOf(0L, 15L, -1L, Long.MIN_VALUE, Long.MAX_VALUE)) {
+            val data = file(setOf("jp2c")).also { be(length, 8).copyInto(it, at + 4) }
+            assertNull(ImageKodec.readMetadata(data).xmp, "length $length")
+        }
+    }
 }
