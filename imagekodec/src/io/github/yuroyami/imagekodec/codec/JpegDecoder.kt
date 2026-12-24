@@ -275,6 +275,9 @@ internal object JpegDecoder {
         var restartInterval = 0
         var todo = 0
 
+        // The number, 0 to 7, of the RSTn marker that ends the interval being decoded (T.81 B.2.1).
+        var nextRestart = 0
+
         // The decode reduces each side by 2^scale, with the IDCT of 8 >> scale points.
         var scale = 0
 
@@ -1122,6 +1125,51 @@ internal object JpegDecoder {
 
     private fun isRestart(m: Int) = m in 0xD0..0xD7
 
+    /** What [resync] found where a restart interval ends. */
+    private enum class Interval { HELD, LOST, NONE }
+
+    /**
+     * The end of a restart interval, by the rules of jpeg_resync_to_restart in libjpeg's jdmarker.c.
+     * Data the interval left unread is passed over to the next marker. A marker that belongs to one of
+     * the next two intervals says that the interval due is not in the file: it is [Interval.LOST], and
+     * the marker stays for the interval after it. One of the two before is a repeat, passed over with
+     * its data. Any other restart marker counts as the one due. A marker below SOF0 is no JPEG
+     * segment, so it is damage inside the interval. Any other marker ends the scan.
+     */
+    private fun resync(j: State): Interval {
+        if (j.marker == MARKER_NONE) j.marker = skipJunkAtEnd(j)
+        while (true) {
+            if (j.marker < 0xC0) {
+                j.marker = skipJunkAtEnd(j)
+                continue
+            }
+            if (!isRestart(j.marker)) return Interval.NONE
+            val ahead = (j.marker - 0xD0 - j.nextRestart) and 7
+            if (ahead == 6 || ahead == 7) {
+                j.marker = skipJunkAtEnd(j)
+                continue
+            }
+            j.nextRestart = (j.nextRestart + 1) and 7
+            return if (ahead == 1 || ahead == 2) Interval.LOST else Interval.HELD
+        }
+    }
+
+    /**
+     * The next interval of a Huffman scan started, or false to end the scan. A lost one starts with
+     * its data at an end, as [starved] tests it, so its blocks keep what they hold.
+     */
+    private fun huffRestart(j: State): Boolean {
+        val interval = resync(j)
+        if (interval == Interval.NONE) return false
+        val held = j.marker
+        reset(j)
+        if (interval == Interval.LOST) {
+            j.marker = held
+            j.nomore = true
+        }
+        return true
+    }
+
     // stbi__process_marker
     private fun processMarker(j: State, m: Int) {
         when {
@@ -1460,6 +1508,7 @@ internal object JpegDecoder {
 
     // stbi__parse_entropy_coded_data
     private fun parseEntropyCodedData(j: State) {
+        j.nextRestart = 0
         if (j.lossless) {
             parseLosslessScan(j)
             return
@@ -1491,11 +1540,7 @@ internal object JpegDecoder {
                         decodeBlock(j, data, j.huffDc[comp.hd], j.huffAc[comp.ha], j.fastAc[comp.ha], n, comp.quantization!!)
                         idctInto(j, comp, i, jj, data, tmp)
                     }
-                    if (--j.todo <= 0) {
-                        if (j.codeBits < 24) growBuffer(j)
-                        if (!isRestart(j.marker)) return
-                        reset(j)
-                    }
+                    if (--j.todo <= 0 && !huffRestart(j)) return
                 }
             }
         } else {
@@ -1517,11 +1562,7 @@ internal object JpegDecoder {
                             }
                         }
                     }
-                    if (--j.todo <= 0) {
-                        if (j.codeBits < 24) growBuffer(j)
-                        if (!isRestart(j.marker)) return
-                        reset(j)
-                    }
+                    if (--j.todo <= 0 && !huffRestart(j)) return
                 }
             }
         }
@@ -1550,11 +1591,7 @@ internal object JpegDecoder {
                             decodeBlockProgAc(j, coeff, ofs, j.huffAc[comp.ha], j.fastAc[comp.ha], comp.lastNonzero!!)
                         }
                     }
-                    if (--j.todo <= 0) {
-                        if (j.codeBits < 24) growBuffer(j)
-                        if (!isRestart(j.marker)) return
-                        reset(j)
-                    }
+                    if (--j.todo <= 0 && !huffRestart(j)) return
                 }
             }
         } else {
@@ -1578,11 +1615,7 @@ internal object JpegDecoder {
                             }
                         }
                     }
-                    if (--j.todo <= 0) {
-                        if (j.codeBits < 24) growBuffer(j)
-                        if (!isRestart(j.marker)) return
-                        reset(j)
-                    }
+                    if (--j.todo <= 0 && !huffRestart(j)) return
                 }
             }
         }
@@ -1701,10 +1734,19 @@ internal object JpegDecoder {
     /** The end of a restart interval: its RSTn marker and a fresh start, or false to end the scan. */
     private fun arithRestart(j: State): Boolean {
         if (--j.todo > 0) return true
-        if (j.marker == MARKER_NONE) j.marker = skipJunkAtEnd(j)
-        if (!isRestart(j.marker)) return false
+        val interval = resync(j)
+        if (interval == Interval.NONE) return false
+        val held = j.marker
         arithReset(j)
+        if (interval == Interval.LOST) loseArithInterval(j, held)
         return true
+    }
+
+    /** Leaves the interval just started without data: [held], the marker of a later one, stays to be met. */
+    private fun loseArithInterval(j: State, held: Int) {
+        j.marker = held
+        j.nomore = true
+        j.arBroken = true
     }
 
     // T.81 F.2.4.1 (Figures F.19 and F.21 to F.24): the next DC difference of [comp], added to its
@@ -1913,6 +1955,16 @@ internal object JpegDecoder {
         j.todo = if (j.restartInterval != 0) j.restartInterval else Int.MAX_VALUE
     }
 
+    /** [arithRestart]'s fresh start for a lossless scan. */
+    private fun losslessArithRestart(j: State): Boolean {
+        val interval = resync(j)
+        if (interval == Interval.NONE) return false
+        val held = j.marker
+        losslessArithReset(j)
+        if (interval == Interval.LOST) loseArithInterval(j, held)
+        return true
+    }
+
     /**
      * The next arithmetic-coded difference of [comp] (T.81 H.1.2.3), conditioned on the categories
      * [left] and [above] of the differences decoded to the left and above, as Figure H.2 arranges
@@ -2053,15 +2105,10 @@ internal object JpegDecoder {
                     }
                 }
                 if (!ended && --j.todo <= 0) {
-                    if (j.arithmetic) {
-                        if (j.marker == MARKER_NONE) j.marker = skipJunkAtEnd(j)
-                    } else if (j.codeBits < 24) {
-                        growBuffer(j)
-                    }
-                    if (!isRestart(j.marker)) {
+                    val going = if (j.arithmetic) losslessArithRestart(j) else huffRestart(j)
+                    if (!going) {
                         ended = true
                     } else {
-                        if (j.arithmetic) losslessArithReset(j) else reset(j)
                         intervalStart = my * across + mx + 1
                         if (mx == across - 1) {
                             for (k in 0 until j.scanN) firstRow[k] = (my + 1) * (if (single) 1 else j.comp[j.order[k]].v)

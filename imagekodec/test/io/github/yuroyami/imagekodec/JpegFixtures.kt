@@ -34,12 +34,13 @@ internal fun emptyScanJpeg(side: Int, scans: Int, padding: Int = 0, frameMarker:
  * one-bit codes, "0" for category 0 and "1" for category 6, and the AC table only end of block.
  *  - a full interval: block A is "1" + 111111 + "0" (DC +63, then end of block) and block B is "0" + "0"
  *  - the second interval is short: block A only, and block B is not in the file
+ * With [lost] the third interval is missing with the marker that starts it (#208).
  */
-internal fun restartIntervalJpeg(): ByteArray {
+internal fun restartIntervalJpeg(lost: Boolean = false): ByteArray {
     val full = byteArrayOf(0xFE.toByte(), 0x3F)
     val short = byteArrayOf(0xFE.toByte())
     fun rst(n: Int) = byteArrayOf(0xFF.toByte(), (0xD0 + n).toByte())
-    val entropy = full + rst(0) + short + rst(1) + full + rst(2) + full
+    val entropy = full + rst(0) + short + (if (lost) ByteArray(0) else rst(1) + full) + rst(2) + full
     return byteArrayOf(0xFF.toByte(), 0xD8.toByte()) +
         jpegSegment(0xDB, byteArrayOf(0) + ByteArray(64) { 1 }) +
         jpegSegment(0xC0, byteArrayOf(8, 0, 8, 0, 64, 1, 1, 0x11, 0)) +

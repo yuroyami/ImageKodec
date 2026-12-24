@@ -44,6 +44,9 @@ reviewable in the diff.
 
 ### Fixed
 
+- A JPEG that lost one or two restart intervals keeps the rest of its picture in place. The decoder
+  reads the number of each restart marker, as libjpeg does. Before, everything after the gap moved
+  up (#208).
 - `decodeAnimation` and `decodeAnimationDownscaledTo` refuse AVIF and HEIC sequences whose crop or
   later pictures hide decode work, and JPEG XL files whose frames that are not shown hide decode
   work. Such files decoded before (#199).
