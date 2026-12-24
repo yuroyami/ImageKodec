@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.codec.jxl.JxlEncMath
 import io.github.yuroyami.imagekodec.internal.color.ColorMath
 import io.github.yuroyami.imagekodec.internal.color.IccWriter
 import kotlin.test.Test
@@ -349,6 +350,19 @@ class JxlEncoderTest {
         )
         println("JXL ENCODER HASHES ${got.joinToString { "0x" + it.toULong().toString(16) + "uL" }}")
         assertEquals(HASHES, got.map { it.toULong() })
+    }
+
+    /** The cube root starts from the bits of a Float, so each third of a power of two and the ends of its range count (#306). */
+    @Test
+    fun theCubeRootIsExactToTheLastBits() {
+        assertEquals(0.0, JxlEncMath.cbrt(0.0))
+        assertEquals(-3.0, JxlEncMath.cbrt(-27.0), 1e-15)
+        var x = 1e-60
+        while (x < 1e60) {
+            val r = JxlEncMath.cbrt(x)
+            assertTrue(kotlin.math.abs(r * r * r / x - 1) < 3e-15, "the cube of the root of $x")
+            x *= 1.0173
+        }
     }
 
     @Test

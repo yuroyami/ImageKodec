@@ -51,6 +51,7 @@ internal object JxlVarDctEncoder {
     }
 
     private const val GROUP_BLOCKS = 32
+    private const val MAX_COEFFS = 1024
     private const val TILE_BLOCKS = 8
     private const val COLOR_FACTOR = 84
     private const val GLOBAL_SCALE_DENOM = 65536.0
@@ -120,9 +121,31 @@ internal object JxlVarDctEncoder {
     private class Ctx(
         val xb: Int,
         val yb: Int,
-        val planes: Array<DoubleArray>,
+        val planes: Array<FloatArray>,
         val stride: Int,
     ) {
+        private val cellsX = (xb + 3) / 4
+
+        /**
+         * The coefficients of the chosen transforms, X, Y and B. The largest transform covers 4 by 4
+         * blocks and a smaller one lies whole in a quarter of it, so each square of 4 by 4 blocks has
+         * 1024 of them and [at] finds a transform's inside.
+         */
+        val coeffs = Array(3) { FloatArray(cellsX * ((yb + 3) / 4) * MAX_COEFFS) }
+
+        /** Where the coefficients of the transform of [kind] whose top-left block is ([bx], [by]) start. */
+        fun at(kind: Int, bx: Int, by: Int): Int {
+            val cell = ((by shr 2) * cellsX + (bx shr 2)) * MAX_COEFFS
+            val quarter = cell + (((by shr 1) and 1) * 2 + ((bx shr 1) and 1)) * 256
+            return when (kind) {
+                JxlAcStrategy.DCT32X32 -> cell
+                JxlAcStrategy.DCT16X16 -> quarter
+                JxlAcStrategy.DCT16X8 -> quarter + (bx and 1) * 128
+                JxlAcStrategy.DCT8X16 -> quarter + (by and 1) * 128
+                else -> quarter + ((by and 1) * 2 + (bx and 1)) * 64
+            }
+        }
+
         /** For each block: its transform kind when it is a transform's top-left block, else -1. */
         val kind = IntArray(xb * yb) { -1 }
         val covered = BooleanArray(xb * yb)
@@ -192,9 +215,8 @@ internal object JxlVarDctEncoder {
 
         computeLf(ctx)
         quantizeLf(ctx, lfStep)
-        val coeffs = transformAll(ctx)
         cancel?.invoke()
-        chromaFromLuma(ctx, coeffs, matrices, invGlobal)
+        chromaFromLuma(ctx)
 
         val asm = JxlFrameAssembler(dim, effort)
         val global = JxlBitWriter()
@@ -240,7 +262,7 @@ internal object JxlVarDctEncoder {
         // The coefficients of every group, coded with one code.
         val groupTokens = Array(dim.numGroups) { g ->
             cancel?.invoke()
-            groupTokens(ctx, coeffs, matrices, invGlobal, dim, g, distance)
+            groupTokens(ctx, matrices, invGlobal, dim, g)
         }
         val numContexts = JxlVarDct.DEFAULT_BLOCK_CTX_MAP.max().plus(1) * (JxlVarDct.NON_ZERO_BUCKETS + JxlVarDct.ZERO_DENSITY_CONTEXTS)
         val maxClusters = when (effort) {
@@ -268,8 +290,8 @@ internal object JxlVarDctEncoder {
      * The picture in XYB, padded to whole blocks by repeating its last row and column. XYB is absolute
      * colour, so the samples of a picture with a profile go through it, [profile], and else through sRGB.
      */
-    private fun toXyb(p: JxlEncPicture, profile: IccForward?, pw: Int, ph: Int): Array<DoubleArray> {
-        val out = Array(3) { DoubleArray(pw * ph) }
+    private fun toXyb(p: JxlEncPicture, profile: IccForward?, pw: Int, ph: Int): Array<FloatArray> {
+        val out = Array(3) { FloatArray(pw * ph) }
         val max = (1 shl p.bits) - 1
         val r = p.planes[0]
         val g = p.planes[if (p.colors == 1) 0 else 1]
@@ -320,9 +342,9 @@ internal object JxlVarDctEncoder {
                 val mm = JxlEncMath.cbrt(m[3] * lr + m[4] * lg + m[5] * lb + OPSIN_BIAS) - BIAS_ROOT
                 val s = JxlEncMath.cbrt(m[6] * lr + m[7] * lg + m[8] * lb + OPSIN_BIAS) - BIAS_ROOT
                 val o = y * pw + x
-                out[0][o] = (l - mm) * 0.5
-                out[1][o] = (l + mm) * 0.5
-                out[2][o] = s
+                out[0][o] = ((l - mm) * 0.5).toFloat()
+                out[1][o] = ((l + mm) * 0.5).toFloat()
+                out[2][o] = s.toFloat()
             }
         }
         return out
@@ -333,6 +355,10 @@ internal object JxlVarDctEncoder {
      * busy ones, where the eye sees less of the error (a masking estimate from the mean gradient of Y).
      */
     private fun adaptiveQuant(ctx: Ctx, distance: Double) {
+        if (Tuning.aqStrength == 0.0) {
+            ctx.qf.fill(Tuning.acQuant / distance)
+            return
+        }
         val y = ctx.planes[1]
         val s = ctx.stride
         val act = DoubleArray(ctx.xb * ctx.yb)
@@ -342,7 +368,7 @@ internal object JxlVarDctEncoder {
             for (yy in 0 until 8) {
                 val row = (by * 8 + yy) * s + bx * 8
                 for (xx in 0 until 8) {
-                    val v = y[row + xx]
+                    val v = y[row + xx].toDouble()
                     if (xx < 7) a += kotlin.math.abs(v - y[row + xx + 1])
                     if (by * 8 + yy + 1 < ctx.yb * 8) a += kotlin.math.abs(v - y[row + xx + s])
                 }
@@ -372,7 +398,7 @@ internal object JxlVarDctEncoder {
         val h = ctx.yb * 8
         for (c in 0 until 3) {
             val target = ctx.planes[c]
-            val x = target.copyOf()
+            val x = DoubleArray(target.size) { target[it].toDouble() }
             val g = DoubleArray(w * h)
             for (iter in 0 until 3) {
                 for (yy in 0 until h) {
@@ -389,7 +415,7 @@ internal object JxlVarDctEncoder {
                 }
                 for (i in 0 until w * h) x[i] += target[i] - g[i]
             }
-            x.copyInto(target)
+            for (i in x.indices) target[i] = x[i].toFloat()
         }
     }
 
@@ -403,46 +429,131 @@ internal object JxlVarDctEncoder {
         return if (r >= cl) h * r + v else v * cl + h
     }
 
-    /** The DCT of the transform of [kind] whose top-left block is ([bx], [by]), of plane [c], into [out]. */
-    private fun dct(ctx: Ctx, c: Int, kind: Int, bx: Int, by: Int, out: DoubleArray, tmp: DoubleArray) {
+    /** The room [dct] works in. */
+    private class DctScratch {
+        val a = DoubleArray(MAX_COEFFS)
+        val b = DoubleArray(MAX_COEFFS)
+        val odd = DoubleArray(MAX_COEFFS / 2)
+    }
+
+    /** The DCT of the transform of [kind] whose top-left block is ([bx], [by]), of plane [c], into [out] from [from] on. */
+    private fun dct(ctx: Ctx, c: Int, kind: Int, bx: Int, by: Int, out: DoubleArray, from: Int, w: DctScratch) {
         val r = rows(kind)
         val cl = cols(kind)
         val p = ctx.planes[c]
         val s = ctx.stride
-        val bc = BASIS[cl.countTrailingZeroBits()]
-        val br = BASIS[r.countTrailingZeroBits()]
-        // Along each row first: tmp[y * cl + h].
-        for (y in 0 until r) {
-            val row = (by * 8 + y) * s + bx * 8
-            for (h in 0 until cl) {
-                var sum = 0.0
-                val b = h * cl
-                for (x in 0 until cl) sum += bc[b + x] * p[row + x]
-                tmp[y * cl + h] = sum
-            }
+        val start = by * 8 * s + bx * 8
+        // Each pass runs down the columns, so the block is turned between the two. A block at least as
+        // high as it is wide stores its coefficients turned as well, and starts with the vertical pass.
+        if (r >= cl) {
+            for (y in 0 until r) for (x in 0 until cl) w.a[y * cl + x] = p[start + y * s + x].toDouble()
+            columns(w.a, w.b, 0, r, cl, w.odd)
+            for (v in 0 until r) for (x in 0 until cl) w.a[x * r + v] = w.b[v * cl + x]
+            columns(w.a, out, from, cl, r, w.odd)
+        } else {
+            for (y in 0 until r) for (x in 0 until cl) w.a[x * r + y] = p[start + y * s + x].toDouble()
+            columns(w.a, w.b, 0, cl, r, w.odd)
+            for (h in 0 until cl) for (y in 0 until r) w.a[y * cl + h] = w.b[h * r + y]
+            columns(w.a, out, from, r, cl, w.odd)
         }
-        for (h in 0 until cl) {
-            for (v in 0 until r) {
-                var sum = 0.0
-                val b = v * r
-                for (y in 0 until r) sum += br[b + y] * tmp[y * cl + h]
-                out[at(kind, v, h)] = sum
+    }
+
+    /**
+     * The DCT of each of the [m] columns of [a], [n] rows high, into [out] from [from] on. The even
+     * basis functions are the same from both ends and the odd ones change sign, so the sums of
+     * opposite rows give the even half, which is a DCT of half the length, and the differences the
+     * odd half: 22 products for 8 rows instead of 64, and 342 for 32 instead of 1024. [a] is lost.
+     */
+    private fun columns(a: DoubleArray, out: DoubleArray, from: Int, n: Int, m: Int, odd: DoubleArray) {
+        val basis = BASIS[n.countTrailingZeroBits()]
+        var size = n
+        var step = 1
+        while (size > 1) {
+            val half = size / 2
+            for (y in 0 until half) {
+                val top = y * m
+                val bottom = (size - 1 - y) * m
+                for (x in 0 until m) {
+                    val u = a[top + x]
+                    val v = a[bottom + x]
+                    a[top + x] = u + v
+                    odd[top + x] = u - v
+                }
             }
+            for (k in step until n step 2 * step) {
+                val at = from + k * m
+                val f = k * n
+                if (half < 4) {
+                    val f0 = basis[f]
+                    if (half == 1) {
+                        for (x in 0 until m) out[at + x] = f0 * odd[x]
+                    } else {
+                        val f1 = basis[f + 1]
+                        for (x in 0 until m) out[at + x] = f0 * odd[x] + f1 * odd[m + x]
+                    }
+                    continue
+                }
+                for (y in 0 until half step 4) {
+                    val f0 = basis[f + y]
+                    val f1 = basis[f + y + 1]
+                    val f2 = basis[f + y + 2]
+                    val f3 = basis[f + y + 3]
+                    val o0 = y * m
+                    val o1 = o0 + m
+                    val o2 = o1 + m
+                    val o3 = o2 + m
+                    if (y == 0) {
+                        for (x in 0 until m) out[at + x] = f0 * odd[o0 + x] + f1 * odd[o1 + x] + f2 * odd[o2 + x] + f3 * odd[o3 + x]
+                    } else {
+                        for (x in 0 until m) out[at + x] += f0 * odd[o0 + x] + f1 * odd[o1 + x] + f2 * odd[o2 + x] + f3 * odd[o3 + x]
+                    }
+                }
+            }
+            size = half
+            step *= 2
+        }
+        for (x in 0 until m) out[from + x] = basis[0] * a[x]
+    }
+
+    /** The coefficients of X, Y and B of a transform that [chooseTransforms] tries, and what they cost. */
+    private class Trial(val kind: Int) {
+        val size = JxlAcStrategy.coefficientCount(kind)
+        val values = DoubleArray(3 * size)
+        var bx = 0
+        var by = 0
+        var cost = 0.0
+
+        /** Moves the coefficients to the place the transform has when it is chosen. */
+        fun keep(ctx: Ctx) {
+            val at = ctx.at(kind, bx, by)
+            for (c in 0 until 3) for (k in 0 until size) ctx.coeffs[c][at + k] = values[c * size + k].toFloat()
         }
     }
 
     /**
      * Picks a transform for every block. Effort 1 keeps 8 by 8; effort 2 tries 16 by 16, 16 by 8
      * and 8 by 16 on each aligned 2 by 2 blocks; effort 3 also 32 by 32 on aligned 4 by 4 blocks.
-     * The cheapest by estimated bits plus [Tuning.lambda] times squared error wins.
+     * The cheapest by estimated bits plus [Tuning.lambda] times squared error wins, and its
+     * coefficients go to [Ctx.coeffs].
      */
     private fun chooseTransforms(ctx: Ctx, effort: Int) {
         val xb = ctx.xb
         val yb = ctx.yb
         for (i in 0 until xb * yb) ctx.kind[i] = JxlAcStrategy.DCT
+        val scratch = DctScratch()
+        val block = Trial(JxlAcStrategy.DCT)
+        fun transform(t: Trial, bx: Int, by: Int) {
+            t.bx = bx
+            t.by = by
+            for (c in 0 until 3) dct(ctx, c, t.kind, bx, by, t.values, c * t.size, scratch)
+        }
+        // The blocks no larger transform is tried on: at effort 1 all, else the last of an odd count.
+        for (by in 0 until yb) for (bx in 0 until xb) {
+            if (effort > 1 && by < yb / 2 * 2 && bx < xb / 2 * 2) continue
+            transform(block, bx, by)
+            block.keep(ctx)
+        }
         if (effort <= 1) return
-        val buf = DoubleArray(1024)
-        val tmp = DoubleArray(1024)
         val matrices = JxlDequantMatrices.defaults()
         matrices.ensureComputed((1 shl JxlAcStrategy.DCT) or (1 shl JxlAcStrategy.DCT16X16) or (1 shl JxlAcStrategy.DCT16X8) or
             (1 shl JxlAcStrategy.DCT8X16) or (1 shl JxlAcStrategy.DCT32X32))
@@ -453,72 +564,90 @@ internal object JxlVarDctEncoder {
             return s / (cx * cy)
         }
 
-        /** The estimated cost of one transform: bits of its quantized coefficients plus lambda times their squared error. */
-        fun cost(kind: Int, bx: Int, by: Int): Double {
-            val cx = JxlAcStrategy.coveredBlocksX(kind)
-            val cy = JxlAcStrategy.coveredBlocksY(kind)
-            val n = 64 * cx * cy
-            val q = meanQf(bx, by, cx, cy)
+        /** The estimated cost of [t] at a place: bits of its quantized coefficients plus lambda times their squared error. */
+        fun cost(t: Trial, bx: Int, by: Int): Double {
+            transform(t, bx, by)
+            val kind = t.kind
+            val n = t.size
+            val q = meanQf(bx, by, JxlAcStrategy.coveredBlocksX(kind), JxlAcStrategy.coveredBlocksY(kind))
             var bits = 2.0 * 3
             var dist = 0.0
+            val llf = LLF[kind]!!
             for (c in 0 until 3) {
-                dct(ctx, c, kind, bx, by, buf, tmp)
                 val m = matrices.matrix(kind, c)
                 val off = matrices.matrixOffset(kind, c)
-                val mul = if (c == 0) 0.8 else 1.0
+                val mul = (if (c == 0) 0.8 else 1.0) / q
                 val weight = if (c == 0) 12.0 else if (c == 1) 1.0 else 0.25
+                val from = c * n
+                var error = 0.0
                 for (k in 0 until n) {
                     // The lowest frequencies come from the LF image and are not coded here.
-                    if (isLlf(kind, k)) continue
-                    val step = m[off + k] * mul / q
-                    val v = buf[k] / step
-                    val qv = quantize(v, c)
-                    val err = (v - recon(qv, c)) * step
-                    dist += weight * err * err * n
-                    if (qv != 0) bits += 2.5 + 2.0 * JxlEncMath.log2(1.0 + kotlin.math.abs(qv))
+                    if (llf[k]) continue
+                    val step = m[off + k] * mul
+                    val v = t.values[from + k]
+                    val qv = quantize(v, step, c)
+                    if (qv == 0) {
+                        error += v * v
+                        continue
+                    }
+                    val err = v - recon(qv, c) * step
+                    error += err * err
+                    val a = if (qv < 0) -qv else qv
+                    bits += 2.5 + 2.0 * if (a < LOG2_OF.size) LOG2_OF[a] else JxlEncMath.log2(1.0 + a)
                 }
+                dist += weight * error * n
             }
-            return bits + Tuning.lambda * dist * q * q * 1e4
+            t.cost = bits + Tuning.lambda * dist * q * q * 1e4
+            return t.cost
         }
 
+        val blocks = Array(4) { Trial(JxlAcStrategy.DCT) }
+        val square = Trial(JxlAcStrategy.DCT16X16)
+        val talls = Array(2) { Trial(JxlAcStrategy.DCT16X8) }
+        val wides = Array(2) { Trial(JxlAcStrategy.DCT8X16) }
+        // What each square of 2 by 2 blocks cost, for the choice of the transform over four of them.
+        val quarters = if (effort < 3) null else DoubleArray((xb / 2) * (yb / 2))
         val by2 = yb / 2 * 2
         val bx2 = xb / 2 * 2
         for (by in 0 until by2 step 2) {
             for (bx in 0 until bx2 step 2) {
                 var small = 0.0
-                for (y in 0 until 2) for (x in 0 until 2) small += cost(JxlAcStrategy.DCT, bx + x, by + y)
-                val big = cost(JxlAcStrategy.DCT16X16, bx, by)
-                val tall = cost(JxlAcStrategy.DCT16X8, bx, by) + cost(JxlAcStrategy.DCT16X8, bx + 1, by)
-                val wide = cost(JxlAcStrategy.DCT8X16, bx, by) + cost(JxlAcStrategy.DCT8X16, bx, by + 1)
+                for (i in 0 until 4) small += cost(blocks[i], bx + (i and 1), by + (i shr 1))
+                val big = cost(square, bx, by)
+                val tall = cost(talls[0], bx, by) + cost(talls[1], bx + 1, by)
+                val wide = cost(wides[0], bx, by) + cost(wides[1], bx, by + 1)
                 val best = minOf(minOf(small, big), minOf(tall, wide))
+                quarters?.set(by / 2 * (xb / 2) + bx / 2, best)
                 when (best) {
-                    small -> {}
-                    big -> place(ctx, JxlAcStrategy.DCT16X16, bx, by)
-                    tall -> {
-                        place(ctx, JxlAcStrategy.DCT16X8, bx, by)
-                        place(ctx, JxlAcStrategy.DCT16X8, bx + 1, by)
+                    small -> for (t in blocks) t.keep(ctx)
+                    big -> {
+                        place(ctx, JxlAcStrategy.DCT16X16, bx, by)
+                        square.keep(ctx)
                     }
-                    else -> {
-                        place(ctx, JxlAcStrategy.DCT8X16, bx, by)
-                        place(ctx, JxlAcStrategy.DCT8X16, bx, by + 1)
+                    tall -> for (t in talls) {
+                        place(ctx, JxlAcStrategy.DCT16X8, t.bx, by)
+                        t.keep(ctx)
+                    }
+                    else -> for (t in wides) {
+                        place(ctx, JxlAcStrategy.DCT8X16, bx, t.by)
+                        t.keep(ctx)
                     }
                 }
             }
         }
-        if (effort < 3) return
+        if (quarters == null) return
+        val largest = Trial(JxlAcStrategy.DCT32X32)
         for (by in 0 until yb / 4 * 4 step 4) {
             for (bx in 0 until xb / 4 * 4 step 4) {
                 var current = 0.0
-                for (y in 0 until 4) for (x in 0 until 4) {
-                    val k = ctx.kind[(by + y) * xb + bx + x]
-                    if (k >= 0) current += cost(k, bx + x, by + y)
-                }
-                if (cost(JxlAcStrategy.DCT32X32, bx, by) < current) {
+                for (y in 0 until 2) for (x in 0 until 2) current += quarters[(by / 2 + y) * (xb / 2) + bx / 2 + x]
+                if (cost(largest, bx, by) < current) {
                     for (y in 0 until 4) for (x in 0 until 4) {
                         ctx.kind[(by + y) * xb + bx + x] = JxlAcStrategy.DCT
                         ctx.covered[(by + y) * xb + bx + x] = false
                     }
                     place(ctx, JxlAcStrategy.DCT32X32, bx, by)
+                    largest.keep(ctx)
                 }
             }
         }
@@ -559,6 +688,15 @@ internal object JxlVarDctEncoder {
         return v < cy && h < cx
     }
 
+    /** [isLlf] of every coefficient, for the transforms this encoder writes. */
+    private val LLF = arrayOfNulls<BooleanArray>(JxlAcStrategy.STRATEGY_ORDER.size).also { all ->
+        val kinds = intArrayOf(JxlAcStrategy.DCT, JxlAcStrategy.DCT16X16, JxlAcStrategy.DCT16X8, JxlAcStrategy.DCT8X16, JxlAcStrategy.DCT32X32)
+        for (kind in kinds) all[kind] = BooleanArray(JxlAcStrategy.coefficientCount(kind)) { isLlf(kind, it) }
+    }
+
+    /** The base 2 logarithm of one more than each small level. */
+    private val LOG2_OF = DoubleArray(64) { JxlEncMath.log2(1.0 + it) }
+
     /** A quantized coefficient's value as the decoder reads it back, for channel [c]. */
     private fun recon(q: Int, c: Int): Double = when (q) {
         0 -> 0.0
@@ -566,6 +704,10 @@ internal object JxlVarDctEncoder {
         -1 -> -QUANT_BIAS[c]
         else -> q - QUANT_BIAS[3] / q
     }
+
+    /** [v] in steps of [step]. Most coefficients are in the dead zone, which this finds without a division. */
+    private fun quantize(v: Double, step: Double, c: Int): Int =
+        if ((if (v < 0) -v else v) < Tuning.zeroBias * step) 0 else quantize(v / step, c)
 
     /** The whole number nearest [v] in the decoder's reading, with a dead zone around zero. */
     private fun quantize(v: Double, c: Int): Int {
@@ -580,39 +722,21 @@ internal object JxlVarDctEncoder {
         return if (v < 0) -q else q
     }
 
-    /** The coefficients of every transform, three channels of [JxlAcStrategy.coefficientCount] each, by top-left block. */
-    private fun transformAll(ctx: Ctx): Array<Array<DoubleArray>?> {
-        val tmp = DoubleArray(1024)
-        return Array(ctx.xb * ctx.yb) { i ->
-            val kind = ctx.kind[i]
-            if (kind < 0) {
-                null
-            } else {
-                val bx = i % ctx.xb
-                val by = i / ctx.xb
-                Array(3) { c -> DoubleArray(JxlAcStrategy.coefficientCount(kind)).also { dct(ctx, c, kind, bx, by, it, tmp) } }
-            }
-        }
-    }
-
     /** The LF image: for each block, the mean the decoder rebuilds the lowest frequencies from. */
     private fun computeLf(ctx: Ctx) {
-        val tmp = DoubleArray(1024)
-        val buf = DoubleArray(1024)
         for (by in 0 until ctx.yb) for (bx in 0 until ctx.xb) {
             val kind = ctx.kind[by * ctx.xb + bx]
             if (kind < 0) continue
             val cx = JxlAcStrategy.coveredBlocksX(kind)
             val cy = JxlAcStrategy.coveredBlocksY(kind)
             for (c in 0 until 3) {
+                val cf = ctx.coeffs[c]
+                val from = ctx.at(kind, bx, by)
                 if (cx * cy == 1) {
-                    var s = 0.0
-                    val p = ctx.planes[c]
-                    for (y in 0 until 8) for (x in 0 until 8) s += p[(by * 8 + y) * ctx.stride + bx * 8 + x]
-                    ctx.lf[c][by * ctx.xb + bx] = s / 64.0
+                    // The first coefficient is the mean.
+                    ctx.lf[c][by * ctx.xb + bx] = cf[from].toDouble()
                     continue
                 }
-                dct(ctx, c, kind, bx, by, buf, tmp)
                 val lx = cx.countTrailingZeroBits()
                 val ly = cy.countTrailingZeroBits()
                 val sx = SYNTH[lx]
@@ -622,7 +746,7 @@ internal object JxlVarDctEncoder {
                 for (y in 0 until cy) for (x in 0 until cx) {
                     var s = 0.0
                     for (v in 0 until cy) for (h in 0 until cx) {
-                        s += buf[at(kind, v, h)] * ry[v] * rx[h] * sy[v * cy + y] * sx[h * cx + x]
+                        s += cf[from + at(kind, v, h)] * ry[v] * rx[h] * sy[v * cy + y] * sx[h * cx + x]
                     }
                     ctx.lf[c][(by + y) * ctx.xb + bx + x] = s
                 }
@@ -647,19 +771,22 @@ internal object JxlVarDctEncoder {
      * The chroma from luma factor of each tile of 8 by 8 blocks: the least-squares multiple of
      * Y's coefficients that X and B are nearest to, in steps of 1/84 from 0 for X and 1 for B.
      */
-    private fun chromaFromLuma(ctx: Ctx, coeffs: Array<Array<DoubleArray>?>, m: JxlDequantMatrices, invGlobal: Double) {
+    private fun chromaFromLuma(ctx: Ctx) {
         val sxy = DoubleArray(ctx.yToX.size)
         val syy = DoubleArray(ctx.yToX.size)
         val sby = DoubleArray(ctx.yToX.size)
-        for (i in coeffs.indices) {
-            val c = coeffs[i] ?: continue
+        val (cx, cy, cb) = ctx.coeffs
+        for (i in ctx.kind.indices) {
             val kind = ctx.kind[i]
+            if (kind < 0) continue
             val tile = (i / ctx.xb / TILE_BLOCKS) * ctx.tilesX + (i % ctx.xb) / TILE_BLOCKS
-            for (k in c[1].indices) {
-                if (isLlf(kind, k)) continue
-                val y = c[1][k]
-                sxy[tile] += c[0][k] * y
-                sby[tile] += c[2][k] * y
+            val from = ctx.at(kind, i % ctx.xb, i / ctx.xb)
+            val llf = LLF[kind]!!
+            for (k in llf.indices) {
+                if (llf[k]) continue
+                val y = cy[from + k].toDouble()
+                sxy[tile] += cx[from + k] * y
+                sby[tile] += cb[from + k] * y
                 syy[tile] += y * y
             }
         }
@@ -706,12 +833,10 @@ internal object JxlVarDctEncoder {
     /** The tokens of group [g]'s coefficients, in the order and with the contexts [JxlVarDct] reads them. */
     private fun groupTokens(
         ctx: Ctx,
-        coeffs: Array<Array<DoubleArray>?>,
         m: JxlDequantMatrices,
         invGlobal: Double,
         dim: JxlFrameDim,
         g: Int,
-        distance: Double,
     ): JxlTokens {
         val xb = ctx.xb
         val bx0 = (g % dim.xsizeGroups) * GROUP_BLOCKS
@@ -728,7 +853,8 @@ internal object JxlVarDctEncoder {
                 val ax = bx0 + bx
                 val kind = ctx.kind[ay * xb + ax]
                 if (kind < 0) continue
-                val cf = coeffs[ay * xb + ax]!!
+                val from = ctx.at(kind, ax, ay)
+                val llf = LLF[kind]!!
                 val cx = JxlAcStrategy.coveredBlocksX(kind)
                 val cy = JxlAcStrategy.coveredBlocksY(kind)
                 val log2 = JxlAcStrategy.log2CoveredBlocks(kind)
@@ -745,20 +871,20 @@ internal object JxlVarDctEncoder {
                 val mb = m.matrix(kind, 2)
                 val ob = m.matrixOffset(kind, 2)
                 for (k in 0 until size) {
-                    if (isLlf(kind, k)) {
+                    if (llf[k]) {
                         q[0][k] = 0
                         q[1][k] = 0
                         q[2][k] = 0
                         continue
                     }
                     val stepY = my[oy + k] * scale
-                    val qy = quantize(cf[1][k] / stepY, 1)
+                    val qy = quantize(ctx.coeffs[1][from + k].toDouble(), stepY, 1)
                     q[1][k] = qy
                     val dy = recon(qy, 1) * stepY
                     val stepX = mx[ox + k] * scale * 0.8
-                    q[0][k] = quantize((cf[0][k] - xCc * dy) / stepX, 0)
+                    q[0][k] = quantize(ctx.coeffs[0][from + k] - xCc * dy, stepX, 0)
                     val stepB = mb[ob + k] * scale
-                    q[2][k] = quantize((cf[2][k] - bCc * dy) / stepB, 2)
+                    q[2][k] = quantize(ctx.coeffs[2][from + k] - bCc * dy, stepB, 2)
                 }
                 val order = JxlAcStrategy.naturalCoeffOrder(kind)
                 val ord = JxlAcStrategy.STRATEGY_ORDER[kind]

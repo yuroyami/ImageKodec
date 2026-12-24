@@ -70,6 +70,7 @@ reviewable in the diff.
   8 to 40 bytes a pixel less, and less time where the file uses the filters or a transfer curve (#303).
 - Decoding a lossy JPEG XL takes the sRGB, BT.709, PQ and gamma curves from tables instead of a power for each
   sample, with the same 8-bit pixels (#307).
+- Encoding a lossy JPEG XL takes about half the CPU time at every effort. A file can differ by a few bytes (#306).
 
 ### Fixed
 

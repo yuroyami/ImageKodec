@@ -76,12 +76,20 @@ internal object JxlEncMath {
         return exp2(y * log2(x))
     }
 
-    /** The real cube root of [x], by Newton's method from a power estimate. */
+    /**
+     * The real cube root of [x]. A third of the bits of a `Float` is a third of its logarithm, which
+     * starts within a few percent, and each of Halley's steps cubes what is left (#306).
+     */
     fun cbrt(x: Double): Double {
         if (x == 0.0) return 0.0
         val a = if (x < 0) -x else x
-        var r = exp2(log2(a) / 3.0)
-        for (i in 0 until 3) r -= (r * r * r - a) / (3.0 * r * r)
+        val bits = a.toFloat().toRawBits()
+        // Below the smallest normal Float and above the largest, the bits are no logarithm.
+        var r = if (bits in 0x00800000 until 0x7F800000) Float.fromBits(bits / 3 + 0x2A5119F2).toDouble() else exp2(log2(a) / 3.0)
+        for (i in 0 until 3) {
+            val cube = r * r * r
+            r *= (cube + 2.0 * a) / (2.0 * cube + a)
+        }
         return if (x < 0) -r else r
     }
 
