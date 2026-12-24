@@ -564,7 +564,7 @@ internal object AvifDecoder {
             val v = minOf((plane[y * stride + x].toInt() and 0xFFFF).toLong(), max)
             out[y * p.width + x] = ((v * 65535 + max / 2) / max).toInt().toShort()
         }
-        return KiteBitmap16(p.width, p.height, 1, out)
+        return wideBitmap(p.width, p.height, 1, out)
     }
 
     /**
@@ -603,8 +603,8 @@ internal object AvifDecoder {
         val p = planes(c, item, 0, cancel)
         val out16 = ShortArray(p.width * p.height * 3)
         AvifColor.convert(p, itemCicp(c, item, 0) ?: AvifCicp(2, 2, 2, p.fullRange), null, false, IntArray(p.width * p.height), out16)
-        if (!p.monochrome) return KiteBitmap16(p.width, p.height, 3, out16)
-        return KiteBitmap16(p.width, p.height, 1, ShortArray(p.width * p.height) { out16[it * 3] })
+        if (!p.monochrome) return wideBitmap(p.width, p.height, 3, out16)
+        return wideBitmap(p.width, p.height, 1, ShortArray(p.width * p.height) { out16[it * 3] })
     }
 
     // ---- choosing what to show ------------------------------------------------------
@@ -1020,6 +1020,10 @@ internal object AvifDecoder {
 
     // ---- decoding -------------------------------------------------------------------
 
+    /** A picture at 16 bits, which rounds to the one [decode] gives. */
+    private fun wideBitmap(width: Int, height: Int, channels: Int, samples: ShortArray): KiteBitmap16 =
+        KiteBitmap16(width, height, channels, samples).also { it.rounds = true }
+
     private class Rendered(val bitmap: KiteBitmap, val wide: KiteBitmap16?)
 
     private fun render(p: Plan, wide: Boolean, cancel: (() -> Unit)? = null): Rendered {
@@ -1139,7 +1143,7 @@ internal object AvifDecoder {
                 val out8 = IntArray(w * (to - from))
                 val out16 = if (wide) ShortArray(w * (to - from) * channels) else null
                 AvifColor.convert(image, cicp!!, alpha, p.premultiplied, out8, out16, from, to, color.top, alphaTop)
-                val band = transform(KiteBitmap(w, to - from, out8), out16?.let { KiteBitmap16(w, to - from, channels, it) })
+                val band = transform(KiteBitmap(w, to - from, out8), out16?.let { wideBitmap(w, to - from, channels, it) })
                 for (j in from until to) scaler.add(band.argb, (j - from) * w + cropLeft)
                 from = to
             }
@@ -1158,7 +1162,7 @@ internal object AvifDecoder {
         val channels = if (a != null) 4 else 3
         val out16 = if (wide) ShortArray(color.width * color.height * channels) else null
         AvifColor.convert(color, cicp, a, premultiplied, out8, out16)
-        return Rendered(KiteBitmap(color.width, color.height, out8), out16?.let { KiteBitmap16(color.width, color.height, channels, it) })
+        return Rendered(KiteBitmap(color.width, color.height, out8), out16?.let { wideBitmap(color.width, color.height, channels, it) })
     }
 
     private fun checkAlpha(alpha: AvifPlanes, width: Int, height: Int) {
@@ -1187,7 +1191,7 @@ internal object AvifDecoder {
         val ch = b.channels
         val out = ShortArray(w * h * ch)
         for (y in 0 until h) b.samples.copyInto(out, y * w * ch, ((y0 + y) * b.width + x0) * ch, ((y0 + y) * b.width + x0 + w) * ch)
-        return KiteBitmap16(w, h, ch, out)
+        return wideBitmap(w, h, ch, out)
     }
 
     /**
@@ -1308,8 +1312,8 @@ internal object AvifDecoder {
         if (alpha != null) mask(canvas, w, h, alpha, premultiplied)
         val channels = if (hasAlpha) 4 else 3
         val samples = if (hasAlpha) canvas else ShortArray(w * h * 3) { canvas[(it / 3) * 4 + it % 3] }
-        val wideBitmap = KiteBitmap16(w, h, channels, samples)
-        return Rendered(wideBitmap.toBitmap(), wideBitmap)
+        val out = wideBitmap(w, h, channels, samples)
+        return Rendered(out.toBitmap(), out)
     }
 
     /** Multiplies the opacity of the RGBA pixels of [canvas], [w] by [h] of them, by [alpha], whose colour it divides when [premultiplied]. */

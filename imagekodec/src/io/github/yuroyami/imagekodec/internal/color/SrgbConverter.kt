@@ -179,7 +179,7 @@ internal class SrgbConverter private constructor(
             }
             if (alpha) out[o + outChannels - 1] = bitmap.samples[s + n - 1]
         }
-        return KiteBitmap16(bitmap.width, bitmap.height, outChannels, out)
+        return KiteBitmap16(bitmap.width, bitmap.height, outChannels, out).also { it.rounds = bitmap.rounds }
     }
 
     /** The sRGB curve as a table over linear light, interpolated: within a hundredth of a 16-bit level. */

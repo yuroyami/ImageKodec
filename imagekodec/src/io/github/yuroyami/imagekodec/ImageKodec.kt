@@ -368,7 +368,8 @@ public object ImageKodec {
      * replicate up (an 8-bit `v` becomes `v * 257`, a 12-bit one `v shl 4 or (v shr 8)`, a
      * 1-bit one 0 or 65535), and every other format decodes as [decode] does and widens
      * the same way, as RGB, or RGBA when the file declares transparency.
-     * [KiteBitmap16.toBitmap] then gives exactly what [decode] returns.
+     * [KiteBitmap16.toBitmap] then gives exactly what [decode] returns. An AVIF or HEIC sample
+     * of `n` bits becomes `v * 65535 / (2^n - 1)`, rounded, through its conversion to RGB.
      *
      * [page] counts from 0, as for [decodePage]. With [applyOrientation] the page's
      * orientation tag is honoured, as [decode] does. [colorTarget] converts as for [decode],

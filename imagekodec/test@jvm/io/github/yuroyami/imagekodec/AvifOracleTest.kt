@@ -136,7 +136,7 @@ class AvifOracleTest {
         val ref8 = reference(data, 8)
         val ref16 = reference(data, 16)
         assertClose("$name at 8 bits", widen(narrow, ref8.channels), ref8, if (premultiplied) 3 * 257 else 257, premultiplied)
-        assertClose("$name at 16 bits", wide, ref16, if (premultiplied) 3 * 257 else 136, premultiplied)
+        assertClose("$name at 16 bits", wide, ref16, if (premultiplied) 3 * 257 else 1, premultiplied)
         assertContentEquals(narrow.argb, wide.toBitmap().argb, "$name: decode16 does not narrow to decode")
         val info = ImageKodec.probe(data)
         assertEquals(ImageFormat.AVIF, info.format, name)
@@ -388,5 +388,32 @@ class AvifOracleTest {
         }
         check("gray grid of 65x65 tiles", encode("-y", "400", "-g", "2x2", *tiles.toTypedArray()))
         check("gray 2x1 grid of 65x65 tiles", encode("-y", "400", "-g", "2x1", *tiles.take(2).toTypedArray()))
+    }
+
+    /** Every level of 10 and 12 bits, read as avifdec reads it and written so that avifdec reads it back (#252). */
+    @Test
+    fun everyLevelOfADeepFile() {
+        assumeTrue("libavif, libheif or a C compiler not installed", tools() && Tools.hasAll("avifdec"))
+        for (depth in listOf(10, 12)) {
+            val max = (1 shl depth) - 1
+            val side = 1 shl (depth / 2)
+            val ramp = ShortArray(max + 1) { ((it * 65535 + max / 2) / max).toShort() }
+            val png = temp(".png").apply { writeBytes(ImageKodec.encodePng16(KiteBitmap16(side, side, 1, ramp))) }
+            fun levels(data: ByteArray): IntArray {
+                val input = temp(".avif").apply { writeBytes(data) }
+                val out = temp(".png")
+                val (code, text) = run(Tools.require("avifdec").path, "-d", "16", input.path, out.path)
+                assertEquals(0, code, "avifdec failed: $text")
+                val b = ImageKodec.decode16(out.readBytes())
+                return IntArray(max + 1) { b.samples[it * b.channels].toInt() and 0xFFFF }
+            }
+            val theirs = encode("-l", "-d", "$depth", "-y", "400", "-r", "full", png.path)
+            val want = levels(theirs)
+            assertEquals(max + 1, want.toSet().size, "avifdec's levels of $depth bits")
+            val got = ImageKodec.decode16(theirs)
+            for (i in 0..max) assertTrue(kotlin.math.abs((got.samples[i * got.channels].toInt() and 0xFFFF) - want[i]) <= 1, "$depth bits: level $i")
+            val ours = levels(ImageKodec.encodeAvif16(KiteBitmap16(side, side, 1, ramp), HeifEncodeOptions(lossless = true, bitDepth = depth)))
+            assertContentEquals(want, ours, "$depth bits: levels of a lossless encodeAvif16")
+        }
     }
 }

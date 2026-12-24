@@ -33,6 +33,12 @@ public class KiteBitmap16 @Throws(IllegalArgumentException::class) public constr
         }
     }
 
+    /**
+     * Whether [toBitmap] rounds each sample to 8 bits, where it otherwise keeps the high byte: true for the
+     * pictures of a format whose [ImageKodec.decode] rounds, as AVIF's and HEIC's does (#252).
+     */
+    internal var rounds: Boolean = false
+
     /** True for gray and alpha (2 channels) and RGBA (4). */
     public val hasAlpha: Boolean get() = channels == 2 || channels == 4
 
@@ -48,14 +54,15 @@ public class KiteBitmap16 @Throws(IllegalArgumentException::class) public constr
     }
 
     /**
-     * This image at 8 bits a channel, each sample cut to its high byte, which is what
-     * [ImageKodec.decode] returns for a 16-bit PNG or TIFF.
+     * This image at 8 bits a channel, as [ImageKodec.decode] returns the file it came from: each
+     * sample cut to its high byte, as for a 16-bit PNG or TIFF, or, for what [ImageKodec.decode16]
+     * gives of an AVIF or HEIC, rounded to the nearest 8-bit level.
      */
     public fun toBitmap(): KiteBitmap {
         val argb = IntArray(width * height)
         for (i in argb.indices) {
             val at = i * channels
-            fun s(c: Int) = (samples[at + c].toInt() and 0xFFFF) ushr 8
+            fun s(c: Int) = (samples[at + c].toInt() and 0xFFFF).let { if (rounds) rounded8(it) else it ushr 8 }
             argb[i] = when (channels) {
                 1 -> 0xFF000000.toInt() or (s(0) * 0x010101)
                 2 -> (s(1) shl 24) or (s(0) * 0x010101)
@@ -92,12 +99,15 @@ public class KiteBitmap16 @Throws(IllegalArgumentException::class) public constr
             val from = (sy * width + sx) * channels
             samples.copyInto(out, (y * dw + x) * channels, from, from + channels)
         }
-        return KiteBitmap16(dw, dh, channels, out)
+        return KiteBitmap16(dw, dh, channels, out).also { it.rounds = rounds }
     }
 
     override fun toString(): String = "KiteBitmap16(${width}x$height, $channels channels)"
 
     internal companion object {
+        /** The 8-bit level nearest to the 16-bit sample [v]: `round(v * 255 / 65535)`. */
+        fun rounded8(v: Int): Int = (v + 128) / 257
+
         /** [bitmap]'s 8-bit samples widened exactly, `v * 257`, as RGB, or RGBA when [alpha]. */
         fun widened(bitmap: KiteBitmap, alpha: Boolean): KiteBitmap16 {
             val channels = if (alpha) 4 else 3

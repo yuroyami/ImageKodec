@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec.codec.avif
 
+import io.github.yuroyami.imagekodec.KiteBitmap16
 import io.github.yuroyami.imagekodec.UnsupportedImageException
 import io.github.yuroyami.imagekodec.internal.color.Cicp
 import io.github.yuroyami.imagekodec.internal.color.ColorMath
@@ -190,7 +191,7 @@ internal object AvifColor {
 
     /**
      * Converts [image] to straight-alpha ARGB in [out8] and, when [out16] is given, to 16-bit
-     * samples of [channels16] channels (3, or 4 with [alpha]) whose top byte is [out8]'s value.
+     * samples of [channels16] channels (3, or 4 with [alpha]), of which [out8]'s are the rounding.
      * [alpha] is a full-range plane the size of [image]; [premultiplied] divides the colour by it.
      *
      * Only luma rows [top] to [bottom] convert, into rows 0 to `bottom - top` of the output, so a
@@ -320,24 +321,23 @@ internal object AvifColor {
                         }
                     }
                 }
-                val r8 = (0.5 + r * 255).toInt()
-                val g8 = (0.5 + g * 255).toInt()
-                val b8 = (0.5 + b * 255).toInt()
-                val a8 = (0.5 + a * 255).toInt()
+                // 8 bits come from the 16, so that the 16-bit picture rounds to the 8-bit one. This is the nearest
+                // 8-bit level too: the 16-bit samples that lie at a level's edge fall on either side of it.
+                val r16 = (0.5 + r * 65535).toInt()
+                val g16 = (0.5 + g * 65535).toInt()
+                val b16 = (0.5 + b * 65535).toInt()
+                val a16 = (0.5 + a * 65535).toInt()
                 val at = (j - top) * w + i
-                out8[at] = (a8 shl 24) or (r8 shl 16) or (g8 shl 8) or b8
+                out8[at] = (KiteBitmap16.rounded8(a16) shl 24) or (KiteBitmap16.rounded8(r16) shl 16) or
+                    (KiteBitmap16.rounded8(g16) shl 8) or KiteBitmap16.rounded8(b16)
                 if (out16 != null) {
                     val o = at * channels16
-                    out16[o] = within(r, r8)
-                    out16[o + 1] = within(g, g8)
-                    out16[o + 2] = within(b, b8)
-                    if (channels16 == 4) out16[o + 3] = within(a, a8)
+                    out16[o] = r16.toShort()
+                    out16[o + 1] = g16.toShort()
+                    out16[o + 2] = b16.toShort()
+                    if (channels16 == 4) out16[o + 3] = a16.toShort()
                 }
             }
         }
     }
-
-    /** [v] at 16 bits, kept in the bucket whose top byte is [v8], so the 16-bit image narrows to the 8-bit one. */
-    private fun within(v: Double, v8: Int): Short =
-        (0.5 + v * 65535).toInt().coerceIn(v8 shl 8, (v8 shl 8) or 255).toShort()
 }

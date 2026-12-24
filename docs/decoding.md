@@ -173,7 +173,8 @@ Pages are separate images with their own size and orientation, not animation fra
 
 ## Keep 16-bit samples
 
-`decode` returns 8 bits a channel and keeps only the high byte of a deeper sample. For a depth map,
+`decode` returns 8 bits a channel: the high byte of a deeper sample or, for AVIF and HEIC, the nearest
+8-bit level. For a depth map,
 a scientific or medical image or a graded photograph, `decode16` keeps the whole sample:
 
 - every bit that a 16-bit PNG or TIFF stores
@@ -190,7 +191,7 @@ alpha, RGB or RGBA.
 val wide = ImageKodec.decode16(bytes)
 wide.channels                  // 1 for a gray depth map, which stays 2 bytes a pixel
 wide[x, y, 0]                  // 0..65535
-wide.toBitmap()                // the high byte of each sample: exactly what decode returns
+wide.toBitmap()                // 8 bits a channel: exactly what decode returns
 ```
 
 Narrower samples replicate up, so an 8-bit value `v` becomes `v * 257` and a 12-bit one

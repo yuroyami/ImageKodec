@@ -548,19 +548,12 @@ class HeicOracleTest {
         val wide = ImageKodec.decode16(file)
         assertEquals(planes.width to planes.height, wide.width to wide.height)
         assertEquals(3, wide.channels)
-        var high = 0
         for (y in 0 until planes.height) for (x in 0 until planes.width) {
             val at = (y * planes.width + x) * 3
             fun plane(c: Int) = planes.planes[c][y * planes.strides[c] + x].toInt() and 0xFFFF
-            fun kept(v: Int): Int {
-                val v8 = (0.5 + v / 65535.0 * 255).toInt()
-                return v.coerceIn(v8 shl 8, (v8 shl 8) or 255)
-            }
             val rgb = Triple(wide.samples[at].toInt() and 0xFFFF, wide.samples[at + 1].toInt() and 0xFFFF, wide.samples[at + 2].toInt() and 0xFFFF)
-            assertEquals(Triple(kept(plane(2)), kept(plane(0)), kept(plane(1))), rgb, "($x, $y)")
-            if (kept(plane(0)) == plane(0) && plane(0) and 0xFF != 0) high++
+            assertEquals(Triple(plane(2), plane(0), plane(1)), rgb, "($x, $y)")
         }
-        assertTrue(high > 0, "the low byte of the samples is kept where the level allows")
         assertContentEquals(ImageKodec.decode(file).argb, wide.toBitmap().argb)
     }
 

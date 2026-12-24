@@ -190,8 +190,7 @@ What the file holds:
 
 `encodeHeic16` keeps up to 12 bits, the most the encoder codes. A lossless file gives back through
 `decode16` exactly every value that a file of its depth can give, such as what `decode16` read from
-one. Other 16-bit values move to the nearest of those: `decode16` widens a coded sample into the
-8-bit level that `decode` rounds it to, so a 12-bit file gives 3,366 distinct values, not 4,096.
+one. Other 16-bit values move to the nearest of those: 1,024 values at 10 bits and 4,096 at 12.
 
 `quality` means what it means to `heif-enc -q` of libheif 1.17.6 with x265 (#176). `HeicQualityTest` (run with
 `IMAGEKODEC_HEIC_ENCODE_BENCHMARK=1`) codes the six photo-like test scenes in 8-bit 4:2:0 with both and

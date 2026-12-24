@@ -59,6 +59,6 @@ class HeicDecodeTest {
 
     private companion object {
         const val EXPECTED_ARGB = 2442337725284536808L
-        const val EXPECTED_16 = -7320728821407840296L
+        const val EXPECTED_16 = 21602523479717918L
     }
 }

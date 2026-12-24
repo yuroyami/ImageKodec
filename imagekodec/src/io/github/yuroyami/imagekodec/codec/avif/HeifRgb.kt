@@ -88,9 +88,8 @@ internal class HeifRgbSource private constructor(private val bitmap: KiteBitmap?
  * planes, so a decode gives the samples back unchanged. Gray codes luma alone, and alpha is a plane of
  * its own, always full range.
  *
- * A sample of 16 bits goes to [depth] bits by rounding, except in [lossless] coding of a [HeifRgbSource]
- * of 16 bits, where it goes to the coded value whose reading by `decode16` lies nearest, so each value a
- * file of [depth] bits can give comes back exactly.
+ * A sample of 16 bits goes to [depth] bits by rounding. `decode16` rounds the same scale the other way, so
+ * each value a lossless file of [depth] bits can give comes back exactly.
  */
 @OptIn(ExperimentalHeifCodecApi::class)
 internal class HeifPlaneMaker(
@@ -106,10 +105,9 @@ internal class HeifPlaneMaker(
     private val block: Int = 1,
 ) {
     private val max = (1 shl depth) - 1
-    private val table: IntArray? = if (lossless && !source.narrow) nearestDecode16(depth) else null
 
     /** [v], a 16-bit sample, at [depth] bits. */
-    private fun quantize(v: Int): Int = table?.get(v) ?: ((2 * v * max + 65535) / 131070)
+    private fun quantize(v: Int): Int = (2 * v * max + 65535) / 131070
 
     /** Planes of the colour of the window of [w] by [h] at ([x0], [y0]). Subsampled chroma of an odd size is rounded up, its last sample taken from the last column or row repeated. */
     fun colour(x0: Int, y0: Int, w: Int, h: Int): HeifPlanes {
@@ -218,27 +216,5 @@ internal class HeifPlaneMaker(
 
         /** [a] / [b] rounded half up, for a positive [b] and any sign of [a]. */
         private fun roundDiv(a: Int, b: Int): Int = (2 * a + b).floorDiv(2 * b)
-
-        /**
-         * For each 16-bit value, the sample of [depth] bits whose reading at 16 bits lies nearest. The
-         * reading restates [AvifColor.convert] for a full-range sample `s` of the identity matrix, of gray or
-         * of alpha: `v = s / max`, the 8-bit value `round(v * 255)`, and `round(v * 65535)` held to that
-         * 8-bit value's bucket. It rises with `s`, so one pass finds every nearest sample.
-         */
-        fun nearestDecode16(depth: Int): IntArray {
-            val max = (1 shl depth) - 1
-            val read = IntArray(max + 1) { s ->
-                val v = s.toDouble() / max
-                val v8 = (0.5 + v * 255).toInt()
-                (0.5 + v * 65535).toInt().coerceIn(v8 shl 8, (v8 shl 8) or 255)
-            }
-            val out = IntArray(65536)
-            var s = 0
-            for (x in 0..65535) {
-                while (s < max && read[s + 1] <= x) s++
-                out[x] = if (s < max && read[s + 1] - x < x - read[s]) s + 1 else s
-            }
-            return out
-        }
     }
 }

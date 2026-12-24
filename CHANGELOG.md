@@ -110,6 +110,9 @@ reviewable in the diff.
   from 4,194,304. A synthetic page of 2880 by 1800 takes 26 KB in place of 92 KB (#243).
 - Reading the header of an AVIF or HEIC no longer copies the coded picture. For a picture with 16 MB of
   coded data `probe` allocated 34 MB and now allocates 35 KB, and `decode` allocates 50 MB less (#245).
+- `decode16` of an AVIF or HEIC gives each stored level a value of its own, `v * 65535 / (2^n - 1)`
+  rounded, as avifdec does. Before, a 12-bit file gave 3,366 of its 4,096 levels and a sample could move
+  by 112. `KiteBitmap16.toBitmap` rounds such a picture, so it still gives what `decode` gives (#252).
 
 ### Fixed
 
@@ -274,6 +277,8 @@ reviewable in the diff.
   it does not have (#250).
 - `probe` and `decodeThumbnail` find the same thumbnail when the primary item is a tone-mapped image
   (`tmap`): its own or that of its base image (#251).
+- A lossless `encodeAvif16` or `encodeHeic16` stores the samples of a 10 or 12-bit picture exactly.
+  Before, 926 of the 4,096 levels of 12 bits went to another level, by up to 7 (#252).
 
 ## [0.5.0] - 2026-12-14
 

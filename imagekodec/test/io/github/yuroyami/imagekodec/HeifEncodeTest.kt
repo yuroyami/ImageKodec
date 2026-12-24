@@ -94,10 +94,7 @@ class HeifEncodeTest {
         for (depth in listOf(8, 10, 12)) {
             val options = HeifEncodeOptions(lossless = true, bitDepth = depth, tileSize = null)
             val once = ImageKodec.decode16(ImageKodec.encodeHeic16(all, options))
-            // decode16 widens a sample into the bucket of its 8-bit reading, which merges neighbours at 10 and 12 bits
-            // (measured: 256, 1020 and 3366 distinct values), so those are the values a file of the depth can give.
-            val distinct = once.samples.map { it.toInt() and 0xFFFF }.toSet().size
-            println("$depth bits: decode16 reads back $distinct distinct values")
+            assertEquals(1 shl depth, once.samples.toSet().size, "distinct values at $depth bits")
             val twice = ImageKodec.decode16(ImageKodec.encodeHeic16(once, options))
             for (i in 0 until 65536) assertEquals(once.samples[i * 3], twice.samples[i * 3], "$depth bits: value $i")
         }
@@ -331,8 +328,27 @@ class HeifEncodeTest {
         assertFailsWith<UnsupportedImageException> { ImageKodec.encodeHeic16(KiteBitmap16(2, 2, 1, ShortArray(4)), HeifEncodeOptions()) }
     }
 
+    /** Each level of a 10 or 12-bit file keeps a value of its own at 16 bits, and toBitmap rounds it as decode does (#252). */
+    @Test
+    fun decode16GivesEachLevelOfADeepFileItsOwnValue() {
+        for (depth in listOf(10, 12)) {
+            val max = (1 shl depth) - 1
+            val side = 1 shl (depth / 2)
+            val ramp = KiteBitmap16(side, side, 1, ShortArray(max + 1) { ((it * 65535 + max / 2) / max).toShort() })
+            val file = ImageKodec.encodeAvif16(ramp, HeifEncodeOptions(lossless = true, bitDepth = depth))
+            val wide = ImageKodec.decode16(file)
+            for (i in 0..max) assertEquals(ramp.samples[i], wide.samples[i * wide.channels], "$depth bits: level $i")
+            val narrow = ImageKodec.decode(file)
+            assertContentEquals(narrow.argb, wide.toBitmap().argb, "$depth bits")
+            assertContentEquals(narrow.rotated90().argb, wide.oriented(Orientation.Rotate90).toBitmap().argb, "$depth bits, turned")
+            for (i in 0..max) assertEquals((i * 255 + max / 2) / max, narrow.argb[i] and 0xFF, "$depth bits: level $i at 8 bits")
+        }
+        // A picture a caller makes keeps its high byte, as a 16-bit PNG does.
+        assertEquals(0xFF000000.toInt(), KiteBitmap16(1, 1, 1, shortArrayOf(255)).toBitmap().argb[0])
+    }
+
     private companion object {
-        val EXPECTED = listOf("6fbccbdf63f62b9397f97ed5fb231a01", "86556a2cae08f221f634b0696c230e77", "2636cb92c513f120f6bcbc51ccb3e68e")
+        val EXPECTED = listOf("6fbccbdf63f62b9397f97ed5fb231a01", "86556a2cae08f221f634b0696c230e77", "bb64a6f8e8ea2b6f844114ec010f74be")
     }
 }
 
