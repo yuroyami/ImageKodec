@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.codec.Vp8lEncoder
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -73,5 +74,26 @@ class WebpEncoderTest {
     @Test
     fun aSideBeyondWebpsLimitIsRefused() {
         assertFailsWith<IllegalArgumentException> { ImageKodec.encodeWebp(KiteBitmap(16385, 1, IntArray(16385))) }
+    }
+
+    /** The file stores the entropy image's tile size less 2 in three bits (#292). */
+    @Test
+    fun theTileSizeOfTheEntropyImageFitsItsField() {
+        assertEquals(listOf(9), Vp8lEncoder.metaBitsFor(16384, 4097))
+        assertEquals(listOf(9), Vp8lEncoder.metaBitsFor(16384, 16384))
+        assertEquals(listOf(9), Vp8lEncoder.metaBitsFor(10241, 6145))
+        assertEquals(listOf(8, 9), Vp8lEncoder.metaBitsFor(10240, 6144))
+        assertEquals(listOf(3), Vp8lEncoder.metaBitsFor(9, 3))
+        assertEquals(emptyList(), Vp8lEncoder.metaBitsFor(8, 8))
+    }
+
+    @Test
+    fun aValueThatDoesNotFitItsBitsIsNotWritten() {
+        val out = Vp8lEncoder.BitWriter()
+        out.write(7, 3)
+        out.write(0, 0)
+        assertFailsWith<IllegalStateException> { out.write(8, 3) }
+        assertFailsWith<IllegalStateException> { out.write(1, 0) }
+        assertEquals(3L, out.bitCount)
     }
 }

@@ -24,6 +24,7 @@ internal object Vp8lEncoder {
     private const val CODE_LENGTH_CODES = 19
     private const val MAX_LENGTH = 4096
     private const val MAX_DISTANCE = (1 shl 20) - 120
+    private const val MAX_META_BITS = 9
     private const val ARGB_BLACK = 0xFF000000.toInt()
 
     private val CODE_LENGTH_CODE_ORDER = intArrayOf(17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
@@ -595,11 +596,15 @@ internal object Vp8lEncoder {
         return out
     }
 
-    /** Entropy image tile sizes worth trying: tiles of 2^bits pixels a side, at most about 1000 of them. */
-    private fun metaBitsFor(w: Int, h: Int): List<Int> {
+    /**
+     * Entropy image tile sizes worth trying: tiles of 2^bits pixels a side, at most about 1000 of
+     * them. The file stores bits - 2 in three bits, so a picture of more than 1024 tiles of 256
+     * pixels gets the largest size alone (#292).
+     */
+    internal fun metaBitsFor(w: Int, h: Int): List<Int> {
         var bits = 3
-        while (bits < 9 && ((w + (1 shl bits) - 1) shr bits).toLong() * ((h + (1 shl bits) - 1) shr bits) > 1024) bits++
-        return listOf(bits, bits + 1).filter { b -> ((w + (1 shl b) - 1) shr b) * ((h + (1 shl b) - 1) shr b) >= 2 }
+        while (bits < MAX_META_BITS && ((w + (1 shl bits) - 1) shr bits).toLong() * ((h + (1 shl bits) - 1) shr bits) > 1024) bits++
+        return listOf(bits, bits + 1).filter { b -> b <= MAX_META_BITS && ((w + (1 shl b) - 1) shr b) * ((h + (1 shl b) - 1) shr b) >= 2 }
     }
 
     /**
@@ -1059,9 +1064,11 @@ internal object Vp8lEncoder {
             write(other.acc.toInt(), other.count)
         }
 
+        /** Writes the low [bits] of [value], which must hold all of it: a field cut short gives a file no decoder reads. */
         fun write(value: Int, bits: Int) {
+            check(value ushr bits == 0) { "$value does not fit in $bits bits" }
             if (bits == 0) return
-            acc = acc or ((value.toLong() and ((1L shl bits) - 1)) shl count)
+            acc = acc or (value.toLong() shl count)
             count += bits
             while (count >= 8) {
                 out.append(acc.toByte())

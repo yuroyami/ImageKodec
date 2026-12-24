@@ -355,6 +355,8 @@ reviewable in the diff.
   of the OS/2 header decodes (#287).
 - `readMetadata` of a PNG or WebP copied every chunk of the file, the image data too. It now copies only the
   metadata (#225).
+- `encodeWebp` could write a lossless file that no decoder reads for a picture of more than 63
+  megapixels, because a tile size did not fit its three bits (#292).
 
 ## [0.5.0] - 2026-12-14
 
