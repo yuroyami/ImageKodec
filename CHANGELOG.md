@@ -52,6 +52,8 @@ reviewable in the diff.
 - `KiteImage(data)` decoded every frame of an animation at full size, whatever the size of its slot.
   It now decodes each frame at the slot size through `ImageKodec.decodeAnimationDownscaledTo`, as it
   does a still image (#196).
+- `encodeAvif` and `encodeHeic` of a grid with a tile runner on several threads could throw or name a
+  brand twice in `ftyp`. They now write the bytes of the serial runner every time (#246).
 
 ## [0.5.0] - 2026-12-14
 

@@ -2,6 +2,7 @@ package io.github.yuroyami.imagekodec
 
 import io.github.yuroyami.imagekodec.codec.avif.HeifCodecs
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -10,7 +11,8 @@ import kotlin.test.assertTrue
 
 /**
  * The tile runner on four threads of an executor (#152): a hundred decodes of each grid give the
- * pixels of the serial decode, and the jobs really run on more than one thread.
+ * pixels of the serial decode, and the jobs really run on more than one thread. An encode of a grid
+ * gives the bytes of the serial encode when its tiles end together (#246).
  */
 @OptIn(ExperimentalHeifCodecApi::class)
 class TileRunnerThreadsTest {
@@ -51,6 +53,28 @@ class TileRunnerThreadsTest {
                 }
             }
             assertTrue(threads.size > 1, "the jobs ran on ${threads.size} thread")
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun tilesThatEndTogetherWriteTheSerialBytes() {
+        // Four tiles of colour, then four of alpha, each four leaving the encoder at the same moment.
+        val barrier = CyclicBarrier(4)
+        val together = object : HeifEncoder by RawHeifCodec {
+            override fun encode(planes: HeifPlanes, parameters: HeifEncodeParameters, cancellationCheck: (() -> Unit)?): HeifCodedPicture =
+                RawHeifCodec.encode(planes, parameters, cancellationCheck).also { barrier.await() }
+        }
+        val bitmap = KiteBitmap(256, 64, IntArray(256 * 64) { (it % 256 shl 24) or 0x808080 })
+        val options = HeifEncodeOptions(tileSize = 64)
+        ImageKodec.registerHeifEncoder(RawHeifCodec)
+        val serial = ImageKodec.encodeHeic(bitmap, options)
+        ImageKodec.registerHeifEncoder(together)
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            ImageKodec.setTileRunner { jobs -> jobs.map { pool.submit(it::run) }.forEach { it.get() } }
+            repeat(1000) { run -> assertContentEquals(serial, ImageKodec.encodeHeic(bitmap, options), "run $run") }
         } finally {
             pool.shutdownNow()
         }

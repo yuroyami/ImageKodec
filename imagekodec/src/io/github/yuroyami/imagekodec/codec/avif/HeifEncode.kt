@@ -257,12 +257,14 @@ internal object HeifEncode {
                 val cw = (source.width + subX) shr subX shl subX
                 val ch = (source.height + subY) shr subY shl subY
                 val coded = code(maker.colour(0, 0, cw, ch), colour)
+                brands += coded.brand
                 val crop = if (cw != source.width || ch != source.height) clap(source.width, source.height, cw, ch) else null
                 val props = configured(coded) + listOf(ispe(cw, ch) to false, pixi(channels, depth) to false, nclx to false) +
                     listOfNotNull(prof?.let { it to false }, crop?.let { it to true }) + geometry
                 val id = heif.addItem(encoder.itemType, coded.data, props)
                 if (source.alpha) {
                     val a = code(maker.alpha(0, 0, cw, ch), alphaParameters)
+                    brands += a.brand
                     val alphaProps = configured(a) + listOf(ispe(cw, ch) to false, pixi(1, depth) to false, auxC() to false) +
                         listOfNotNull(crop?.let { it to true })
                     val alpha = heif.addItem(encoder.itemType, a.data, alphaProps, hidden = true)
@@ -302,7 +304,7 @@ internal object HeifEncode {
                 cancel?.invoke()
                 out[k] = job(k)
             }
-            return Array(count) { out[it]!! }
+            return Array(count) { out[it]!!.also { coded -> brands += coded.brand } }
         }
 
         private fun code(planes: HeifPlanes, parameters: HeifEncodeParameters): HeifCodedPicture {
@@ -310,10 +312,10 @@ internal object HeifEncode {
             check(coded.width == planes.width && coded.height == planes.height) {
                 "the '${encoder.itemType}' encoder coded ${planes.width} by ${planes.height} as ${coded.width} by ${coded.height}"
             }
-            brands += coded.brand
             return coded
         }
 
+        /** The brands of the coded pictures, in item order. Tile jobs run on the caller's threads, so none of them writes here (#246). */
         private val brands = LinkedHashSet<String>()
 
         private fun configured(coded: HeifCodedPicture): List<Pair<ByteArray, Boolean>> =
