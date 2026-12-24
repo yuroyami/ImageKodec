@@ -68,6 +68,8 @@ reviewable in the diff.
   with 100 ms delays on a 120 Hz screen woke 12 times for each frame it showed (#197).
 - Decoding a gray JPEG XL carries one colour plane where it filtered, converted and blended three equal ones:
   8 to 40 bytes a pixel less, and less time where the file uses the filters or a transfer curve (#303).
+- Decoding a lossy JPEG XL takes the sRGB, BT.709, PQ and gamma curves from tables instead of a power for each
+  sample, with the same 8-bit pixels (#307).
 
 ### Fixed
 

@@ -423,17 +423,24 @@ internal object JxlColor {
         if (target.haveGamma || target.transferFunction == JxlColorEncoding.TF_DCI) {
             // DCI is a pure gamma of 2.6 (SMPTE RP 431-2).
             val exponent = if (target.haveGamma) target.gamma * GAMMA_UNIT else 1.0 / 2.6
-            eachSample(planes) { gammaFromLinear(it, exponent) }
+            // The table takes thousands of powers to make, so a small picture does without.
+            if (planes[0].data.size < GAMMA_TABLE_FROM) {
+                eachSample(planes) { gammaFromLinear(it) { x -> x.pow(exponent) } }
+            } else {
+                val table = JxlCurveTable(-17, 3) { it.pow(exponent) }
+                eachSample(planes) { gammaFromLinear(it) { x -> table.at(x) } }
+            }
             return
         }
         when (target.transferFunction) {
             JxlColorEncoding.TF_LINEAR -> {}
-            JxlColorEncoding.TF_SRGB -> eachSample(planes) { srgbFromLinear(it) }
-            JxlColorEncoding.TF_709 -> eachSample(planes) { bt709FromLinear(it) }
+            JxlColorEncoding.TF_SRGB -> SRGB_CURVE.let { table -> eachSample(planes) { srgbFromLinear(it, table) } }
+            JxlColorEncoding.TF_709 -> BT709_CURVE.let { table -> eachSample(planes) { bt709FromLinear(it, table) } }
             JxlColorEncoding.TF_PQ -> {
                 // PQ codes absolute brightness: 1.0 is 10000 nits (BT.2100 table 4).
                 val toPqRange = image.intensityTarget / 10000.0
-                eachSample(planes) { pqFromLinear(it * toPqRange) }
+                val table = PQ_CURVE
+                eachSample(planes) { pqFromLinear(it * toPqRange, table) }
             }
             JxlColorEncoding.TF_HLG -> hlgInPlace(planes, luminances(target), image.intensityTarget)
             else -> jxlFail("transfer function ${target.transferFunction}")
@@ -448,26 +455,25 @@ internal object JxlColor {
     }
 
     /** IEC 61966-2-1. libjxl mirrors the curve for a negative sample, so that f(-x) = -f(x). */
-    private fun srgbFromLinear(x: Double): Double {
+    private fun srgbFromLinear(x: Double, curve: JxlCurveTable): Double {
         val a = abs(x)
-        val e = if (a > 0.0031308) 1.055 * a.pow(1.0 / 2.4) - 0.055 else 12.92 * a
+        val e = if (a > 0.0031308) curve.at(a) else 12.92 * a
         return e.withSign(x)
     }
 
     /** BT.709 item 1.2. libjxl does not mirror this curve: a negative sample stays on the straight part. */
-    private fun bt709FromLinear(x: Double): Double =
-        if (x <= 0.018) 4.5 * x else 1.099 * x.pow(0.45) - 0.099
+    private fun bt709FromLinear(x: Double, curve: JxlCurveTable): Double =
+        if (x <= 0.018) 4.5 * x else curve.at(x)
 
-    /** A pure power curve. libjxl writes zero at and below 1e-5, which includes every negative sample. */
-    private fun gammaFromLinear(x: Double, exponent: Double): Double =
-        if (x <= 1e-5) 0.0 else x.pow(exponent)
+    /** A pure [power] curve. libjxl writes zero at and below 1e-5, which includes every negative sample. */
+    private inline fun gammaFromLinear(x: Double, power: (Double) -> Double): Double =
+        if (x <= 1e-5) 0.0 else power(x)
 
     /** The PQ inverse EOTF of BT.2100 table 4, for [x] where 1.0 is 10000 nits. Mirrored for a negative sample. */
-    private fun pqFromLinear(x: Double): Double {
+    private fun pqFromLinear(x: Double, curve: JxlCurveTable): Double {
         // libjxl's exact form (TF_PQ_Base) gives zero for zero. The formula alone gives 7e-7.
         if (x == 0.0) return 0.0
-        val p = abs(x).pow(PQ_M1)
-        return ((PQ_C1 + PQ_C2 * p) / (1.0 + PQ_C3 * p)).pow(PQ_M2).withSign(x)
+        return curve.at(abs(x)).withSign(x)
     }
 
     /** The HLG OETF of BT.2100 table 5, from scene light to the signal. Mirrored for a negative sample. */
@@ -517,7 +523,21 @@ internal object JxlColor {
         return n
     }
 
+    // The curves as tables, each from the end of its straight part up, or from what a 16-bit sample
+    // can tell from black. A sample above 8 times the peak goes through the formula.
+    private val SRGB_CURVE by lazy { JxlCurveTable(-9, 3) { 1.055 * it.pow(1.0 / 2.4) - 0.055 } }
+    private val BT709_CURVE by lazy { JxlCurveTable(-6, 3) { 1.099 * it.pow(0.45) - 0.099 } }
+    private val PQ_CURVE by lazy {
+        JxlCurveTable(-24, 3) {
+            val p = it.pow(PQ_M1)
+            ((PQ_C1 + PQ_C2 * p) / (1.0 + PQ_C3 * p)).pow(PQ_M2)
+        }
+    }
+
     // ---- Constants ----
+
+    /** How many samples a plane has before a gamma of the file's own is worth a table. */
+    private const val GAMMA_TABLE_FROM = 1 shl 15
 
     /** Custom xy values are stored times one million. */
     private const val XY_UNIT = 1.0 / 1_000_000.0
