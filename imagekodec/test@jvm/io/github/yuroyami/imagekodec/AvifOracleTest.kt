@@ -350,6 +350,19 @@ class AvifOracleTest {
                 references += Triple("dimg", 1L, longArrayOf(2))
             }
         }
+        val gray = KiteBitmap(64, 32, IntArray(64 * 32) { 0xFF404040.toInt() })
+        val alpha = HeifParts.coded(ImageKodec.encodeAvif(gray, HeifEncodeOptions(lossless = true)))
+        // The alpha of the item itself, of an overlay (#248), and of the input of an iden.
+        for (owner in listOf("av01" to 1L, "iovl" to 1L, "iden" to 2L)) files += "${owner.first} with alpha" to file {
+            val data = if (owner.first == "iovl") HeifParts.overlay(64, 32, listOf(0, 0, 0, 65535), 0 to 0) else ByteArray(0)
+            if (owner.first == "av01") add(1, coded) else add(1, owner.first, data, listOf(HeifParts.ispe(64, 32)))
+            if (owner.first != "av01") {
+                add(2, coded)
+                references += Triple("dimg", 1L, longArrayOf(2))
+            }
+            add(3, HeifParts.Coded(alpha.data, alpha.properties + HeifParts.alphaType))
+            references += Triple("auxl", 3L, longArrayOf(owner.second))
+        }
         for ((name, data) in files) {
             val input = temp(".avif").apply { writeBytes(data) }
             val out = temp(".png")

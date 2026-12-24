@@ -267,6 +267,8 @@ reviewable in the diff.
   unturned and whole, unlike in libheif (#247).
 - `probe` reports an overlay inside another overlay, a grid or a sample transform as not decodable.
   `decode` always refused it (#247).
+- The alpha image of an AVIF or HEIC overlay (`iovl`) multiplies the opacity of its canvas. It was
+  ignored, so the picture decoded opaque (#248).
 
 ## [0.5.0] - 2026-12-14
 

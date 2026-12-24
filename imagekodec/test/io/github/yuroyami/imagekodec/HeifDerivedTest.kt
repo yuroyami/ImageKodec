@@ -210,4 +210,64 @@ class HeifDerivedTest {
         }
         assertShows(scene, nested("iden", ByteArray(0)), "an overlay under two idens")
     }
+
+    @Test
+    fun theAlphaImageOfAnOverlayMultipliesItsCanvas() {
+        // An opaque canvas takes the alpha as it is.
+        val quarter = file {
+            add(1, "iovl", HeifParts.overlay(64, 32, black, 0 to 0), listOf(ispe(64, 32)))
+            add(2, lossless(scene))
+            add(3, alpha(64, 32) { _, _ -> 64 })
+            references += Triple("dimg", 1L, longArrayOf(2))
+            references += Triple("auxl", 3L, longArrayOf(1))
+        }
+        assertTrue(ImageKodec.probe(quarter).hasAlpha)
+        assertShows(KiteBitmap(64, 32, IntArray(64 * 32) { i -> (scene.argb[i] and 0xFFFFFF) or (64 shl 24) }), quarter, "alpha 64")
+
+        // Half of a canvas that is half clear, turned and cut with the overlay.
+        val half = file {
+            add(1, "iovl", HeifParts.overlay(80, 40, listOf(65535, 0, 0, 32768), 0 to 0), listOf(ispe(80, 40), clap(60, 40, 10), irot(1)))
+            add(2, lossless(scene))
+            add(3, alpha(80, 40) { x, _ -> x * 3 })
+            references += Triple("dimg", 1L, longArrayOf(2))
+            references += Triple("auxl", 3L, longArrayOf(1))
+        }
+        val whole = KiteBitmap(80, 40, IntArray(80 * 40) { i ->
+            val x = i % 80
+            val y = i / 80
+            if (x < 64 && y < 32) (scene[x, y] and 0xFFFFFF) or (x * 3 shl 24) else ((x * 3 * 32768 + 32767) / 65535 shl 24) or 0xFF0000
+        })
+        assertShows(whole.cropped(20, 0, 60, 40).rotated270(), half, "a canvas with alpha")
+    }
+
+    @Test
+    fun aPremultipliedOverlayIsDividedByItsAlpha() {
+        val dark = KiteBitmap(64, 32, IntArray(64 * 32) { i -> 0xFF000000.toInt() or (i % 64 shl 16) or (i / 64 shl 8) or 100 })
+        val premultiplied = file {
+            add(1, "iovl", HeifParts.overlay(64, 32, black, 0 to 0), listOf(ispe(64, 32)))
+            add(2, lossless(dark))
+            add(3, alpha(64, 32) { x, _ -> if (x < 2) 0 else 128 })
+            references += Triple("dimg", 1L, longArrayOf(2))
+            references += Triple("auxl", 3L, longArrayOf(1))
+            references += Triple("prem", 1L, longArrayOf(3))
+        }
+        val want = KiteBitmap(64, 32, IntArray(64 * 32) { i ->
+            fun divided(v: Int) = (v * 255 + 64) / 128
+            if (i % 64 < 2) 0 else (128 shl 24) or (divided(i % 64) shl 16) or (divided(i / 64) shl 8) or divided(100)
+        })
+        assertShows(want, premultiplied, "premultiplied")
+    }
+
+    @Test
+    fun anAlphaImageOfAnotherSizeIsRefused() {
+        val bad = file {
+            add(1, "iovl", HeifParts.overlay(64, 32, black, 0 to 0), listOf(ispe(64, 32)))
+            add(2, lossless(scene))
+            add(3, alpha(32, 32) { _, _ -> 64 })
+            references += Triple("dimg", 1L, longArrayOf(2))
+            references += Triple("auxl", 3L, longArrayOf(1))
+        }
+        assertFailsWith<ImageDecodeException> { ImageKodec.decode(bad) }
+        assertFailsWith<ImageDecodeException> { ImageKodec.decode16(bad) }
+    }
 }
