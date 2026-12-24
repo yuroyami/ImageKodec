@@ -70,6 +70,21 @@ internal object TiffDecoder {
     /** The window a zstd or xz strip far longer than its rows may ask for: twice that of `xz -9`. */
     private const val MAX_WINDOW_BYTES = 1L shl 27
 
+    /** Bytes the blocks of a page may claim in all, whatever the size of the file, and for each byte of it. */
+    private const val SHARED_BYTES = 1L shl 26
+    private const val SHARED_RATIO = 16
+
+    /**
+     * Refuses blocks that claim [claimed] bytes of a file of [size]. Strips and tiles may share their
+     * data, as blank ones do, but each is copied on its way to a decoder, so many that claim most of
+     * the file would cost the square of its size.
+     */
+    fun checkClaimed(claimed: Long, size: Int) {
+        if (claimed > SHARED_BYTES + SHARED_RATIO * size.toLong()) {
+            err("strips or tiles that share their data claim $claimed bytes of a file of $size")
+        }
+    }
+
     private val reversedBits = ByteArray(256) { value ->
         var source = value
         var reversed = 0
@@ -489,6 +504,7 @@ internal object TiffDecoder {
         val requiredBlocks = blocksPerPlane * planes
         if (requiredBlocks > offsets.size) err("need $requiredBlocks blocks, only ${offsets.size} declared")
         // An old-style JPEG reads its blocks as libtiff does, skipping an empty or missing one.
+        var claimed = 0L
         if (oldJpeg == null) for (index in 0 until requiredBlocks.toInt()) {
             if (offsets[index] < 0 || offsets[index] >= data.size) err("block $index offset out of range")
             if (compression != 1 && counts[index] == 0L) {
@@ -496,7 +512,10 @@ internal object TiffDecoder {
                 if (offsets.size > 1) err("block $index is empty")
                 counts[index] = Long.MAX_VALUE
             }
+            // An uncompressed block is read by its geometry, which the image bounds.
+            if (compression != 1) claimed += minOf(counts[index], data.size - offsets[index])
         }
+        checkClaimed(claimed, data.size)
 
         // Room for a last strip filled to RowsPerStrip, and as much again for stray data. A limit
         // near the size of the image keeps many small strips from unpacking to far more than it.

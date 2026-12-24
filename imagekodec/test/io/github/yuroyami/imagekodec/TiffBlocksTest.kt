@@ -333,4 +333,51 @@ class TiffBlocksTest {
             assertTrue("32768x32768 tile" in error.message.orEmpty(), error.message)
         }
     }
+
+    // --- strips and tiles that share their data --------------------------------------------
+
+    /**
+     * A blank page of 64 by 300 whose strips of one row, or tiles of 16 by 16 when [tiled], all point at the data
+     * of the first, which claims [claim] bytes more than it has, with that many zeros at the end of the file.
+     */
+    internal fun shared(compression: TiffCompression, tiled: Boolean, claim: Int = 0): ByteArray {
+        val blank = KiteBitmap(64, 300, IntArray(64 * 300) { gray(255) })
+        val options = if (tiled) TiffEncodeOptions(compression, tileWidth = 16, tileLength = 16) else TiffEncodeOptions(compression, rowsPerStrip = 1)
+        val file = ImageKodec.encodeTiff(blank, options).let { it.copyOf(it.size + claim) }
+        fun get(at: Int, n: Int) = (0 until n).fold(0) { v, i -> v or ((file[at + i].toInt() and 0xFF) shl (8 * i)) }
+        val directory = get(4, 4)
+        for (i in 0 until get(directory, 2)) {
+            val at = directory + 2 + i * 12
+            val extra = when (get(at, 2)) {
+                273, 324 -> 0
+                279, 325 -> claim
+                else -> continue
+            }
+            val size = if (get(at + 2, 2) == 3) 2 else 4
+            val values = get(at + 8, 4)
+            val value = get(values, size) + extra
+            for (k in 0 until get(at + 4, 4)) for (b in 0 until size) file[values + k * size + b] = (value ushr (8 * b)).toByte()
+        }
+        return file
+    }
+
+    @Test
+    fun blocksThatShareTheirDataDecode() {
+        for (compression in listOf(TiffCompression.None, TiffCompression.Lzw, TiffCompression.Deflate, TiffCompression.PackBits, TiffCompression.CcittG4)) {
+            for (tiled in listOf(false, true)) {
+                val bitmap = ImageKodec.decode(shared(compression, tiled))
+                assertTrue(bitmap.argb.all { it == gray(255) }, "$compression, tiled $tiled")
+            }
+        }
+    }
+
+    @Test
+    fun blocksThatShareMostOfTheFileAreRefused() {
+        // 300 strips or 76 tiles that claim the same 4 MiB would copy 1.2 GiB or 304 MiB.
+        for (tiled in listOf(false, true)) {
+            val file = shared(TiffCompression.Deflate, tiled, claim = 1 shl 22)
+            val error = assertFailsWith<ImageDecodeException>("tiled $tiled") { ImageKodec.decode(file) }
+            assertTrue("share their data" in error.message.orEmpty(), error.message)
+        }
+    }
 }

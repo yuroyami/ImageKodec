@@ -82,6 +82,14 @@ class TiffBlocksOracleTest {
     }
 
     @Test
+    fun blocksThatShareTheirDataMatchLibtiff() {
+        assumeTrue("tiff2rgba not installed", Tools.hasAll("tiff2rgba"))
+        for (compression in listOf(TiffCompression.None, TiffCompression.Lzw, TiffCompression.Deflate, TiffCompression.CcittG4)) {
+            for (tiled in listOf(false, true)) assertAsLibtiff(TiffBlocksTest().shared(compression, tiled), "$compression, tiled $tiled")
+        }
+    }
+
+    @Test
     fun oneSampleFormatForThreeSamplesMatchesLibtiff() {
         assumeTrue("tiff2rgba not installed", Tools.hasAll("tiff2rgba"))
         val page = TiffBlocksTest().wholePage(1)

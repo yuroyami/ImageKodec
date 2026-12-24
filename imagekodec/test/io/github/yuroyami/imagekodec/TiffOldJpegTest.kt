@@ -105,6 +105,16 @@ class TiffOldJpegTest {
         assertContentEquals(honest.argb, claimed.argb)
     }
 
+    @Test
+    fun stripsThatShareMostOfTheFileAreRefused() {
+        // 3,000 strips, each of which claims the same MiB, would be joined to a stream of 3 GiB.
+        val claims = LongArray(3000) { 1L shl 20 }
+        val file = tiff(fields(listOf(Field(273, 4, LongArray(3000) { -2 }), Field(279, 4, claims), long(513, -1), long(514, 2))),
+            listOf(jpeg.copyOf(2), jpeg.copyOfRange(2, jpeg.size).copyOf(1 shl 20)))
+        val error = assertFailsWith<ImageDecodeException> { ImageKodec.decode(file) }
+        assertTrue("share their data" in error.message.orEmpty(), error.message)
+    }
+
     /** Bare tables behind the table tags, and only scan data in the strip. */
     private fun bareTables(): ByteArray {
         val (parts, sos) = parts()

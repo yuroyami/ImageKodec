@@ -120,6 +120,9 @@ reviewable in the diff.
 - `motionPhoto` reports a video only where one starts, so `removeMotion` no longer cuts off the end of a
   photo whose XMP promises a video that is not there. The JPEG, HEIC and AVIF encoders leave the fields
   that promise it out of the XMP they are given (#212).
+- A small TIFF whose many strips or tiles all claim the same large part of the file is refused. Before,
+  20,000 strips in a file of 4.25 MB took 23 seconds to decode, and old-style JPEG strips of this kind
+  were joined to one stream in memory. Blocks that share their own data, as in blank pages, decode.
 - `repackJpeg` marks a file with 16-bit quantization tables as extended sequential (SOF1), not as
   baseline (#277).
 - `repackJpeg` gives each component its own scan when the sampling factors add up to more than 10 blocks.

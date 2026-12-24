@@ -120,6 +120,8 @@ internal object TiffOldJpeg {
             val end = if (count <= 0 || count > size - offset) size else offset + count
             segments += Segment(offset.toInt(), end.toInt(), strile = true)
         }
+        // They are joined to one stream below.
+        TiffDecoder.checkClaimed(segments.sumOf { (it.end - it.start).toLong() }, data.size)
 
         // --- the markers before the scan, as OJPEGReadHeaderInfoSec reads them ---------
         val cursor = Cursor(data, segments)
