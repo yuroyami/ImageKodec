@@ -140,6 +140,13 @@ internal object ColorChunks {
 
     fun profile(icc: ByteArray?): ColorProfile? = icc?.takeIf { it.isNotEmpty() }?.let { ColorProfile(icc = it) }
 
+    /**
+     * The data colour space of [icc] as its header names it (ICC.1 7.2.6), "RGB " or "GRAY" say, or
+     * null without a whole header. It fixes how many channels the samples beside the profile have.
+     */
+    fun profileSpace(icc: ByteArray?): String? =
+        if (icc == null || icc.size < 128) null else icc.copyOfRange(16, 20).decodeToString()
+
     private fun u32be(d: ByteArray, at: Int): Long =
         ((d[at].toLong() and 0xFF) shl 24) or ((d[at + 1].toLong() and 0xFF) shl 16) or
             ((d[at + 2].toLong() and 0xFF) shl 8) or (d[at + 3].toLong() and 0xFF)

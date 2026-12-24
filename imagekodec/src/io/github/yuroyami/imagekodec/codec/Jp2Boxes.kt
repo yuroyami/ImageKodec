@@ -86,11 +86,8 @@ internal object Jp2Boxes {
     }
 
     /** Whether [icc]'s data colour space (ICC.1 7.2.6) is that of a gray or an RGB image. */
-    private fun profileFits(icc: ByteArray, gray: Boolean): Boolean {
-        if (icc.size < 128) return false
-        val space = icc.copyOfRange(16, 20).decodeToString()
-        return if (gray) space == "GRAY" else space == "RGB "
-    }
+    private fun profileFits(icc: ByteArray, gray: Boolean): Boolean =
+        ColorChunks.profileSpace(icc) == if (gray) "GRAY" else "RGB "
 
     private fun type(name: String): ByteArray = name.encodeToByteArray()
 

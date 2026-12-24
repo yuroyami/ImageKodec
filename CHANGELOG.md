@@ -123,6 +123,10 @@ reviewable in the diff.
 - A small TIFF whose many strips or tiles all claim the same large part of the file is refused. Before,
   20,000 strips in a file of 4.25 MB took 23 seconds to decode, and old-style JPEG strips of this kind
   were joined to one stream in memory. Blocks that share their own data, as in blank pages, decode.
+- `encodeTiff` and `encodeJp2` write a gray picture with an RGB ICC profile as RGB, so that the colours
+  of the profile stay. This is the usual case of a black and white photo. Before, the TIFF held a profile
+  that does not describe its samples, and the JP2 file had none. A gray profile with a picture that has
+  colour throws `IllegalArgumentException`, as in `encodePng`. The same holds for the 16-bit calls (#263).
 - `readMetadata` finds the XMP and EXIF boxes of a JP2 file after a box whose length has 64 bits, which
   some writers use for the codestream. Before, it stopped at such a box (#259).
 - A JPEG 2000 file with subsampled chroma whose image starts at an odd position on the reference grid,

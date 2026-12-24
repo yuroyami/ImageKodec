@@ -24,6 +24,9 @@ import io.github.yuroyami.imagekodec.internal.flate.Zlib
  * palette and RGB samples; [encodeCmyk] writes CMYK separations (photometric 5, InkSet 1).
  * Pages after the first are chained, each marked as a page of a multi-page file with its
  * PageNumber.
+ *
+ * An ICC profile fixes the channels of the samples beside it, so by default a gray page with an RGB
+ * profile is written as RGB (#263).
  */
 internal object TiffEncoder {
     private const val BYTE = 1
@@ -66,12 +69,14 @@ internal object TiffEncoder {
 
     fun encode(pages: List<KiteBitmap>, options: TiffEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray {
         require(pages.isNotEmpty()) { "a TIFF needs at least one page" }
-        return write(pages.map { page(it, options, cancel) }, options, metadata, cancel)
+        val space = ColorChunks.profileSpace(metadata.icc)
+        return write(pages.map { page(it, options, space, cancel) }, options, metadata, cancel)
     }
 
     fun encode16(pages: List<KiteBitmap16>, options: TiffEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray {
         require(pages.isNotEmpty()) { "a TIFF needs at least one page" }
-        return write(pages.map { page(it, options) }, options, metadata, cancel)
+        val space = ColorChunks.profileSpace(metadata.icc)
+        return write(pages.map { page(it, options, space) }, options, metadata, cancel)
     }
 
     /** CMYK ink, four samples a pixel from no ink (0) to full, as TIFF 6.0 section 16 stores it with InkSet 1. */
@@ -103,7 +108,22 @@ internal object TiffEncoder {
 
     private val FAX = setOf(TiffCompression.CcittG4, TiffCompression.CcittG3)
 
-    private fun page(b: KiteBitmap, options: TiffEncodeOptions, cancel: (() -> Unit)?): Page {
+    /**
+     * Whether a page is written in one gray channel: as [photometric] asks, or, when it is null or
+     * Auto, for a page that [allGray] says is gray, unless the profile's colour [space] is RGB.
+     */
+    private inline fun inGray(photometric: TiffPhotometric?, space: String?, allGray: () -> Boolean): Boolean {
+        val gray = when (photometric) {
+            TiffPhotometric.Gray -> true
+            TiffPhotometric.Rgb, TiffPhotometric.Palette -> false
+            else -> space != "RGB " && allGray()
+        }
+        require(!gray || space != "RGB ") { "TIFF: an RGB ICC profile cannot describe gray samples, which TiffPhotometric.Gray asks for" }
+        require(gray || space != "GRAY") { "TIFF: a gray ICC profile cannot describe samples of colour" }
+        return gray
+    }
+
+    private fun page(b: KiteBitmap, options: TiffEncodeOptions, space: String?, cancel: (() -> Unit)?): Page {
         val px = b.argb
         val compression = options.compression
         val photometric = when (options.photometric) {
@@ -120,11 +140,7 @@ internal object TiffEncoder {
                 "TIFF: JPEG codes gray or colour samples, not $photometric"
             }
             require(!b.hasTransparency()) { "TIFF: JPEG cannot hold alpha, and the ${b.width}x${b.height} page has some" }
-            val gray = when (photometric) {
-                TiffPhotometric.Gray -> true
-                TiffPhotometric.Rgb -> false
-                else -> px.all { isGray(it) }
-            }
+            val gray = inGray(photometric, space) { px.all { isGray(it) } }
             // The JPEG encoder converts to YCbCr itself, so the rows are never asked for.
             return Page(b.width, b.height, 8, if (gray) 1 else 3, if (gray) 1 else 6, false) { _, _ -> }.apply {
                 jpegSource = b
@@ -137,13 +153,12 @@ internal object TiffEncoder {
                 val stride = (b.width + 7) / 8
                 Page(b.width, b.height, 1, 1, 0, false) { y, out -> packed.copyInto(out, 0, y * stride, (y + 1) * stride) }
             }
-            TiffPhotometric.Palette -> palettePage(b)
+            TiffPhotometric.Palette -> {
+                inGray(photometric, space) { false }
+                palettePage(b)
+            }
             else -> {
-                val gray = when (photometric) {
-                    TiffPhotometric.Gray -> true
-                    TiffPhotometric.Rgb -> false
-                    else -> px.all { isGray(it) }
-                }
+                val gray = inGray(photometric, space) { px.all { isGray(it) } }
                 val alpha = b.hasTransparency()
                 Page(b.width, b.height, 8, (if (gray) 1 else 3) + (if (alpha) 1 else 0), if (gray) 1 else 2, alpha) { y, out ->
                     var o = 0
@@ -164,6 +179,13 @@ internal object TiffEncoder {
     }
 
     private fun isGray(p: Int): Boolean = ((p ushr 16) and 0xFF) == ((p ushr 8) and 0xFF) && ((p ushr 8) and 0xFF) == (p and 0xFF)
+
+    /** Whether red, green and blue are equal in every pixel of [b], which has at least three channels. */
+    private fun equalColours(b: KiteBitmap16): Boolean {
+        val s = b.samples
+        for (i in s.indices step b.channels) if (s[i] != s[i + 1] || s[i] != s[i + 2]) return false
+        return true
+    }
 
     /** BT.601 luma in 256ths, rounded; a gray pixel keeps its level, since the weights sum to 256. */
     private fun luma(r: Int, g: Int, b: Int): Int = (77 * r + 150 * g + 29 * b + 128) ushr 8
@@ -198,7 +220,7 @@ internal object TiffEncoder {
         }.apply { colorMap = IntArray(1 shl bits) { if (it < colours.size) colours[it] else 0 } }
     }
 
-    private fun page(b: KiteBitmap16, options: TiffEncodeOptions): Page {
+    private fun page(b: KiteBitmap16, options: TiffEncodeOptions, space: String?): Page {
         require(options.compression !in FAX && options.compression != TiffCompression.Jpeg) {
             "TIFF: ${options.compression} cannot hold 16-bit samples"
         }
@@ -208,11 +230,8 @@ internal object TiffEncoder {
         val ch = b.channels
         val s = b.samples
         val alpha = ch == 2 || ch == 4
-        val gray = when (options.photometric) {
-            TiffPhotometric.Gray -> true
-            TiffPhotometric.Rgb -> false
-            else -> ch <= 2
-        }
+        // Auto keeps the bitmap's channels, but a gray profile needs one, which equal samples can give.
+        val gray = inGray(options.photometric, space) { ch <= 2 || space == "GRAY" && equalColours(b) }
         val spp = (if (gray) 1 else 3) + (if (alpha) 1 else 0)
         if (gray == ch <= 2) {
             return Page(b.width, b.height, 16, spp, if (gray) 1 else 2, alpha) { y, out ->
@@ -377,7 +396,8 @@ internal object TiffEncoder {
                     long(out, 1)
                 }
             }
-            metadata.icc?.let { bytes(34675, UNDEFINED, it) }
+            // An RGB profile does not describe the one channel of a bi-level page, whose black and white need none.
+            metadata.icc?.takeUnless { page.photometric == 0 && ColorChunks.profileSpace(it) == "RGB " }?.let { bytes(34675, UNDEFINED, it) }
             if (index == 0) metadata.xmp?.let { bytes(700, BYTE, it.encodeToByteArray()) }
             // The EXIF block's descriptive tags join the first page's directory, in place of the
             // writer's own resolution, and its EXIF and GPS directories hang from it (#186).

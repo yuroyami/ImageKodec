@@ -38,32 +38,35 @@ public enum class TiffCompression {
 public enum class TiffPhotometric {
     /**
      * Gray (photometric 1) when every pixel is gray, RGB (photometric 2) otherwise, as the calls
-     * without options write; bi-level with a CCITT compression.
+     * without options write; bi-level with a CCITT compression. An ICC profile in the metadata
+     * describes the channels of the samples, so with an RGB profile a gray page is written as RGB, and
+     * a gray profile refuses a page with colour (#263).
      */
     Auto,
 
     /**
      * One bit a pixel, WhiteIsZero (photometric 0) as fax files are. A pixel is black when its luma
      * (BT.601 weights), laid over white by its alpha, is below half, as [ImageKodec.encodeCcitt]
-     * decides, so this is lossy for anything but a black and white page.
+     * decides, so this is lossy for anything but a black and white page. An RGB profile does not
+     * describe its one channel and is left out.
      */
     BiLevel,
 
     /**
      * One sample a pixel, BlackIsZero (photometric 1). A pixel that is not gray is stored as its
      * luma, `(77 R + 150 G + 29 B + 128) / 256` (BT.601 weights in eighths of a level), so a gray
-     * page is kept exactly.
+     * page is kept exactly. Refused with an RGB profile in the metadata.
      */
     Gray,
 
     /**
      * A palette (photometric 3) of the page's colours in the order they first appear, at 1, 2, 4
      * or 8 bits a pixel, the fewest that hold them. Lossless; needs an opaque page of at most 256
-     * colours.
+     * colours. Refused with a gray profile in the metadata.
      */
     Palette,
 
-    /** Red, green and blue (photometric 2), even for a gray page. */
+    /** Red, green and blue (photometric 2), even for a gray page. Refused with a gray profile in the metadata. */
     Rgb,
 }
 

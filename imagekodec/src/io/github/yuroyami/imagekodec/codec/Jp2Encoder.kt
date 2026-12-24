@@ -97,17 +97,25 @@ internal object Jp2Encoder {
 
     // ---- entry points ---------------------------------------------------------------------------
 
+    /**
+     * Whether the image is coded in one gray channel: when [allGray] says that it can be, unless the
+     * file holds an RGB profile, which describes three (#263). A bare codestream holds no profile.
+     */
+    private inline fun inGray(options: Jp2EncodeOptions, metadata: ImageMetadata, allGray: (space: String?) -> Boolean): Boolean {
+        val space = if (options.codestreamOnly) null else ColorChunks.profileSpace(metadata.icc)
+        val gray = space != "RGB " && allGray(space)
+        require(gray || space != "GRAY") { "JPEG 2000: a gray ICC profile cannot describe a picture with colour" }
+        return gray
+    }
+
     fun encode(bitmap: KiteBitmap, options: Jp2EncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray {
         val precision = if (options.bitsPerSample == 0) 8 else options.bitsPerSample
         require(precision <= 8) { "bitsPerSample of a KiteBitmap must be at most 8, was ${options.bitsPerSample}" }
         val argb = bitmap.argb
-        var gray = true
-        var alpha = false
-        for (p in argb) {
-            val r = (p ushr 16) and 0xFF
-            if (r != (p ushr 8) and 0xFF || r != p and 0xFF) gray = false
-            if (p ushr 24 != 0xFF) alpha = true
+        val gray = inGray(options, metadata) {
+            argb.all { p -> ((p ushr 16) and 0xFF).let { r -> r == (p ushr 8) and 0xFF && r == p and 0xFF } }
         }
+        val alpha = argb.any { p -> p ushr 24 != 0xFF }
         val n = (if (gray) 1 else 3) + (if (alpha) 1 else 0)
         val max = (1 shl precision) - 1
         fun scaled(v: Int): Int = if (precision == 8) v else (v * max + 127) / 255
@@ -126,18 +134,25 @@ internal object Jp2Encoder {
 
     fun encode16(bitmap: KiteBitmap16, options: Jp2EncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray {
         val precision = if (options.bitsPerSample == 0) 16 else options.bitsPerSample
-        val n = bitmap.channels
+        val stored = bitmap.channels
         val max = (1 shl precision) - 1
         val samples = bitmap.samples
+        // The channels the bitmap has, but a gray profile needs one, which equal samples can give.
+        val gray = inGray(options, metadata) { space ->
+            stored <= 2 || space == "GRAY" && (samples.indices step stored).all { samples[it] == samples[it + 1] && samples[it] == samples[it + 2] }
+        }
+        val alpha = stored == 2 || stored == 4
+        val n = (if (gray) 1 else 3) + (if (alpha) 1 else 0)
         val count = bitmap.width * bitmap.height
         // 65535 * 32767 + 32767 still fits an Int, so the rounding needs no Long.
         val planes = Array(n) { c ->
+            val from = if (alpha && c == n - 1) stored - 1 else if (stored <= 2) 0 else c
             IntArray(count) { i ->
-                val s = samples[i * n + c].toInt() and 0xFFFF
+                val s = samples[i * stored + from].toInt() and 0xFFFF
                 if (precision == 16) s else (s * max + 32767) / 65535
             }
         }
-        return encodeImage(Image(bitmap.width, bitmap.height, precision, planes, n <= 2, n == 2 || n == 4), options, metadata, cancel)
+        return encodeImage(Image(bitmap.width, bitmap.height, precision, planes, gray, alpha), options, metadata, cancel)
     }
 
     // ---- the encode -----------------------------------------------------------------------------

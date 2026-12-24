@@ -193,7 +193,9 @@ val bmp4 = ImageKodec.encodeBmp(icon, BmpEncodeOptions(bitsPerPixel = 4, rle = t
   CCITT compression. `BiLevel` writes one bit a pixel, WhiteIsZero, black where the luma laid over
   white is below half, as `encodeCcitt` decides. `Gray` writes one sample, the luma of a colour
   pixel. `Palette` writes the page's colours at 1, 2, 4 or 8 bits, for an opaque page of at most
-  256 colours. `Rgb` writes three samples even for a gray page. Alpha goes along as an
+  256 colours. `Rgb` writes three samples even for a gray page. An ICC profile in the metadata describes
+  the channels of the samples (#263): with an RGB profile, `Auto` writes a gray page as RGB, `Gray` is
+  refused, and a bi-level page goes without the profile; a gray profile is refused with colour. Alpha goes along as an
   unassociated extra sample, except under a palette, bi-level or JPEG.
 - `encodeTiffCmyk` takes four ink samples a pixel, cyan, magenta, yellow and black, from no ink to
   full, at 8 bits in a `ByteArray` or 16 in a `ShortArray`, and writes photometric 5 with InkSet 1.
@@ -326,7 +328,7 @@ val bmp = ImageKodec.encodeBmp(upright, BmpEncodeOptions(), kept)    // ICC only
 | PNG | `eXIf` | `iTXt` `XML:com.adobe.xmp` | `iCCP` |
 | WebP | `EXIF` | `XMP ` | `ICCP` |
 | HEIC, AVIF | `Exif` item | `mime` item | `colr` `prof` |
-| JPEG 2000 (JP2) | UUID box `JpgTiffExif->JP2` | XMP UUID box | colour specification, when gray or RGB as the image |
+| JPEG 2000 (JP2) | UUID box `JpgTiffExif->JP2` | XMP UUID box | colour specification, when gray or RGB |
 | JPEG XL | `Exif` box | `xml ` box | the codestream |
 | TIFF | directories of the first page, rebuilt | tag 700 | tag 34675, every page |
 | JPEG XR | directories of the file, rebuilt | tag 0x02BC | tag 0x8773 |
@@ -536,9 +538,10 @@ ImageKodec.encodeJp2Wide(bitmap16, Jp2EncodeOptions(lossless = true, bitsPerSamp
   arithmetic coding bypass, context reset, termination on each pass, vertically causal contexts and
   segmentation symbols. `effort` 1 sizes layers from an estimate, 3 also tries each lossless tile without
   the colour transform.
-- A JP2 file carries the metadata: an ICC profile as its colour specification when the profile is gray
-  or RGB as the image is, the XMP packet in the UUID box that XMP assigns to JPEG 2000, and the EXIF
-  block in the UUID box exiftool reads. `readMetadata` reads all three back.
+- A JP2 file carries the metadata: a gray or RGB ICC profile as its colour specification, the XMP packet in the UUID box that XMP assigns to JPEG 2000, and the EXIF
+  block in the UUID box exiftool reads. `readMetadata` reads all three back. With an RGB profile a gray
+  picture is written as RGB, so that the profile describes its samples, and a gray profile is refused
+  for a picture with colour (#263).
 - On the photo scenes the files match `opj_compress` (OpenJPEG 2.5.0): within 0.05 dB PSNR at ratios
   10, 20 and 40, at most its size, and about 30 bytes smaller lossless. The encode takes about twice the
   time of `opj_compress`.

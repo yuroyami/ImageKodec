@@ -1032,6 +1032,8 @@ public object ImageKodec {
      * colour: decoding the result returns the exact same pixels.
      *
      * [metadata]'s ICC profile goes in InterColorProfile (tag 34675) and its XMP packet in tag 700.
+     * The profile describes the channels of the samples, so with an RGB profile
+     * [TiffPhotometric.Auto] writes a gray bitmap as RGB; see [TiffPhotometric] for the others (#263).
      * Its EXIF block is taken apart (#186): the descriptive tags of its IFD0 (make, model, date,
      * orientation, resolution and the like) join the page's directory in place of the writer's own
      * resolution, and its EXIF and GPS directories follow, rewritten little endian at new offsets,
@@ -1043,7 +1045,9 @@ public object ImageKodec {
      * @throws IllegalArgumentException if [options] do not fit [bitmap]: a CCITT compression with
      *   samples other than bi-level, or wider than 65536 pixels a strip or tile; JPEG with alpha or
      *   with bi-level or palette samples; a palette for a bitmap with alpha or more than 256
-     *   colours; or a JPEG strip of rows that is not a whole number of blocks
+     *   colours; a JPEG strip of rows that is not a whole number of blocks; or an ICC profile of
+     *   another colour space than the samples: a gray one with colour samples, or an RGB one with
+     *   [TiffPhotometric.Gray]
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeTiff(
@@ -1071,12 +1075,14 @@ public object ImageKodec {
     /**
      * Encode [bitmap] as a 16-bit TIFF as [options] says: none, PackBits, LZW or Deflate, strips or
      * tiles, gray or RGB samples. [TiffPhotometric.Auto] keeps the channels [bitmap] has, as
-     * [encodeTiff16] without options does. [TiffPhotometric.Rgb] repeats a gray sample three times,
+     * [encodeTiff16] without options does, except that an RGB profile in [metadata] makes a gray
+     * bitmap RGB, and a gray profile makes gray one whose red, green and blue are equal.
+     * [TiffPhotometric.Rgb] repeats a gray sample three times,
      * and [TiffPhotometric.Gray] takes the luma of a colour pixel. Alpha is kept. Metadata and
      * cancellation as [encodeTiff] with options.
      *
      * @throws IllegalArgumentException for a CCITT or JPEG compression, or bi-level or palette
-     *   samples, which have no 16-bit form
+     *   samples, which have no 16-bit form, or for a profile as [encodeTiff] with options does
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeTiff16(
@@ -1752,14 +1758,17 @@ public object ImageKodec {
      * gray, RGB otherwise, with an opacity channel, which a channel definition box (`cdef`)
      * describes, when any pixel carries alpha. A lossless file decodes to [bitmap] exactly.
      *
-     * A JP2 file carries [metadata]: the ICC profile as its colour specification when the profile
-     * is gray or RGB as the image is, else the enumerated sRGB or greyscale space; the XMP packet in
-     * the UUID box XMP assigns to JPEG 2000; and the EXIF block in the UUID box exiftool reads. A
+     * A JP2 file carries [metadata]: a gray or RGB ICC profile as its colour specification, and
+     * without one the enumerated sRGB or greyscale space, also in place of a profile of another space,
+     * CMYK say, which does not describe the image. A profile describes the channels of the samples, so
+     * with an RGB one a gray bitmap is written as RGB (#263). It also carries the XMP packet, in
+     * the UUID box XMP assigns to JPEG 2000, and the EXIF block, in the UUID box exiftool reads. A
      * bare codestream carries none of it. [cancellationCheck] runs before each tile and each
      * code-block, and what it throws comes out of this call as it is.
      *
      * @throws IllegalArgumentException if [options] asks more than 8 bits a sample of a [KiteBitmap],
-     *   or tiles so small that the image needs more than 65535 of them
+     *   or tiles so small that the image needs more than 65535 of them, or if a JP2 file of a bitmap
+     *   with colour is given a gray ICC profile
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeJp2(
@@ -1774,10 +1783,11 @@ public object ImageKodec {
      * 4 RGBA, at 16 bits a sample or at [Jp2EncodeOptions.bitsPerSample], each sample scaled to that
      * depth and rounded. Lossless, [decode16] returns the samples of a 16-bit file exactly, and those
      * of a shallower one as it widens them, so a bitmap [decode16] read from a 12-bit file comes back
-     * the same at 12 bits.
+     * the same at 12 bits. An RGB profile makes a gray bitmap RGB, and a gray one makes gray a
+     * bitmap whose red, green and blue are equal.
      *
      * @throws IllegalArgumentException if [options] asks tiles so small that the image needs more than
-     *   65535 of them
+     *   65535 of them, or for a gray ICC profile as [encodeJp2] does
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeJp2Wide(
