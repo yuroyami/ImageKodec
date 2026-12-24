@@ -29,13 +29,15 @@ final class io.github.yuroyami.imagekodec.coil/KiteImageDecoder : coil3.decode/D
     final suspend fun decode(): coil3.decode/DecodeResult // io.github.yuroyami.imagekodec.coil/KiteImageDecoder.decode|decode(){}[0]
 
     final class Factory : coil3.decode/Decoder.Factory { // io.github.yuroyami.imagekodec.coil/KiteImageDecoder.Factory|null[0]
-        constructor <init>(kotlin/Long = ..., io.github.yuroyami.imagekodec/ColorTarget = ...) // io.github.yuroyami.imagekodec.coil/KiteImageDecoder.Factory.<init>|<init>(kotlin.Long;io.github.yuroyami.imagekodec.ColorTarget){}[0]
+        constructor <init>(kotlin/Long = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Int = ...) // io.github.yuroyami.imagekodec.coil/KiteImageDecoder.Factory.<init>|<init>(kotlin.Long;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Int){}[0]
 
         final fun create(coil3.fetch/SourceFetchResult, coil3.request/Options, coil3/ImageLoader): coil3.decode/Decoder? // io.github.yuroyami.imagekodec.coil/KiteImageDecoder.Factory.create|create(coil3.fetch.SourceFetchResult;coil3.request.Options;coil3.ImageLoader){}[0]
 
         final object Companion { // io.github.yuroyami.imagekodec.coil/KiteImageDecoder.Factory.Companion|null[0]
             final const val DEFAULT_MAX_CACHEABLE_ANIMATION_BYTES // io.github.yuroyami.imagekodec.coil/KiteImageDecoder.Factory.Companion.DEFAULT_MAX_CACHEABLE_ANIMATION_BYTES|{}DEFAULT_MAX_CACHEABLE_ANIMATION_BYTES[0]
                 final fun <get-DEFAULT_MAX_CACHEABLE_ANIMATION_BYTES>(): kotlin/Long // io.github.yuroyami.imagekodec.coil/KiteImageDecoder.Factory.Companion.DEFAULT_MAX_CACHEABLE_ANIMATION_BYTES.<get-DEFAULT_MAX_CACHEABLE_ANIMATION_BYTES>|<get-DEFAULT_MAX_CACHEABLE_ANIMATION_BYTES>(){}[0]
+            final const val DEFAULT_MAX_PARALLELISM // io.github.yuroyami.imagekodec.coil/KiteImageDecoder.Factory.Companion.DEFAULT_MAX_PARALLELISM|{}DEFAULT_MAX_PARALLELISM[0]
+                final fun <get-DEFAULT_MAX_PARALLELISM>(): kotlin/Int // io.github.yuroyami.imagekodec.coil/KiteImageDecoder.Factory.Companion.DEFAULT_MAX_PARALLELISM.<get-DEFAULT_MAX_PARALLELISM>|<get-DEFAULT_MAX_PARALLELISM>(){}[0]
         }
     }
 }

@@ -117,6 +117,10 @@ request. It does not use the `crossfade` of a request.
 The decoder converts every image to sRGB, as the platform decoders of Coil do.
 `KiteImageDecoder.Factory(colorTarget = ColorTarget.Source)` keeps the samples as stored.
 
+One factory decodes at most 4 images at the same time, as the Android decoder of Coil does, because
+most formats hold the full-size pixels while they decode. The other requests wait.
+`KiteImageDecoder.Factory(maxParallelism = ...)` changes the limit.
+
 ### Animations and the memory cache
 
 `KiteAnimationImage` holds no playback state of its own, because the frame position lives in the

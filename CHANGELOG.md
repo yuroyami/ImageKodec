@@ -22,6 +22,8 @@ reviewable in the diff.
 - `HeifCodec.open(configuration, check)` and `HeifPictureCheck`, in the experimental HEIF codec
   interface. A codec session reports each picture before it decodes it, so that the core can refuse
   a picture larger than the first one. The default ignores the check (#199).
+- `KiteImageDecoder.Factory(maxParallelism = ...)` sets how many images one factory decodes at the
+  same time. Code compiled against an earlier version must be recompiled (#221).
 
 ### Changed
 
@@ -83,6 +85,8 @@ reviewable in the diff.
 - `KiteImage(data)` reports every failure of a decode to `onError`, an `OutOfMemoryError` included.
   Before, a failure that was not an `ImageDecodeException` ended the app. It arrives as the cause of
   an `ImageDecodeException` (#220).
+- `KiteImageDecoder` decoded as many images at once as Coil started, up to 64, so a grid of photos
+  could run out of memory. The decoders of one factory now decode at most 4 at a time (#221).
 
 ## [0.5.0] - 2026-12-14
 

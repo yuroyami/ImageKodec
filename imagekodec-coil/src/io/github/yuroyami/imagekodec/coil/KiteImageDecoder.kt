@@ -16,6 +16,8 @@ import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.downscaledTo
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okio.use
 
 /**
@@ -63,15 +65,29 @@ import okio.use
  * file that declares nothing, or sRGB, is not touched. Pass [ColorTarget.Source]
  * to [Factory] to keep the samples as stored.
  */
-public class KiteImageDecoder(
+public class KiteImageDecoder internal constructor(
     private val source: ImageSource,
     private val options: Options,
-    private val maxCacheableAnimationBytes: Long = Factory.DEFAULT_MAX_CACHEABLE_ANIMATION_BYTES,
-    private val colorTarget: ColorTarget = ColorTarget.Srgb(),
+    private val maxCacheableAnimationBytes: Long,
+    private val colorTarget: ColorTarget,
+    // The permits that the decoders of one factory share (#221).
+    private val permits: Semaphore,
 ) : Decoder {
 
+    public constructor(
+        source: ImageSource,
+        options: Options,
+        maxCacheableAnimationBytes: Long = Factory.DEFAULT_MAX_CACHEABLE_ANIMATION_BYTES,
+        colorTarget: ColorTarget = ColorTarget.Srgb(),
+    ) : this(source, options, maxCacheableAnimationBytes, colorTarget, Semaphore(1))
+
     override suspend fun decode(): DecodeResult {
+        // The read can wait for the disk, so it holds no permit.
         val bytes = source.source().use { it.readByteArray() }
+        return permits.withPermit { decode(bytes) }
+    }
+
+    private suspend fun decode(bytes: ByteArray): DecodeResult {
         val ctx = currentCoroutineContext()
         // EXIF orientation is applied, matching what Coil's own platform decoders
         // do: a decoder that quietly showed every portrait photo on its side would
@@ -153,11 +169,26 @@ public class KiteImageDecoder(
      *
      * [colorTarget]: the colour space every image of this factory decodes to.
      * sRGB by default; [ColorTarget.Source] keeps the samples as stored.
+     *
+     * [maxParallelism]: how many images this factory's decoders decode at the same
+     * time. Coil starts a decode for each request, up to 64 at once, and most formats
+     * hold the full-size pixels while they decode, so without a limit a grid of photos
+     * runs out of memory. A request over the limit waits, and leaves the queue when it
+     * is cancelled.
+     *
+     * @throws IllegalArgumentException if [maxParallelism] is less than 1
      */
-    public class Factory(
+    public class Factory @Throws(IllegalArgumentException::class) public constructor(
         private val maxCacheableAnimationBytes: Long = DEFAULT_MAX_CACHEABLE_ANIMATION_BYTES,
         private val colorTarget: ColorTarget = ColorTarget.Srgb(),
+        maxParallelism: Int = DEFAULT_MAX_PARALLELISM,
     ) : Decoder.Factory {
+
+        init {
+            require(maxParallelism >= 1) { "maxParallelism must be at least 1, was $maxParallelism" }
+        }
+
+        private val permits = Semaphore(maxParallelism)
 
         override fun create(
             result: SourceFetchResult,
@@ -197,7 +228,7 @@ public class KiteImageDecoder(
                 else -> sniffed == ImageFormat.TIFF || sniffed == ImageFormat.JP2
             }
             return if (claimed) {
-                KiteImageDecoder(result.source, options, maxCacheableAnimationBytes, colorTarget)
+                KiteImageDecoder(result.source, options, maxCacheableAnimationBytes, colorTarget, permits)
             } else {
                 null
             }
@@ -226,6 +257,9 @@ public class KiteImageDecoder(
              * screen-recording monsters fall back to re-decode-on-revisit.
              */
             public const val DEFAULT_MAX_CACHEABLE_ANIMATION_BYTES: Long = 64L * 1024 * 1024
+
+            /** Default [maxParallelism]: 4, as in Coil's own `BitmapFactoryDecoder`. */
+            public const val DEFAULT_MAX_PARALLELISM: Int = 4
         }
     }
 }

@@ -25,9 +25,10 @@ public final class io/github/yuroyami/imagekodec/coil/KiteImageDecoder$Factory :
 	public static final field $stable I
 	public static final field Companion Lio/github/yuroyami/imagekodec/coil/KiteImageDecoder$Factory$Companion;
 	public static final field DEFAULT_MAX_CACHEABLE_ANIMATION_BYTES J
+	public static final field DEFAULT_MAX_PARALLELISM I
 	public fun <init> ()V
-	public fun <init> (JLio/github/yuroyami/imagekodec/ColorTarget;)V
-	public synthetic fun <init> (JLio/github/yuroyami/imagekodec/ColorTarget;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (JLio/github/yuroyami/imagekodec/ColorTarget;I)V
+	public synthetic fun <init> (JLio/github/yuroyami/imagekodec/ColorTarget;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun create (Lcoil3/fetch/SourceFetchResult;Lcoil3/request/Options;Lcoil3/ImageLoader;)Lcoil3/decode/Decoder;
 }
 
