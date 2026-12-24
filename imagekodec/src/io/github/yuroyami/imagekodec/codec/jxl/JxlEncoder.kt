@@ -101,7 +101,9 @@ internal object JxlEncoder {
         val alpha = animation.frames.any { it.bitmap.hasTransparency() }
         val gray = animation.frames.all { fr -> fr.bitmap.argb.all { p -> ((p ushr 16) and 0xFF) == (p and 0xFF) && ((p ushr 8) and 0xFF) == (p and 0xFF) } }
         val pictures = animation.frames.map { JxlEncPicture.of(it.bitmap, alpha, gray) }
-        val durations = LongArray(animation.frames.size) { animation.frames[it].delayMillis.toLong() }
+        // A frame of no ticks is a layer that a decoder composes and never shows (18181-1 C.2), so a
+        // frame of 0 ms, as fast as possible, gets the shortest time a shown frame can have.
+        val durations = LongArray(animation.frames.size) { maxOf(1L, animation.frames[it].delayMillis.toLong()) }
         return encodePictures(pictures, durations, animation.loopCount, options, metadata, cancel)
     }
 

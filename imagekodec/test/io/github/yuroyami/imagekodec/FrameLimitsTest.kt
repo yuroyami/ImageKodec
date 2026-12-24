@@ -5,6 +5,7 @@ import io.github.yuroyami.imagekodec.codec.avif.AvifContainer
 import io.github.yuroyami.imagekodec.codec.avif.AvifProperty
 import io.github.yuroyami.imagekodec.internal.Budget
 import io.github.yuroyami.imagekodec.internal.FrameGuard
+import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -185,17 +186,37 @@ class FrameLimitsTest {
         assertEquals(2 * (frames - 1), calls)
     }
 
-    /** One shown frame after [hidden] frames that last no time, which blend into it unseen. */
-    private fun hiddenFramesJxl(hidden: Int): ByteArray {
-        val a = moving(16, 16, hidden + 1)
-        val frames = a.frames.mapIndexed { i, f -> KiteFrame(f.bitmap, if (i < hidden) 0 else 100, if (i < hidden) 0 else 10) }
-        return ImageKodec.encodeJxl(KiteAnimation(16, 16, frames, 0), JxlEncodeOptions(lossless = true))
-    }
+    /**
+     * One shown frame of 16 by 16 after 20 that last no time, which blend into it unseen. The encoder wrote
+     * it from delays of 0, and gives those a tick since #301, so the file is kept here.
+     */
+    private val hiddenFramesJxl: ByteArray = Base64.decode(
+        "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" +
+        "FmZ55dCkAM4MIDgNARerNxBJ6ViUAA",
+    )
 
     @Test
     fun jpegXlFramesThatAreNotShownCountAsWork() {
         val hidden = 20
-        val data = hiddenFramesJxl(hidden)
+        val data = hiddenFramesJxl
         assertEquals(1, ImageKodec.decodeAnimation(data).frames.size)
         Budget.limits = Budget.Limits(maxWork = 16L * 16 * 10)
         assertFailsWith<ImageTooLargeException> { ImageKodec.decodeAnimation(data) }
@@ -208,7 +229,7 @@ class FrameLimitsTest {
 
     @Test
     fun jpegXlFramesThatAreNotShownCanBeCancelled() {
-        val data = hiddenFramesJxl(5)
+        val data = hiddenFramesJxl
         var calls = 0
         ImageKodec.decodeAnimation(data, cancellationCheck = { calls++ })
         assertTrue(calls > 0, "the frames that are not shown never ran the cancellation check")

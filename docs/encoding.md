@@ -563,7 +563,8 @@ ImageKodec.encodeJxl(animation, JxlEncodeOptions(lossless = true))       // dela
   colours or fewer, and ANS with clustered distributions. A gray bitmap is coded as one channel,
   and alpha only when a pixel is not opaque.
 - An animation's frames share one header. A frame that differs from the one before only inside
-  a rectangle is coded as that rectangle over a saved copy of the frame before.
+  a rectangle is coded as that rectangle over a saved copy of the frame before. A delay of 0 is
+  written as 1 ms, because JPEG XL never shows a frame of no duration.
 - On the scenes of `PhotoScenes`, lossless files at effort 2 are 11 percent smaller than
   `cjxl -d 0 -e 7` of libjxl 0.7, and lossy files at effort 2 are 11 percent smaller at the
   SSIMULACRA 2 score of `cjxl -d 1 -e 7` and the same size at that of `-d 2.5`.

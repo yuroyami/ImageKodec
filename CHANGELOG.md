@@ -161,6 +161,8 @@ reviewable in the diff.
   as it did for other damage (#264).
 - `Jbig2Decoder` left the rows of a JBIG2 page of unknown height that no region reaches white, also
   when the page starts black (#273).
+- `encodeJxl` of an animation wrote a frame with a delay of 0 so that no decoder showed it. The frame now
+  gets the shortest delay JPEG XL shows, 1 ms (#301).
 
 ## [0.5.0] - 2026-12-14
 

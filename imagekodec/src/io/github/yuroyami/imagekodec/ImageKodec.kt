@@ -1832,9 +1832,10 @@ public object ImageKodec {
 
     /**
      * Encode [animation] as an animated JPEG XL: one frame for each of its frames, with its
-     * delay in ticks of a millisecond, and its play count (0 for forever). A frame that changes
-     * only a rectangle of the one before is coded as that rectangle over a saved copy of it.
-     * Lossy or lossless as [options] says (#179).
+     * delay in ticks of a millisecond, and its play count (0 for forever). A delay of 0 is written
+     * as 1 ms, because JPEG XL never shows a frame of no duration. A frame that changes only a
+     * rectangle of the one before is coded as that rectangle over a saved copy of it. Lossy or
+     * lossless as [options] says (#179).
      *
      * @throws IllegalArgumentException if a frame is not of the canvas's size, a delay is
      *   negative, the play count does not fit 32 bits, or a side is larger than 262144

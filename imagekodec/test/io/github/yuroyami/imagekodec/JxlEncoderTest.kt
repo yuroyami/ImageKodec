@@ -152,6 +152,24 @@ class JxlEncoderTest {
         for (i in 0 until 4) assertTrue(meanError(anim.frames[i].bitmap, lossy.frames[i].bitmap) <= 5.0, "lossy frame $i: ${meanError(anim.frames[i].bitmap, lossy.frames[i].bitmap)}")
     }
 
+    /** JPEG XL composes a frame of no duration and never shows it, so a delay of 0 must not become one (#301). */
+    @Test
+    fun framesOfNoDelayAreAllShown() {
+        fun frame(seed: Int, delay: Int) = KiteFrame(KiteBitmap(16, 16, IntArray(256) { (0xFF shl 24) or ((seed * 77 + it * 3) and 0xFFFFFF) }), delay, 0)
+        for (delays in listOf(listOf(0, 0, 0, 0, 0), listOf(0, 0, 40, 0, 40), listOf(40, 0))) {
+            val anim = KiteAnimation(16, 16, delays.mapIndexed(::frame), 0)
+            for (lossless in listOf(true, false)) {
+                val data = ImageKodec.encodeJxl(anim, JxlEncodeOptions(lossless = lossless))
+                assertEquals(delays.size, ImageKodec.probe(data).frameCount, "$delays, lossless $lossless")
+                val back = ImageKodec.decodeAnimation(data)
+                assertEquals(delays.size, back.frames.size, "$delays, lossless $lossless")
+                // The decoder gives a frame of 10 ms or less the 100 ms that browsers show it for.
+                assertEquals(delays.map { if (it == 0) 100 else it }, back.frames.map { it.delayMillis })
+                if (lossless) for (i in delays.indices) assertContentEquals(anim.frames[i].bitmap.argb, back.frames[i].bitmap.argb, "$delays, frame $i")
+            }
+        }
+    }
+
     @Test
     fun cancellationStopsTheEncode() {
         class Stop : RuntimeException()
