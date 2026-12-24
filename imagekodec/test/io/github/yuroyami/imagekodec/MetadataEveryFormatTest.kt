@@ -112,6 +112,79 @@ class MetadataEveryFormatTest {
         assertNull(ImageKodec.readMetadata(ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(), ImageMetadata(xmp = xmp))).exif)
     }
 
+    /**
+     * [tiff], a little-endian classic TIFF, as a BigTIFF in byte order [le] with the same directories:
+     * the pointers to directories and strips are LONG8 or IFD8, and what they point to stays where it
+     * was, 8 bytes further on. Strips hold single bytes, so they are the same in both orders.
+     */
+    internal fun bigTiff(tiff: ByteArray, le: Boolean): ByteArray {
+        fun get(at: Int, n: Int) = (0 until n).fold(0L) { v, i -> v or ((tiff[at + i].toLong() and 0xFF) shl (8 * i)) }
+        val out = ArrayList<Byte>()
+        fun put(v: Long, n: Int) = repeat(n) { out += (v ushr (8 * if (le) it else n - 1 - it)).toByte() }
+        repeat(2) { out += (if (le) 'I' else 'M').code.toByte() }
+        put(43, 2)
+        put(8, 2)
+        put(0, 2)
+        put(0, 8)
+        for (i in 8 until tiff.size) out += tiff[i]
+        fun directory(at: Int): Long {
+            // The directories and values this one leads to go out first, then the directory itself.
+            val entries = List(get(at, 2).toInt()) { i ->
+                val p = at + 2 + 12 * i
+                val tag = get(p, 2).toInt()
+                val type = get(p + 2, 2).toInt()
+                val count = get(p + 4, 4).toInt()
+                val pointer = tag == ExifDirectories.EXIF_IFD || tag == ExifDirectories.GPS_IFD || tag == ExifDirectories.INTEROP_IFD
+                val unit = when (type) { 3, 8 -> 2; 4, 5, 9, 10 -> 4; else -> 1 }
+                val length = count * if (type == 5 || type == 10) 8 else unit
+                val from = if (length <= 4) p + 8 else get(p + 8, 4).toInt()
+                val values = List(length / unit) { get(from + it * unit, unit) }
+                when {
+                    pointer -> Triple(tag, if (tag == ExifDirectories.GPS_IFD) 18 else 16, 1) to (listOf(directory(values[0].toInt())) to 8)
+                    tag == 273 -> Triple(tag, 16, count) to (values.map { it + 8 } to 8)
+                    else -> Triple(tag, type, count) to (values to unit)
+                }
+            }
+            val placed = entries.map { (_, value) ->
+                val (values, unit) = value
+                if (values.size * unit <= 8) null else out.size.toLong().also { for (v in values) put(v, unit) }
+            }
+            val here = out.size.toLong()
+            put(entries.size.toLong(), 8)
+            for ((i, e) in entries.withIndex()) {
+                val (head, value) = e
+                put(head.first.toLong(), 2)
+                put(head.second.toLong(), 2)
+                put(head.third.toLong(), 8)
+                val outside = placed[i]
+                if (outside != null) put(outside, 8) else {
+                    for (v in value.first) put(v, value.second)
+                    put(0, 8 - value.first.size * value.second)
+                }
+            }
+            put(0, 8)
+            return here
+        }
+        val first = directory(get(4, 4).toInt())
+        for (i in 0 until 8) out[8 + i] = (first ushr (8 * if (le) i else 7 - i)).toByte()
+        return out.toByteArray()
+    }
+
+    @Test
+    fun a_bigtiff_gives_the_metadata_of_the_tiff_it_was_made_from() {
+        val tiff = ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(), metadata)
+        val want = ImageKodec.readMetadata(tiff)
+        for (le in listOf(true, false)) {
+            val big = bigTiff(tiff, le)
+            assertContentEquals(bitmap.argb, ImageKodec.decode(big).argb, "the pixels, little endian $le")
+            val got = ImageKodec.readMetadata(big)
+            // The same bytes, so the block is a classic one.
+            assertContentEquals(assertNotNull(want.exif), got.exif, "the EXIF block, little endian $le")
+            assertEquals(xmp, got.xmp, "the XMP packet, little endian $le")
+            assertContentEquals(icc, got.icc, "the ICC profile, little endian $le")
+        }
+    }
+
     @Test
     fun jpeg_xr_rebuilds_the_exif_block_and_keeps_xmp_and_icc() {
         val jxr = ImageKodec.encodeJxr(bitmap, JxrEncodeOptions(lossless = true), metadata)
@@ -196,6 +269,8 @@ class MetadataEveryFormatTest {
     fun cut_and_damaged_files_never_throw() {
         val files = listOf(
             ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(), metadata),
+            bigTiff(ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(), metadata), le = true),
+            bigTiff(ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(), metadata), le = false),
             ImageKodec.encodeJxr(bitmap, JxrEncodeOptions(lossless = true), metadata),
             ImageKodec.encodeJxl(bitmap, JxlEncodeOptions(lossless = true), metadata),
             ImageKodec.encodeGif(bitmap, metadata),

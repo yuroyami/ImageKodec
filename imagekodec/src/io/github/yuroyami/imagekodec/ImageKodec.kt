@@ -1610,9 +1610,11 @@ public object ImageKodec {
      *
      * A TIFF or JPEG XR file has no EXIF block of its own: its first directory points to EXIF and GPS
      * directories, and the block given is built of those and of the directory's descriptive tags,
-     * little endian, and only when it points to either. A JPEG XL file gives its `Exif` and `xml `
-     * boxes, also from a Brotli-compressed `brob` box, and the profile of its codestream. A GIF
-     * gives its XMP and ICC application extensions, and a BMP the profile of a BITMAPV5HEADER.
+     * little endian, and only when it points to either. A BigTIFF gives what a TIFF of the same
+     * directories gives, the block in the classic form that every reader takes. A JPEG XL file gives
+     * its `Exif` and `xml ` boxes, also from a Brotli-compressed `brob` box, and the profile of its
+     * codestream. A GIF gives its XMP and ICC application extensions, and a BMP the profile of a
+     * BITMAPV5HEADER.
      *
      * A file of another format, or one that has none, gives empty metadata; a damaged segment, chunk
      * or box is left out.

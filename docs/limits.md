@@ -43,9 +43,9 @@ ImageKodec does not do, and the bounds it puts on hostile input.
 - `readMetadata` reads the EXIF block, XMP packet and ICC profile of JPEG, PNG, WebP, HEIC, AVIF,
   JPEG 2000, TIFF, JPEG XL, JPEG XR, GIF and BMP files (#186). It never throws: a damaged segment,
   chunk, box or directory is left out. It reads IPTC and Photoshop resources of no format, and the
-  metadata of a TIFF's first page only. A BigTIFF gives none.
+  metadata of a TIFF's first page only.
 - A TIFF or JPEG XR file holds EXIF as directories of its own, so the block `readMetadata` gives is
-  rebuilt from them, little endian, without the thumbnail directory (IFD1), and only when the file
+  rebuilt from them, little endian and in the classic TIFF form, also from a BigTIFF, without the thumbnail directory (IFD1), and only when the file
   points to an EXIF or GPS directory. Writing one into those formats takes the same directories
   apart. Values are copied as their types say, so a maker note with offsets of its own points to the
   wrong place once moved. A hostile directory whose values overlap stops being copied at twice the

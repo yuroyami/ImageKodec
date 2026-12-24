@@ -90,6 +90,9 @@ class MetadataExifToolOracleTest {
             Triple("avif", ImageKodec.encodeAvif(bitmap, HeifEncodeOptions(lossless = true, effort = 1, orientation = Orientation.Rotate90), metadata), "exif"),
             Triple("tif", ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(), metadata), "exif"),
             Triple("pages.tif", ImageKodec.encodeTiff(listOf(bitmap, bitmap), TiffEncodeOptions(compression = TiffCompression.Lzw), metadata), "exif"),
+            // No encoder here writes a BigTIFF, and ExifTool only reads one: this holds the files of MetadataEveryFormatTest to it.
+            Triple("big.tif", MetadataEveryFormatTest().bigTiff(ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(), metadata), le = true), "big"),
+            Triple("big-be.tif", MetadataEveryFormatTest().bigTiff(ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(), metadata), le = false), "big"),
             Triple("jxr", ImageKodec.encodeJxr(bitmap, JxrEncodeOptions(lossless = true), metadata), "jxr"),
             Triple("gif", ImageKodec.encodeGif(bitmap, metadata), "none"),
             Triple("bmp", ImageKodec.encodeBmp(bitmap, BmpEncodeOptions(), metadata), "none"),
@@ -110,6 +113,11 @@ class MetadataExifToolOracleTest {
             val got = exifTags(f)
             when (exif) {
                 "exif" -> assertEquals(want, got, "$name: the EXIF tags")
+                // In a BigTIFF, ExifTool names the tags of the GPS and Interoperability directories by the table of the EXIF one.
+                "big" -> {
+                    fun own(tags: Map<String, String>) = tags.filterKeys { !it.startsWith("GPS") && !it.startsWith("Interop") }
+                    assertEquals(own(want), own(got), "$name: the EXIF tags")
+                }
                 // JPEG XR keeps the text tags of IFD0 and its own resolution, and the orientation in
                 // its Transformation tag (T.832 Table A.4): 4 is a turn of 90 degrees clockwise.
                 "jxr" -> {
@@ -122,6 +130,21 @@ class MetadataExifToolOracleTest {
             report.append("$name: ICC ${profile.size} B, XMP ${if (name == "bmp") "-" else "ok"}, EXIF tags ${got.size}\n")
         }
         println(report)
+    }
+
+    /** libtiff copies the profile and the XMP packet, but no EXIF directory. */
+    @Test
+    fun readMetadataReadsWhatTiffcpWrites() {
+        val icc = ready("tiffcp")
+        val tiff = file("classic.tif", ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(), ImageMetadata(xmp = MetadataFixtures.XMP, icc = icc)))
+        for (order in listOf("-L", "-B")) {
+            val big = File(dir, "tiffcp$order.tif")
+            run(Tools.require("tiffcp").path, "-8", order, tiff.path, big.path)
+            val m = ImageKodec.readMetadata(big.readBytes())
+            assertContentEquals(icc, m.icc, "$order: the ICC profile")
+            assertContentEquals(icc, exiftool("-b", "-ICC_Profile", big.path), "$order: ExifTool agrees")
+            assertEquals(exiftool("-b", "-XMP", big.path).decodeToString(), m.xmp.orEmpty(), "$order: the XMP packet")
+        }
     }
 
     /** What ExifTool writes into each fixture: EXIF tags of IFD0 and of the EXIF and GPS directories, an XMP title and the profile. */

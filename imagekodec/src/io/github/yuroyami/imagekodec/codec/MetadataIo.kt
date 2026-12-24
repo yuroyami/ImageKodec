@@ -50,7 +50,8 @@ internal object MetadataIo {
         data.size >= 12 && ascii(data, 0, 4) == "RIFF" && ascii(data, 8, 4) == "WEBP" -> readWebp(data)
         AvifContainer.heifFormat(data) != null -> readHeif(data)
         data.size >= 12 && be32(data, 0) == 12 && ascii(data, 4, 4) == "jP  " -> Jp2Boxes.read(data)
-        data.size >= 8 && (ascii(data, 0, 4) == "II*\u0000" || ascii(data, 0, 4) == "MM\u0000*") -> readTiff(data)
+        data.size >= 8 && (ascii(data, 0, 4) == "II*\u0000" || ascii(data, 0, 4) == "MM\u0000*") -> readTiff(data, big = false)
+        data.size >= 16 && (ascii(data, 0, 4) == "II+\u0000" || ascii(data, 0, 4) == "MM\u0000+") -> readTiff(data, big = true)
         data.size >= 8 && ascii(data, 0, 2) == "II" && (data[2].toInt() and 0xFF) == 0xBC -> readJxr(data)
         JxlContainer.isCodestream(data) || JxlContainer.isContainer(data) -> readJxl(data)
         data.size >= 13 && ascii(data, 0, 4) == "GIF8" -> readGif(data)
@@ -59,14 +60,13 @@ internal object MetadataIo {
     }
 
     /**
-     * The metadata of a TIFF file's first page (#186): XMP (tag 700) and InterColorProfile (tag
-     * 34675), and, when the page points to an EXIF or GPS directory, an EXIF block built of those
-     * directories and the descriptive tags of the page ([ExifDirectories.DESCRIPTIVE]).
+     * The metadata of the first page of a TIFF file, or a BigTIFF with [big] (#186): XMP (tag 700) and
+     * InterColorProfile (tag 34675), and, when the page points to an EXIF or GPS directory, an EXIF
+     * block built of those directories and the descriptive tags of the page
+     * ([ExifDirectories.DESCRIPTIVE]).
      */
-    private fun readTiff(data: ByteArray): ImageMetadata {
-        val little = data[0].toInt() == 0x49
-        val ifd0 = (if (little) le32(data, 4) else be32(data, 4)).toLong() and 0xFFFFFFFFL
-        val fields = ExifDirectories.read(data, little, ifd0, 0) ?: return ImageMetadata()
+    private fun readTiff(data: ByteArray, big: Boolean): ImageMetadata {
+        val fields = ExifDirectories.read(data, data[0].toInt() == 0x49, big) ?: return ImageMetadata()
         val xmp = fields.firstOrNull { it.tag == 700 && (it.type == 1 || it.type == 7) }?.value?.decodeToString()
         val icc = fields.firstOrNull { it.tag == 34675 && (it.type == 7 || it.type == 1) }?.value
         val exif = exifOf(fields.filter { it.tag in ExifDirectories.DESCRIPTIVE }, fields)
@@ -79,7 +79,7 @@ internal object MetadataIo {
      * text tags and the orientation its Transformation tag gives.
      */
     private fun readJxr(data: ByteArray): ImageMetadata {
-        val fields = ExifDirectories.read(data, true, le32(data, 4).toLong() and 0xFFFFFFFFL, 0) ?: return ImageMetadata()
+        val fields = ExifDirectories.read(data, little = true) ?: return ImageMetadata()
         val xmp = fields.firstOrNull { it.tag == 0x02BC }?.value?.decodeToString()
         val icc = fields.firstOrNull { it.tag == 0x8773 }?.value
         val text = fields.filter { it.tag in JxrContainerWriter.TEXT_TAGS && it.type == 2 }
