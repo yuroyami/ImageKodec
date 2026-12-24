@@ -70,4 +70,11 @@ class TiffBlocksOracleTest {
             assertAsLibtiff(TiffBlocksTest().overfullStrip(compression), "compression $compression, 300 rows for 10")
         }
     }
+
+    @Test
+    fun oneSampleFormatForThreeSamplesMatchesLibtiff() {
+        assumeTrue("tiff2rgba not installed", Tools.hasAll("tiff2rgba"))
+        val page = TiffBlocksTest().wholePage(1)
+        assertAsLibtiff(tiffFile(TiffPage(page.tags + (339 to listOf(1)), page.strips)), "SampleFormat 1")
+    }
 }

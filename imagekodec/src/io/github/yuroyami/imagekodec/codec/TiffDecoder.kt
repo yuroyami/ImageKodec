@@ -298,7 +298,9 @@ internal object TiffDecoder {
         val bits = bitsEntry[0].toInt()
         if (bitsEntry.any { it != bits.toLong() }) err("heterogeneous bits per sample")
         if (bits < 1) err("$bits bits per sample")
-        val sampleFormats = optionalValues(339, "SampleFormat", 3, spp.toLong()) ?: longArrayOf(1)
+        // One value in place of one a sample is a common shortcut, which libtiff reads as the format of all.
+        val oneFormat = entries[339]?.count == 1L
+        val sampleFormats = optionalValues(339, "SampleFormat", 3, if (oneFormat) 1 else spp.toLong()) ?: longArrayOf(1)
         val format = sampleFormat(sampleFormats.toList())
         sampleRefusal(bits, format, photometric, compression)?.let { throw UnsupportedImageException("TIFF: $it is not supported") }
         predictorRefusal(predictor, bits, format, compression)?.let { throw UnsupportedImageException("TIFF: $it is not supported") }

@@ -127,6 +127,8 @@ reviewable in the diff.
   and stray bytes between segments no longer throw. Blocks that are not in the file are mid-gray in a
   baseline file, softer in a progressive one, and in drifting colours in a sequential file with
   arithmetic coding. `repackJpeg` still leaves a file without its end marker unchanged (#209).
+- A TIFF whose SampleFormat tag holds one value for all samples decodes, and `probe` reads it. libtiff
+  and Pillow read such files. Before, both calls refused it (#261).
 - A TIFF strip or tile that unpacks to more bytes than its rows need decodes, and the rest is
   ignored, as libtiff does. Some writers fill the last strip to the full strip height. Before, Deflate,
   LZMA and Zstandard strips of this kind were refused (#260).

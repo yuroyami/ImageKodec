@@ -69,11 +69,23 @@ class TiffExtendedTest {
     }
 
     @Test
+    fun oneSampleFormatStandsForEverySample() {
+        for (samples in listOf(3, 4)) for (format in listOf(1, 2, 3, 4)) {
+            val stored = if (format == 3) intArrayOf(0, 0x3400, 0x3800, 0x3C00) else intArrayOf(0x8000, 0xC000, 0, 0x7FFF)
+            val all = sampleFormatTiff(IntArray(samples) { format }, samples = samples, stored = stored)
+            val one = sampleFormatTiff(intArrayOf(format), samples = samples, stored = stored)
+            assertTrue(ImageKodec.probe(one).isDecodable)
+            assertTrue(ImageKodec.decode16(all).samples.contentEquals(ImageKodec.decode16(one).samples), "$samples samples, format $format")
+        }
+        assertFalse(ImageKodec.probe(sampleFormatTiff(intArrayOf(5), samples = 3)).isDecodable)
+    }
+
+    @Test
     fun malformedSampleFormatsAreDecodeFaults() {
         for (bytes in listOf(
             sampleFormatTiff(intArrayOf(1), type = 1), sampleFormatTiff(intArrayOf(1), type = 4),
             sampleFormatTiff(intArrayOf()), sampleFormatTiff(intArrayOf(1, 1)),
-            sampleFormatTiff(intArrayOf(1), samples = 3),
+            sampleFormatTiff(intArrayOf(1, 1), samples = 3), sampleFormatTiff(intArrayOf(1, 1, 1, 1), samples = 3),
         )) {
             assertFailsWith<ImageDecodeException> { ImageKodec.decode(bytes) }
             assertFailsWith<ImageDecodeException> { ImageKodec.probe(bytes) }

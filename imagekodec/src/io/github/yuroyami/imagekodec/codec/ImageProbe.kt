@@ -490,8 +490,8 @@ internal object ImageProbe {
         if (referenceOffset >= 0 && (photometric == 2 || photometric == 6)) {
             TiffReferenceBlackWhite.read(data, le, referenceType, referenceCount, referenceOffset)
         }
-        if (sampleFormats != null && sampleFormats.size != spp) {
-            throw ImageDecodeException("TIFF: SampleFormat requires $spp values, got ${sampleFormats.size}")
+        if (sampleFormats != null && sampleFormats.size != 1 && sampleFormats.size != spp) {
+            throw ImageDecodeException("TIFF: SampleFormat requires 1 or $spp values, got ${sampleFormats.size}")
         }
         val sampleFormat = TiffDecoder.sampleFormat(sampleFormats?.map { it.toLong() } ?: listOf(1L))
         val reason = tiffUnsupported(bits, compression, photometric, predictor, sampleFormat)
