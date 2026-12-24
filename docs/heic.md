@@ -174,7 +174,7 @@ What the file holds:
   primaries and transfer unspecified. A gray bitmap codes luma alone (4:0:0).
 - 4:2:0 chroma is the mean of each 2 by 2 block, centred between its luma samples, where the
   decoder's bilinear upsampling expects it. A subsampled picture of odd size codes one more column
-  or row, repeating the last, and a `clap` box crops it.
+  or row, repeating the last, and a `clap` box crops it. A grid's output size is even in the same way.
 - A bitmap with any alpha below 255 gets an alpha auxiliary image: a 4:0:0 picture in full range,
   straight, with `auxC` `urn:mpeg:hevc:2015:auxid:1` and an `auxl` reference, coded at the same
   quality. A grid's alpha is a grid of the same layout.

@@ -252,13 +252,15 @@ internal object HeifEncode {
             val prof = icc?.let { box("colr", "prof".encodeToByteArray() + it) }
             val channels = if (gray) 1 else 3
             val geometry = orientation(options.orientation)
+            // A subsampled picture of odd size codes one more column or row and crops it with 'clap'. MIAF (ISO/IEC
+            // 23000-22, 7.3.11.4.2) asks the same even size of a grid's output, and libavif refuses a grid without it (#242).
+            val cw = (source.width + subX) shr subX shl subX
+            val ch = (source.height + subY) shr subY shl subY
+            require(cw.toLong() * ch <= Budget.MAX_PIXELS) { "HEIF: a picture of ${source.width} by ${source.height}, coded as $cw by $ch, passes the size a reader accepts" }
+            val crop = if (cw != source.width || ch != source.height) clap(source.width, source.height, cw, ch) else null
             if (tile == null) {
-                // A subsampled picture of odd size codes one more column or row and crops it with 'clap'.
-                val cw = (source.width + subX) shr subX shl subX
-                val ch = (source.height + subY) shr subY shl subY
                 val coded = code(maker.colour(0, 0, cw, ch), colour)
                 brands += coded.brand
-                val crop = if (cw != source.width || ch != source.height) clap(source.width, source.height, cw, ch) else null
                 val props = configured(coded) + listOf(ispe(cw, ch) to false, pixi(channels, depth) to false, nclx to false) +
                     listOfNotNull(prof?.let { it to false }, crop?.let { it to true }) + geometry
                 val id = heif.addItem(encoder.itemType, coded.data, props)
@@ -272,21 +274,22 @@ internal object HeifEncode {
                 }
                 return id
             }
-            val columns = (source.width + tile - 1) / tile
-            val rows = (source.height + tile - 1) / tile
-            val description = gridDescription(rows, columns, source.width, source.height)
+            val columns = (cw + tile - 1) / tile
+            val rows = (ch + tile - 1) / tile
+            val description = gridDescription(rows, columns, cw, ch)
             val tileProps = listOf(ispe(tile, tile) to false, pixi(channels, depth) to false, nclx to false) + listOfNotNull(prof?.let { it to false })
             // The grid's own properties: its output size, then its colour, then its geometry (MIAF, ISO/IEC 23000-22, orders
             // clean aperture, rotation, mirror). libheif 1.17.6 converts a grid by its tiles' colour, so the tiles
             // carry the same 'colr' boxes, stored once.
-            val gridProps = listOf(ispe(source.width, source.height) to false, pixi(channels, depth) to false, nclx to false) +
-                listOfNotNull(prof?.let { it to false }) + geometry
+            val gridProps = listOf(ispe(cw, ch) to false, pixi(channels, depth) to false, nclx to false) +
+                listOfNotNull(prof?.let { it to false }, crop?.let { it to true }) + geometry
             val id = heif.addItem("grid", description, gridProps, inIdat = true)
             val tiles = codeTiles(rows * columns) { k -> code(maker.colour((k % columns) * tile, (k / columns) * tile, tile, tile), colour) }
             val tileIds = IntArray(tiles.size) { k -> heif.addItem(encoder.itemType, tiles[k].data, configured(tiles[k]) + tileProps, hidden = true) }
             heif.reference("dimg", id, tileIds)
             if (source.alpha) {
-                val alphaGrid = heif.addItem("grid", description, listOf(ispe(source.width, source.height) to false, pixi(1, depth) to false, auxC() to false), hidden = true, inIdat = true)
+                val alphaGridProps = listOf(ispe(cw, ch) to false, pixi(1, depth) to false, auxC() to false) + listOfNotNull(crop?.let { it to true })
+                val alphaGrid = heif.addItem("grid", description, alphaGridProps, hidden = true, inIdat = true)
                 val alphaTiles = codeTiles(rows * columns) { k -> code(maker.alpha((k % columns) * tile, (k / columns) * tile, tile, tile), alphaParameters) }
                 val alphaIds = IntArray(alphaTiles.size) { k ->
                     heif.addItem(encoder.itemType, alphaTiles[k].data, configured(alphaTiles[k]) + listOf(ispe(tile, tile) to false, pixi(1, depth) to false), hidden = true)

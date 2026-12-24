@@ -213,6 +213,32 @@ class HeifEncodeTest {
         assertEquals(null, even.property<AvifProperty.CleanAperture>())
     }
 
+    /** MIAF 7.3.11.4.2 asks an even grid size in each subsampled direction, and libavif refuses a file without it (#242). */
+    @Test
+    fun aGridOfOddSizeIsEvenAndCroppedByItsCleanAperture() {
+        for ((w, h) in listOf(129 to 129, 129 to 130, 130 to 129, 130 to 130)) for (chroma in HeifChroma.entries) {
+            val name = "${w}x$h $chroma"
+            val file = ImageKodec.encodeHeic(photo(w, h, alpha = true), HeifEncodeOptions(chroma = chroma, tileSize = 64, orientation = Orientation.Transpose))
+            val codedW = if (chroma == HeifChroma.Yuv444) w else (w + 1) / 2 * 2
+            val codedH = if (chroma == HeifChroma.Yuv420) (h + 1) / 2 * 2 else h
+            val c = container(file)
+            val primary = c.items.getValue(c.primary!!)
+            val alpha = c.items.getValue(c.references.single { it.type == fourcc("auxl") }.from)
+            for (item in listOf(primary, alpha)) {
+                val grid = AvifGrid.read(c.itemData(item))
+                assertEquals(codedW to codedH, grid.width to grid.height, name)
+                val ispe = item.property<AvifProperty.Extent>()!!
+                assertEquals(codedW.toLong() to codedH.toLong(), ispe.width to ispe.height, name)
+                assertEquals(codedW != w || codedH != h, item.property<AvifProperty.CleanAperture>() != null, name)
+            }
+            val turns = primary.properties.filter { it is AvifProperty.CleanAperture || it is AvifProperty.Rotation || it is AvifProperty.Mirror }
+            assertTrue(turns[turns.size - 2] is AvifProperty.Rotation && turns.last() is AvifProperty.Mirror, "$name: the crop comes first")
+            val out = ImageKodec.decode(file)
+            assertEquals(w to h, out.width to out.height, name)
+            assertContentEquals(out.downscaledTo(w / 3, h / 3).argb, ImageKodec.decodeDownscaledTo(file, w / 3, h / 3).argb, "$name reduced")
+        }
+    }
+
     @Test
     fun aReversingTileRunnerWritesTheSameBytes() {
         val bitmap = photo(200, 90, alpha = true)

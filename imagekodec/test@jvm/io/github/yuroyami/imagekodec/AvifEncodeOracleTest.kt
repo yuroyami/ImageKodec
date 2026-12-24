@@ -13,8 +13,8 @@ import kotlin.test.assertTrue
  *
  * - libavif reads each one (`avifdec`, and `tools/avif_rgb.c`, which converts as libavif does with `avoidLibYUV`), to
  *   the RGB ImageKodec's decoder gives, within the bounds `AvifOracleTest` holds the decoder to: one level at 8 bits,
- *   136 at 16. The cases cover 4:2:0, 4:2:2, 4:4:4 and gray, 8, 10 and 12 bits, alpha, a `grid` with a thumbnail,
- *   one frame of AV1 tiles, and lossless, which libavif reads back to the source exactly.
+ *   136 at 16. The cases cover 4:2:0, 4:2:2, 4:4:4 and gray, 8, 10 and 12 bits, alpha, a `grid` with a thumbnail and
+ *   grids of odd size (#242), one frame of AV1 tiles, and lossless, which libavif reads back to the source exactly.
  * - libheif's `heif-convert` applies the clean aperture, rotation and mirror, on 4:4:4, within one level.
  * - `exiftool` reads the EXIF orientation, the XMP and the ICC profile back.
  *
@@ -126,6 +126,9 @@ class AvifEncodeOracleTest {
 
     private class Case(val name: String, val file: ByteArray, val exact: KiteBitmap? = null)
 
+    private fun grid(w: Int, h: Int, chroma: HeifChroma, alpha: Boolean = false): ByteArray =
+        ImageKodec.encodeAvif(photo(w, h, alpha), HeifEncodeOptions(quality = 80, chroma = chroma, tileSize = 64, effort = 1))
+
     private fun cases(): List<Case> = listOf(
         Case("4:2:0 8 bits, odd size", ImageKodec.encodeAvif(photo(65, 37), HeifEncodeOptions(quality = 80))),
         Case("4:4:4 8 bits with alpha", ImageKodec.encodeAvif(photo(64, 48, alpha = true), HeifEncodeOptions(quality = 80, chroma = HeifChroma.Yuv444))),
@@ -136,6 +139,12 @@ class AvifEncodeOracleTest {
         Case("12 bits 4:4:4 with alpha", ImageKodec.encodeAvif16(deep(48, 40, false, true), HeifEncodeOptions(quality = 70, bitDepth = 12, chroma = HeifChroma.Yuv444))),
         Case("12 bits 4:2:0", ImageKodec.encodeAvif16(deep(50, 30, false, false), HeifEncodeOptions(quality = 50, bitDepth = 12))),
         Case("grid with alpha and a thumbnail", ImageKodec.encodeAvif(photo(300, 200, alpha = true), HeifEncodeOptions(quality = 70, tileSize = 128, thumbnailSize = 64, effort = 1))),
+        Case("grid of 129x129 4:2:0 with alpha", grid(129, 129, HeifChroma.Yuv420, alpha = true)),
+        Case("grid of 129x130 4:2:0", grid(129, 130, HeifChroma.Yuv420)),
+        Case("grid of 130x129 4:2:0 with alpha", grid(130, 129, HeifChroma.Yuv420, alpha = true)),
+        Case("grid of 129x129 4:2:2", grid(129, 129, HeifChroma.Yuv422)),
+        Case("grid of 129x130 4:2:2 with alpha", grid(129, 130, HeifChroma.Yuv422, alpha = true)),
+        Case("grid of 130x129 4:2:2", grid(130, 129, HeifChroma.Yuv422)),
         Case("AV1 tiles: one frame 4160 wide", ImageKodec.encodeAvif(photo(4160, 24), HeifEncodeOptions(quality = 60, tileSize = null, effort = 1))),
         Case("lossless 8 bits", ImageKodec.encodeAvif(photo(57, 33), HeifEncodeOptions(lossless = true)), exact = photo(57, 33)),
         Case("lossless 8 bits with alpha", ImageKodec.encodeAvif(photo(31, 20, alpha = true), HeifEncodeOptions(lossless = true)), exact = photo(31, 20, alpha = true)),
