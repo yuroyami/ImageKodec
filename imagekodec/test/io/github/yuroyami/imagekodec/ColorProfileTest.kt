@@ -117,6 +117,10 @@ class ColorProfileTest {
         val cases = listOf(
             chunk("iCCP", "x".encodeToByteArray() + byteArrayOf(0, 0) + byteArrayOf(1, 2, 3)),          // not zlib
             chunk("iCCP", "x".encodeToByteArray() + byteArrayOf(0, 0) + Zlib.compress(icc.copyOf(icc.size - 1))), // length disagrees
+            chunk("iCCP", "x".encodeToByteArray() + byteArrayOf(0, 0) + Zlib.compress(icc + 0)),                  // longer than it says
+            chunk("iCCP", "x".encodeToByteArray() + byteArrayOf(0, 0) + Zlib.compress(be32(16 shl 20) + icc.copyOfRange(4, icc.size))),
+            chunk("iCCP", "x".encodeToByteArray() + byteArrayOf(0, 0) + Zlib.compress(be32(-1) + icc.copyOfRange(4, icc.size))),
+            chunk("iCCP", "x".encodeToByteArray() + byteArrayOf(0, 0) + Zlib.compress(byteArrayOf(0, 0, 1))),     // no whole length
             chunk("iCCP", byteArrayOf(0, 0) + Zlib.compress(icc)),                                         // no name
             chunk("sRGB", byteArrayOf(9)),
             chunk("gAMA", be32(0)),

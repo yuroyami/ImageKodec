@@ -119,7 +119,13 @@ internal object ImageProbe {
                 }
                 // Pixel data begins: everything we care about is legally before it.
                 "IDAT", "fdAT", "IEND" -> break@walk
-                "iCCP", "sRGB", "gAMA", "cHRM", "cICP", "cLLi", "mDCv" -> {
+                // Read in place: a copy of the chunk would be as large as the profile (#269).
+                "iCCP" -> {
+                    if (n > r.remaining) break@walk
+                    color.takeIccp(data, r.pos, r.pos + n)
+                    r.skip(n)
+                }
+                "sRGB", "gAMA", "cHRM", "cICP", "cLLi", "mDCv" -> {
                     if (n > r.remaining) break@walk
                     color.take(type, r.bytes(n))
                 }

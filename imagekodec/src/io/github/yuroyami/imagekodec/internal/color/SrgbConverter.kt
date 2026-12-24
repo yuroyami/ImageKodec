@@ -13,7 +13,9 @@ import io.github.yuroyami.imagekodec.RenderingIntent
  * [channels] is 1 for gray sources, read from a bitmap's red channel, 3 for RGB and 4 for CMYK,
  * which only [convertInk] takes. A matrix/TRC source keeps its [curves] and [matrix] apart, so
  * an 8-bit conversion runs as three table lookups, one matrix and one table lookup a sample;
- * any other goes through [toPcs] for each colour, remembered in a small cache.
+ * any other goes through [toPcs] for each colour, remembered in a small cache. A picture has
+ * millions of colours, so the steps write into arrays of the converter, which converts one
+ * colour at a time.
  *
  * With [narrow], the samples are in the narrow range of H.273's video, black at 16 and white
  * at 235 for 8 bits, at 4096 and 60160 for 16, and are stretched to full range first.
@@ -22,11 +24,17 @@ internal class SrgbConverter private constructor(
     val channels: Int,
     private val curves: Array<IccCurve>?,
     private val matrix: DoubleArray?,
-    private val toPcs: ((DoubleArray) -> DoubleArray)?,
+    private val toPcs: ToPcs?,
     pcsMatrix: DoubleArray,
     pcsOffset: DoubleArray,
     private val narrow: Boolean = false,
 ) {
+    /** A way from device values, 0 to 1 a channel, to D50 XYZ. */
+    private fun interface ToPcs {
+        /** Writes the XYZ of [device] into [xyz]. */
+        fun convert(device: DoubleArray, xyz: DoubleArray)
+    }
+
     /** An 8-bit sample as a device value, 0 to 1 over the sample's range. */
     private fun in8(v: Int): Double = if (narrow) (v - 16) / 219.0 else v / 255.0
 
@@ -37,28 +45,38 @@ internal class SrgbConverter private constructor(
     private val toLinear = ColorMath.multiply(ColorMath.D50_TO_SRGB, pcsMatrix)
     private val offset = ColorMath.apply(ColorMath.D50_TO_SRGB, pcsOffset)
 
-    /** [device], 0 to 1 a channel, as linear sRGB, unclamped. */
-    fun linear(device: DoubleArray): DoubleArray {
-        val xyz = toPcs?.invoke(device) ?: matrixPcs(curves!!, matrix, device)
-        val l = ColorMath.apply(toLinear, xyz)
-        return doubleArrayOf(l[0] + offset[0], l[1] + offset[1], l[2] + offset[2])
+    /** The colour under conversion, as XYZ and then as linear sRGB. */
+    private val color = DoubleArray(3)
+
+    /** [device], 0 to 1 a channel, as linear sRGB, unclamped, in an array that the next call overwrites. */
+    private fun linear(device: DoubleArray): DoubleArray {
+        val l = color
+        if (toPcs != null) toPcs.convert(device, l) else matrixPcs(curves!!, matrix, device, l)
+        ColorMath.apply(toLinear, l, l)
+        for (c in 0 until 3) l[c] += offset[c]
+        return l
+    }
+
+    /** The conversion of a colour packed as its 8-bit channels to packed RGB. */
+    private fun interface PackedConversion {
+        fun convert(key: Int): Int
     }
 
     /**
      * A colour, packed as its 8-bit channels, converted and packed as RGB, remembered by a
      * direct-mapped cache of up to 2^16 slots, fewer for an image of fewer [pixels].
      */
-    private class Cache(pixels: Int, private val convert: (Int) -> Int) {
+    private class Cache(pixels: Int, private val conversion: PackedConversion) {
         private val bits = (32 - (pixels.coerceIn(1, 1 shl 15) * 2 - 1).countLeadingZeroBits()).coerceIn(8, 16)
         private val keys = IntArray(1 shl bits) { -1 }
         private val values = IntArray(1 shl bits)
 
         fun get(key: Int): Int {
             // -1 marks an empty slot, so the one key that equals it goes uncached.
-            if (key == -1) return convert(key)
+            if (key == -1) return conversion.convert(key)
             val slot = (key * -0x61c88647) ushr (32 - bits)
             if (keys[slot] == key) return values[slot]
-            val v = convert(key)
+            val v = conversion.convert(key)
             keys[slot] = key
             values[slot] = v
             return v
@@ -207,12 +225,14 @@ internal class SrgbConverter private constructor(
         /** The largest XYZ lcms2's pipelines encode, 1 + 32767/32768, which its offsets are divided by. */
         private const val MAX_ENCODEABLE_XYZ = 1.0 + 32767.0 / 32768.0
 
-        private fun matrixPcs(curves: Array<IccCurve>, matrix: DoubleArray?, device: DoubleArray): DoubleArray {
+        private fun matrixPcs(curves: Array<IccCurve>, matrix: DoubleArray?, device: DoubleArray, xyz: DoubleArray) {
             if (matrix == null) {
                 val y = curves[0].eval(device[0])
-                return doubleArrayOf(ColorMath.D50[0] * y, ColorMath.D50[1] * y, ColorMath.D50[2] * y)
+                for (k in 0 until 3) xyz[k] = ColorMath.D50[k] * y
+                return
             }
-            return ColorMath.apply(matrix, doubleArrayOf(curves[0].eval(device[0]), curves[1].eval(device[1]), curves[2].eval(device[2])))
+            for (k in 0 until 3) xyz[k] = curves[k].eval(device[k])
+            ColorMath.apply(matrix, xyz, xyz)
         }
 
         /** The A2B tag lcms2 reads for [intent] (Device2PCS16 in cmsio1.c). */
@@ -238,18 +258,30 @@ internal class SrgbConverter private constructor(
             return curves to matrix
         }
 
-        /** The table of [profile] that converts for [intent]: the intent's own, else A2B0, or null when it has neither. */
-        private fun lut(profile: IccProfile, intent: RenderingIntent): IccLut? =
-            IccLut.read(profile, tagOf(intent)) ?: IccLut.read(profile, "A2B0")
+        /** The A2B tables of [profile], each read once, since a conversion and its black point often share one. */
+        private class Tables(private val profile: IccProfile) {
+            private val read = HashMap<String, IccLut?>()
+
+            private fun table(signature: String): IccLut? {
+                if (signature !in read) read[signature] = IccLut.read(profile, signature)
+                return read[signature]
+            }
+
+            /** The table for [intent] alone. */
+            fun own(intent: RenderingIntent): IccLut? = table(tagOf(intent))
+
+            /** The table that converts for [intent]: its own, else A2B0, or null when the profile has neither. */
+            fun of(intent: RenderingIntent): IccLut? = own(intent) ?: table("A2B0")
+        }
 
         /**
-         * [profile]'s device-to-PCS function for [intent], as lcms2's _cmsReadInputLUT picks it:
-         * its [lut], else the matrix/TRC tags. Null when it has none.
+         * A profile's device-to-PCS function for [intent], as lcms2's _cmsReadInputLUT picks it: a
+         * table of [tables], else the matrix/TRC tags of [shaper]. Null when it has neither.
          */
-        private fun toPcs(profile: IccProfile, intent: RenderingIntent): ((DoubleArray) -> DoubleArray)? {
-            lut(profile, intent)?.let { return it::toXyz }
-            val (curves, matrix) = shaper(profile) ?: return null
-            return { device -> matrixPcs(curves, matrix, device) }
+        private fun toPcs(tables: Tables, shaper: Pair<Array<IccCurve>, DoubleArray?>?, intent: RenderingIntent): ToPcs? {
+            tables.of(intent)?.let { lut -> return ToPcs { device, xyz -> lut.toXyz(device, xyz) } }
+            val (curves, matrix) = shaper ?: return null
+            return ToPcs { device, xyz -> matrixPcs(curves, matrix, device, xyz) }
         }
 
         /**
@@ -259,10 +291,10 @@ internal class SrgbConverter private constructor(
         fun of(profile: IccProfile, intent: RenderingIntent): SrgbConverter? {
             if (profile.deviceClass == "link" || profile.deviceClass == "abst" || profile.deviceClass == "nmcl") return null
             if (profile.pcs != "XYZ " && profile.pcs != "Lab ") return null
-            // The same choice as toPcs makes, with the matrix and curves kept apart.
-            val lut = lut(profile, intent)
-            val shaper = if (lut == null) shaper(profile) ?: return null else null
-            val channels = lut?.inputs ?: shaper!!.first.size
+            val tables = Tables(profile)
+            val shaper = shaper(profile)
+            val lut = tables.of(intent)
+            val channels = lut?.inputs ?: shaper?.first?.size ?: return null
             if (channels == 2 || channels > 4) return null
             var pcsMatrix = ColorMath.diagonal(1.0, 1.0, 1.0)
             var pcsOffset = doubleArrayOf(0.0, 0.0, 0.0)
@@ -278,7 +310,7 @@ internal class SrgbConverter private constructor(
                     // lcms2 forces black point compensation for perceptual and saturation when a
                     // v4 profile takes part, and its built-in sRGB is v4 (_cmsLinkProfiles), with
                     // the black point cmsDetectBlackPoint finds; sRGB's own is zero.
-                    val bp = blackPoint(profile, intent, channels)
+                    val bp = blackPoint(profile, tables, shaper, intent, channels)
                     if (bp[0] != 0.0 || bp[1] != 0.0 || bp[2] != 0.0) {
                         val d = ColorMath.D50
                         // cmscnvrt.c ComputeBlackPointCompensation with a black point of zero out.
@@ -297,7 +329,11 @@ internal class SrgbConverter private constructor(
                 pcsMatrix = identity
                 pcsOffset = doubleArrayOf(0.0, 0.0, 0.0)
             }
-            return SrgbConverter(channels, shaper?.first, shaper?.second, lut?.let { it::toXyz }, pcsMatrix, pcsOffset)
+            return if (lut == null) {
+                SrgbConverter(channels, shaper!!.first, shaper.second, null, pcsMatrix, pcsOffset)
+            } else {
+                SrgbConverter(channels, null, null, toPcs(tables, shaper, intent), pcsMatrix, pcsOffset)
+            }
         }
 
         private val IDENTITY = ColorMath.diagonal(1.0, 1.0, 1.0)
@@ -315,9 +351,9 @@ internal class SrgbConverter private constructor(
 
         /** Samples that [toLinearSrgb] takes, as RGB from 0 to 1, to linear sRGB; gray ones as R, G and B alike. */
         fun function(channels: Int, toLinearSrgb: (DoubleArray) -> DoubleArray, narrow: Boolean): SrgbConverter {
-            val pcs: (DoubleArray) -> DoubleArray = { device ->
+            val pcs = ToPcs { device, xyz ->
                 val rgb = if (channels == 1) doubleArrayOf(device[0], device[0], device[0]) else device
-                ColorMath.apply(ColorMath.SRGB_TO_D50, toLinearSrgb(rgb))
+                ColorMath.apply(ColorMath.SRGB_TO_D50, toLinearSrgb(rgb), xyz)
             }
             return SrgbConverter(channels, null, null, pcs, IDENTITY, DoubleArray(3), narrow)
         }
@@ -328,16 +364,24 @@ internal class SrgbConverter private constructor(
          * profile; otherwise the darkest colorant through the intent (relative colorimetric for
          * that v4 matrix case), made neutral with L* at most 50.
          */
-        private fun blackPoint(profile: IccProfile, intent: RenderingIntent, channels: Int): DoubleArray {
-            val matrixShaper = shaper(profile) != null
+        private fun blackPoint(
+            profile: IccProfile,
+            tables: Tables,
+            shaper: Pair<Array<IccCurve>, DoubleArray?>?,
+            intent: RenderingIntent,
+            channels: Int,
+        ): DoubleArray {
+            val matrixShaper = shaper != null
             if (profile.version >= 4 && !matrixShaper) return PERCEPTUAL_BLACK
             val through = if (profile.version >= 4) RenderingIntent.RelativeColorimetric else intent
             // cmsIsIntentSupported: the intent's own table, or matrix/TRC tags; otherwise black is zero.
-            if (!matrixShaper && IccLut.read(profile, tagOf(through)) == null) return DoubleArray(3)
-            val function = toPcs(profile, through) ?: return DoubleArray(3)
+            if (!matrixShaper && tables.own(through) == null) return DoubleArray(3)
+            val function = toPcs(tables, shaper, through) ?: return DoubleArray(3)
             // _cmsEndPointsBySpace: the darkest colorant is no light, or for CMYK every ink full.
             val black = DoubleArray(channels) { if (channels == 4) 1.0 else 0.0 }
-            val lab = ColorMath.xyzToLab(function(black))
+            val xyz = DoubleArray(3)
+            function.convert(black, xyz)
+            val lab = ColorMath.xyzToLab(xyz)
             return ColorMath.labToXyz(doubleArrayOf(lab[0].coerceIn(0.0, 50.0), 0.0, 0.0))
         }
     }

@@ -13,8 +13,14 @@ internal object ColorMath {
         a[3 * r] * b[c] + a[3 * r + 1] * b[3 + c] + a[3 * r + 2] * b[6 + c]
     }
 
-    fun apply(m: DoubleArray, v: DoubleArray): DoubleArray = DoubleArray(3) { r ->
-        m[3 * r] * v[0] + m[3 * r + 1] * v[1] + m[3 * r + 2] * v[2]
+    fun apply(m: DoubleArray, v: DoubleArray): DoubleArray = DoubleArray(3).also { apply(m, v, it) }
+
+    /** [apply] into [out], which may be [v] itself. */
+    fun apply(m: DoubleArray, v: DoubleArray, out: DoubleArray) {
+        val a = v[0]
+        val b = v[1]
+        val c = v[2]
+        for (r in 0 until 3) out[r] = m[3 * r] * a + m[3 * r + 1] * b + m[3 * r + 2] * c
     }
 
     fun invert(m: DoubleArray): DoubleArray? {
@@ -88,10 +94,18 @@ internal object ColorMath {
     }
 
     /** CIE L*a*b* to D50 XYZ, as cmsLab2XYZ computes it. */
-    fun labToXyz(lab: DoubleArray): DoubleArray {
-        val fy = (lab[0] + 16.0) / 116.0
-        val fx = fy + 0.002 * lab[1]
-        val fz = fy - 0.005 * lab[2]
-        return doubleArrayOf(labFInverse(fx) * D50[0], labFInverse(fy) * D50[1], labFInverse(fz) * D50[2])
+    fun labToXyz(lab: DoubleArray): DoubleArray = DoubleArray(3).also { labToXyz(lab[0], lab[1], lab[2], it) }
+
+    /** [labToXyz] of [l], [a] and [b] into [xyz]. */
+    fun labToXyz(l: Double, a: Double, b: Double, xyz: DoubleArray) {
+        val fy = (l + 16.0) / 116.0
+        val fx = fy + 0.002 * a
+        val fz = fy - 0.005 * b
+        xyz[0] = labFInverse(fx) * D50[0]
+        xyz[1] = labFInverse(fy) * D50[1]
+        xyz[2] = labFInverse(fz) * D50[2]
     }
+
+    /** The luminance relative to white of a colour of lightness [l]. */
+    fun luminance(l: Double): Double = labFInverse((l + 16.0) / 116.0)
 }

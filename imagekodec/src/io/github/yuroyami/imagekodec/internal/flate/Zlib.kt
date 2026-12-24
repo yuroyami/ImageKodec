@@ -20,7 +20,7 @@ internal object Zlib {
     fun compress(data: ByteArray, options: DeflateOptions): ByteArray = ArchiveZlib.compress(data, options)
 
     /**
-     * Decompress a zlib stream. With [checkAdler], the Adler-32 after the last block must match the
+     * Decompress the zlib stream between [from] and [until] in [input]. With [checkAdler], the Adler-32 after the last block must match the
      * output, as RFC 1950 2.3 requires (#160). PNG passes false: its chunks carry a CRC-32 each, and
      * the `png` crate, a reader in wide use, also skips the Adler-32 by default.
      *
@@ -45,6 +45,8 @@ internal object Zlib {
         cancel: (() -> Unit)? = null,
         checkAdler: Boolean = true,
         stopAtMaximum: Boolean = false,
+        from: Int = 0,
+        until: Int = input.size,
     ): ByteArray {
         require(maximumSize > 0) { "maximumSize must be > 0" }
         val options = InflateOptions {
@@ -55,6 +57,6 @@ internal object Zlib {
             if (stopAtMaximum) stopAfterBytes = maximumSize
             if (cancel != null) onBlock = InflateBlockListener { _, _ -> cancel() }
         }
-        return ArchiveZlib.decompress(input, options).output
+        return ArchiveZlib.decompress(input, from, until - from, options).output
     }
 }

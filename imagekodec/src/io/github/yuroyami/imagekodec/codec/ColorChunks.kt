@@ -2,6 +2,7 @@ package io.github.yuroyami.imagekodec.codec
 
 import io.github.yuroyami.imagekodec.ColorProfile
 import io.github.yuroyami.imagekodec.internal.UnpackBudget
+import io.github.yuroyami.imagekodec.internal.flate.Zlib
 
 /**
  * Reads what each format declares about its color space for [ColorProfile]. A damaged
@@ -23,10 +24,9 @@ internal object ColorChunks {
         var masteringDisplay: IntArray? = null
         private val budget = UnpackBudget()
 
-        /** Takes [body] of chunk [type] if it is a color chunk; the first of each kind counts. */
+        /** Takes [body] of chunk [type] if it is a color chunk other than `iCCP`; the first of each kind counts. */
         fun take(type: String, body: ByteArray) {
             when (type) {
-                "iCCP" -> if (icc == null) iccp(body)
                 "sRGB" -> if (srgbIntent == null && body.size == 1 && body[0].toInt() in 0..3) srgbIntent = body[0].toInt()
                 "gAMA" -> if (gamma == null && body.size == 4) gamma = u32be(body, 0).toInt().takeIf { it > 0 }
                 "cHRM" -> if (chromaticities == null && body.size == 32) {
@@ -38,14 +38,24 @@ internal object ColorChunks {
             }
         }
 
-        private fun iccp(body: ByteArray) {
-            val nul = body.indexOf(0)
-            if (nul !in 1..79 || nul + 2 > body.size || body[nul + 1].toInt() != 0) return
-            val profile = budget.unzip(body.copyOfRange(nul + 2, body.size)) ?: return
+        /** Takes the `iCCP` chunk whose body lies between [from] and [until] in [data], unless one before it counts. */
+        fun takeIccp(data: ByteArray, from: Int, until: Int) {
+            if (icc != null) return
+            var nul = from
+            while (nul < until && data[nul].toInt() != 0) nul++
+            if (nul - from !in 1..79 || nul + 2 > until || data[nul + 1].toInt() != 0) return
+            val stream = nul + 2
+            val profile = budget.unpack { room ->
+                // A profile opens with its length, so its buffer grows to that and no further and needs no copy
+                // to trim it (#269). A stream that holds more than its profile says is refused there.
+                val head = Zlib.decompress(data, maximumSize = 4, checkAdler = false, stopAtMaximum = true, from = stream, until = until)
+                val declared = if (head.size == 4) u32be(head, 0) else 0L
+                Zlib.decompress(data, maximumSize = declared.coerceIn(1, room), checkAdler = false, from = stream, until = until)
+            } ?: return
             // libpng refuses a profile whose header disagrees with its length, and so do browsers.
             if (profile.size < 132 || u32be(profile, 0) != profile.size.toLong()) return
             icc = profile
-            iccName = CharArray(nul) { (body[it].toInt() and 0xFF).toChar() }.concatToString()
+            iccName = CharArray(nul - from) { (data[from + it].toInt() and 0xFF).toChar() }.concatToString()
         }
 
         fun profile(): ColorProfile? =

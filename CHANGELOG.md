@@ -134,6 +134,8 @@ reviewable in the diff.
 - `cancellationCheck` now runs inside the decode of a WebP, a GIF frame and a BMP, and inside each frame of
   an animated PNG and of an AVIF or HEIC sequence, so a cancelled decode stops within milliseconds. Every decode also runs it once
   before it starts, `decodeAnimation` of a still included (#227).
+- A conversion to sRGB through an ICC profile with tables reads the table once, not up to four times, and allocates
+  nothing for each pixel. One pixel with a 1.3 MB profile allocated 17 MB and now allocates 5.5 MB (#269).
 
 ### Fixed
 

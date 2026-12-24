@@ -84,7 +84,10 @@ class PngColorChunksTest {
         assertContentEquals(decode(), ImageKodec.decode(many, colorTarget = target).argb)
 
         // Unpacked whole, but its header gives another length, so the colour reader drops it.
-        assertNull(ImageKodec.probe(after(1, iccp(ByteArray(16 shl 20)), iccp(p3))).colorProfile)
+        val short = beBytes(16 shl 20) + ByteArray((16 shl 20) - 5)
+        assertNull(ImageKodec.probe(after(1, iccp(short), iccp(p3))).colorProfile)
+        // Refused at the length its header gives, so room is left (#269).
+        assertContentEquals(p3, ImageKodec.probe(after(1, iccp(ByteArray(16 shl 20)), iccp(p3))).colorProfile?.icc)
         assertContentEquals(p3, ImageKodec.probe(after(1, iccp(ByteArray(8 shl 20)), iccp(p3))).colorProfile?.icc)
 
         fun xmp(text: ByteArray) =

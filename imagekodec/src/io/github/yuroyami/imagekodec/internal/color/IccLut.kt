@@ -11,22 +11,38 @@ package io.github.yuroyami.imagekodec.internal.color
 internal class IccLut private constructor(
     val inputs: Int,
     val outputs: Int,
-    private val stages: List<(DoubleArray) -> DoubleArray>,
+    private val stages: Array<Stage>,
     /** The PCS is Lab, and with [legacyLab], in v2's 16-bit encoding (L* 100 at 0xFF00). */
     private val lab: Boolean,
     private val legacyLab: Boolean,
 ) {
+    /** A step of the table, which takes its values from the front of an array and leaves its results there. */
+    private fun interface Stage {
+        fun run(v: DoubleArray)
+    }
+
+    /**
+     * What goes from stage to stage. A picture has millions of colours, so a conversion allocates
+     * nothing, and one table converts one colour at a time.
+     */
+    private val values = DoubleArray(maxOf(inputs, outputs, 3))
+
     /** [device], 0 to 1 a channel, as D50 XYZ, through an A2B table. */
-    fun toXyz(device: DoubleArray): DoubleArray {
-        var v = device
-        for (stage in stages) v = stage(v)
+    fun toXyz(device: DoubleArray): DoubleArray = DoubleArray(3).also { toXyz(device, it) }
+
+    /** [toXyz] into [xyz]. */
+    fun toXyz(device: DoubleArray, xyz: DoubleArray) {
+        val v = values
+        device.copyInto(v, 0, 0, inputs)
+        for (i in stages.indices) stages[i].run(v)
         if (!lab) {
             // u1Fixed15, as lcms2's MAX_ENCODEABLE_XYZ normalizes it.
-            return doubleArrayOf(v[0] * MAX_ENCODEABLE_XYZ, v[1] * MAX_ENCODEABLE_XYZ, v[2] * MAX_ENCODEABLE_XYZ)
+            for (k in 0 until 3) xyz[k] = v[k] * MAX_ENCODEABLE_XYZ
+            return
         }
         // _cmsStageAllocLabV2ToV4 for lut16Type, then the v4 encoding: L* over 0 to 100, a* and b* over -128 to 127.
         val f = if (legacyLab) 65535.0 / 65280.0 else 1.0
-        return ColorMath.labToXyz(doubleArrayOf(v[0] * f * 100.0, v[1] * f * 255.0 - 128.0, v[2] * f * 255.0 - 128.0))
+        ColorMath.labToXyz(v[0] * f * 100.0, v[1] * f * 255.0 - 128.0, v[2] * f * 255.0 - 128.0, xyz)
     }
 
     /**
@@ -35,15 +51,177 @@ internal class IccLut private constructor(
      * it), then the table's stages.
      */
     fun fromXyz(xyz: DoubleArray): DoubleArray {
-        var v = if (lab) {
+        val v = values
+        if (lab) {
             val l = ColorMath.xyzToLab(xyz)
             val f = if (legacyLab) 65280.0 / 65535.0 else 1.0
-            doubleArrayOf(l[0] / 100.0 * f, (l[1] + 128.0) / 255.0 * f, (l[2] + 128.0) / 255.0 * f)
+            v[0] = l[0] / 100.0 * f
+            v[1] = (l[1] + 128.0) / 255.0 * f
+            v[2] = (l[2] + 128.0) / 255.0 * f
         } else {
-            doubleArrayOf(xyz[0] / MAX_ENCODEABLE_XYZ, xyz[1] / MAX_ENCODEABLE_XYZ, xyz[2] / MAX_ENCODEABLE_XYZ)
+            for (k in 0 until 3) v[k] = xyz[k] / MAX_ENCODEABLE_XYZ
         }
-        for (stage in stages) v = stage(v)
-        return v
+        for (i in stages.indices) stages[i].run(v)
+        return v.copyOf(outputs)
+    }
+
+    /**
+     * The colour lookup table of [grid] points along each input, [outputs] 16-bit values a
+     * node, first input slowest, interpolated as lcms2 interpolates every table an ICC
+     * profile holds, even in its floating-point pipeline (EvaluateCLUTfloatIn16): the inputs
+     * rounded to 16 bits, then in fixed point linear in one dimension, bilinear in two,
+     * tetrahedral in three, and in more, linear between two tables of one dimension fewer
+     * along the first. With [trilinear], a table of three inputs is trilinear instead, as
+     * lcms2 reads a table indexed by Lab (ChangeInterpolationToTrilinear).
+     */
+    private class Clut(
+        private val grid: IntArray,
+        private val outputs: Int,
+        private val table: ShortArray,
+        private val trilinear: Boolean,
+    ) : Stage {
+        private val inputs = grid.size
+
+        /** The stride of each input in the table, the last input fastest (lcms2's opta, reversed). */
+        private val stride = IntArray(inputs).also {
+            var s = outputs
+            for (k in inputs - 1 downTo 0) {
+                it[k] = s
+                s *= grid[k]
+            }
+        }
+        private val input = IntArray(inputs)
+        private val result = IntArray(outputs)
+
+        /** For each input ahead of the last three, the second of the two results it lies between. */
+        private val second = Array(maxOf(inputs - 3, 0)) { IntArray(outputs) }
+
+        override fun run(v: DoubleArray) {
+            for (k in 0 until inputs) input[k] = quickSaturateWord(v[k] * 65535.0)
+            eval(0, 0, result)
+            for (o in 0 until outputs) v[o] = result[o] / 65535.0
+        }
+
+        private fun node(at: Int): Int = table[at].toInt() and 0xFFFF
+
+        /** Input [k] along its side of the grid, the cell above the 16 bits of the place in it. */
+        private fun position(k: Int): Int = toFixedDomain(input[k] * (grid[k] - 1))
+
+        /** The step to the next node along input [k], or none from the last one. */
+        private fun step(k: Int): Int = if (input[k] == 0xFFFF) 0 else stride[k]
+
+        /**
+         * TetrahedralInterp16 over the three inputs from [first], or, with [exact] off, the
+         * three-dimensional step of Eval4Inputs, which rounds its sum another way. The colour
+         * lies on a path of three edges from the cell's origin to its far corner, along the
+         * input with the largest rest first.
+         */
+        private fun tetrahedral(first: Int, base: Int, out: IntArray, exact: Boolean) {
+            val fx = position(first)
+            val fy = position(first + 1)
+            val fz = position(first + 2)
+            val rx = fx and 0xFFFF
+            val ry = fy and 0xFFFF
+            val rz = fz and 0xFFFF
+            val x = step(first)
+            val y = step(first + 1)
+            val z = step(first + 2)
+            val p0 = base + stride[first] * (fx shr 16) + stride[first + 1] * (fy shr 16) + stride[first + 2] * (fz shr 16)
+            val p3 = p0 + x + y + z
+            val p1: Int
+            val p2: Int
+            val r1: Int
+            val r2: Int
+            val r3: Int
+            if (rx >= ry) {
+                if (ry >= rz) {
+                    p1 = p0 + x; p2 = p1 + y; r1 = rx; r2 = ry; r3 = rz
+                } else if (rx >= rz) {
+                    p1 = p0 + x; p2 = p1 + z; r1 = rx; r2 = rz; r3 = ry
+                } else {
+                    p1 = p0 + z; p2 = p1 + x; r1 = rz; r2 = rx; r3 = ry
+                }
+            } else if (rx >= rz) {
+                p1 = p0 + y; p2 = p1 + x; r1 = ry; r2 = rx; r3 = rz
+            } else if (ry >= rz) {
+                p1 = p0 + y; p2 = p1 + z; r1 = ry; r2 = rz; r3 = rx
+            } else {
+                p1 = p0 + z; p2 = p1 + y; r1 = rz; r2 = ry; r3 = rx
+            }
+            for (o in 0 until outputs) {
+                val c0 = node(p0 + o)
+                val c1 = node(p1 + o)
+                val c2 = node(p2 + o)
+                val rest = (c1 - c0) * r1 + (c2 - c1) * r2 + (node(p3 + o) - c2) * r3
+                out[o] = if (exact) {
+                    val t = rest + 0x8001
+                    (c0 + ((t + (t shr 16)) shr 16)) and 0xFFFF
+                } else {
+                    (c0 + ((toFixedDomain(rest) + 0x8000) shr 16)) and 0xFFFF
+                }
+            }
+        }
+
+        /**
+         * TrilinearInterp16: along the first input at the four corners of the cell's other
+         * two, then along the second, then the third, each step rounded to 16 bits.
+         */
+        private fun trilinear(out: IntArray) {
+            val fx = position(0)
+            val fy = position(1)
+            val fz = position(2)
+            val rx = fx and 0xFFFF
+            val ry = fy and 0xFFFF
+            val rz = fz and 0xFFFF
+            val x = step(0)
+            val y = step(1)
+            val z = step(2)
+            val origin = stride[0] * (fx shr 16) + stride[1] * (fy shr 16) + stride[2] * (fz shr 16)
+            for (o in 0 until outputs) {
+                val p = origin + o
+                val dx00 = lerp(rx, node(p), node(p + x))
+                val dx01 = lerp(rx, node(p + z), node(p + x + z))
+                val dx10 = lerp(rx, node(p + y), node(p + x + y))
+                val dx11 = lerp(rx, node(p + y + z), node(p + x + y + z))
+                out[o] = lerp(rz, lerp(ry, dx00, dx10), lerp(ry, dx01, dx11))
+            }
+        }
+
+        private fun eval(first: Int, base: Int, out: IntArray) {
+            when (inputs - first) {
+                1 -> {
+                    // LinLerp1D and Eval1Input
+                    val f = position(first)
+                    val k0 = base + (f shr 16) * stride[first]
+                    val k1 = k0 + step(first)
+                    for (o in 0 until outputs) out[o] = lerp(f and 0xFFFF, node(k0 + o), node(k1 + o))
+                }
+                2 -> {
+                    // BilinearInterp16
+                    val fx = position(first)
+                    val fy = position(first + 1)
+                    val rx = fx and 0xFFFF
+                    val ry = fy and 0xFFFF
+                    val x = step(first)
+                    val y = step(first + 1)
+                    val origin = base + stride[first] * (fx shr 16) + stride[first + 1] * (fy shr 16)
+                    for (o in 0 until outputs) {
+                        val p = origin + o
+                        out[o] = lerp(ry, lerp(rx, node(p), node(p + x)), lerp(rx, node(p + y), node(p + x + y)))
+                    }
+                }
+                3 -> if (trilinear && first == 0) trilinear(out) else tetrahedral(first, base, out, exact = first == 0)
+                else -> {
+                    // Eval4Inputs and up: linear along the first input between two tables.
+                    val f = position(first)
+                    val k0 = base + stride[first] * (f shr 16)
+                    val upper = second[first]
+                    eval(first + 1, k0, out)
+                    eval(first + 1, k0 + step(first), upper)
+                    for (o in 0 until outputs) out[o] = lerp(f and 0xFFFF, out[o], upper[o])
+                }
+            }
+        }
     }
 
     companion object {
@@ -56,163 +234,23 @@ internal class IccLut private constructor(
         /** LinearInterp: [l] to [h] at [a] of 0x10000. */
         private fun lerp(a: Int, l: Int, h: Int) = ((((h - l) * a + 0x8000) shr 16) + l) and 0xFFFF
 
-        /**
-         * The colour lookup table of [grid] points along each input, [outputs] 16-bit values a
-         * node, first input slowest, interpolated as lcms2 interpolates every table an ICC
-         * profile holds, even in its floating-point pipeline (EvaluateCLUTfloatIn16): the inputs
-         * rounded to 16 bits, then in fixed point linear in one dimension, bilinear in two,
-         * tetrahedral in three, and in more, linear between two tables of one dimension fewer
-         * along the first. With [trilinear], a table of three inputs is trilinear instead, as
-         * lcms2 reads a table indexed by Lab (ChangeInterpolationToTrilinear).
-         */
-        fun clut(grid: IntArray, outputs: Int, table: IntArray, trilinear: Boolean = false): (DoubleArray) -> DoubleArray {
-            val inputs = grid.size
-            // The stride of each input in the table, the last input fastest (lcms2's opta, reversed).
-            val stride = IntArray(inputs)
-            var s = outputs
-            for (k in inputs - 1 downTo 0) {
-                stride[k] = s
-                s *= grid[k]
-            }
-            /**
-             * TetrahedralInterp16 over the three inputs from [first], or, with [exact] off, the
-             * three-dimensional step of Eval4Inputs, which rounds its sum another way.
-             */
-            fun tetrahedral(input: IntArray, first: Int, base: Int, out: IntArray, exact: Boolean) {
-                val fx = toFixedDomain(input[first] * (grid[first] - 1))
-                val fy = toFixedDomain(input[first + 1] * (grid[first + 1] - 1))
-                val fz = toFixedDomain(input[first + 2] * (grid[first + 2] - 1))
-                val rx = fx and 0xFFFF
-                val ry = fy and 0xFFFF
-                val rz = fz and 0xFFFF
-                val origin = base + stride[first] * (fx shr 16) + stride[first + 1] * (fy shr 16) + stride[first + 2] * (fz shr 16)
-                val x1 = if (input[first] == 0xFFFF) 0 else stride[first]
-                val y1 = if (input[first + 1] == 0xFFFF) 0 else stride[first + 1]
-                val z1 = if (input[first + 2] == 0xFFFF) 0 else stride[first + 2]
-                for (o in 0 until outputs) {
-                    fun d(x: Int, y: Int, z: Int) = table[origin + x + y + z + o]
-                    val c0 = d(0, 0, 0)
-                    val c1: Int
-                    val c2: Int
-                    val c3: Int
-                    when {
-                        rx >= ry && ry >= rz -> {
-                            c1 = d(x1, 0, 0) - c0; c2 = d(x1, y1, 0) - d(x1, 0, 0); c3 = d(x1, y1, z1) - d(x1, y1, 0)
-                        }
-                        rx >= rz && rz >= ry -> {
-                            c1 = d(x1, 0, 0) - c0; c2 = d(x1, y1, z1) - d(x1, 0, z1); c3 = d(x1, 0, z1) - d(x1, 0, 0)
-                        }
-                        rz >= rx && rx >= ry -> {
-                            c1 = d(x1, 0, z1) - d(0, 0, z1); c2 = d(x1, y1, z1) - d(x1, 0, z1); c3 = d(0, 0, z1) - c0
-                        }
-                        ry >= rx && rx >= rz -> {
-                            c1 = d(x1, y1, 0) - d(0, y1, 0); c2 = d(0, y1, 0) - c0; c3 = d(x1, y1, z1) - d(x1, y1, 0)
-                        }
-                        ry >= rz && rz >= rx -> {
-                            c1 = d(x1, y1, z1) - d(0, y1, z1); c2 = d(0, y1, 0) - c0; c3 = d(0, y1, z1) - d(0, y1, 0)
-                        }
-                        else -> {
-                            c1 = d(x1, y1, z1) - d(0, y1, z1); c2 = d(0, y1, z1) - d(0, 0, z1); c3 = d(0, 0, z1) - c0
-                        }
-                    }
-                    val rest = c1 * rx + c2 * ry + c3 * rz
-                    out[o] = if (exact) {
-                        val t = rest + 0x8001
-                        (c0 + ((t + (t shr 16)) shr 16)) and 0xFFFF
-                    } else {
-                        (c0 + ((toFixedDomain(rest) + 0x8000) shr 16)) and 0xFFFF
-                    }
-                }
-            }
-            /**
-             * TrilinearInterp16: along the first input at the four corners of the cell's other
-             * two, then along the second, then the third, each step rounded to 16 bits.
-             */
-            fun trilinear(input: IntArray, out: IntArray) {
-                val f = IntArray(3) { toFixedDomain(input[it] * (grid[it] - 1)) }
-                val lo = IntArray(3) { stride[it] * (f[it] shr 16) }
-                val hi = IntArray(3) { lo[it] + if (input[it] == 0xFFFF) 0 else stride[it] }
-                val rx = f[0] and 0xFFFF
-                val ry = f[1] and 0xFFFF
-                val rz = f[2] and 0xFFFF
-                for (o in 0 until outputs) {
-                    fun d(x: Int, y: Int, z: Int) = table[x + y + z + o]
-                    val dx00 = lerp(rx, d(lo[0], lo[1], lo[2]), d(hi[0], lo[1], lo[2]))
-                    val dx01 = lerp(rx, d(lo[0], lo[1], hi[2]), d(hi[0], lo[1], hi[2]))
-                    val dx10 = lerp(rx, d(lo[0], hi[1], lo[2]), d(hi[0], hi[1], lo[2]))
-                    val dx11 = lerp(rx, d(lo[0], hi[1], hi[2]), d(hi[0], hi[1], hi[2]))
-                    out[o] = lerp(rz, lerp(ry, dx00, dx10), lerp(ry, dx01, dx11))
-                }
-            }
-            fun eval(input: IntArray, first: Int, base: Int, out: IntArray) {
-                when (inputs - first) {
-                    1 -> {
-                        // LinLerp1D and Eval1Input
-                        val v = input[first]
-                        val domain = grid[first] - 1
-                        if (v == 0xFFFF) {
-                            for (o in 0 until outputs) out[o] = table[base + domain * stride[first] + o]
-                        } else {
-                            val f = toFixedDomain(v * domain)
-                            val k0 = base + (f shr 16) * stride[first]
-                            val k1 = k0 + stride[first]
-                            for (o in 0 until outputs) out[o] = lerp(f and 0xFFFF, table[k0 + o], table[k1 + o])
-                        }
-                    }
-                    2 -> {
-                        // BilinearInterp16
-                        val fx = toFixedDomain(input[first] * (grid[first] - 1))
-                        val fy = toFixedDomain(input[first + 1] * (grid[first + 1] - 1))
-                        val rx = fx and 0xFFFF
-                        val ry = fy and 0xFFFF
-                        val x0 = base + stride[first] * (fx shr 16)
-                        val x1 = x0 + if (input[first] == 0xFFFF) 0 else stride[first]
-                        val y0 = stride[first + 1] * (fy shr 16)
-                        val y1 = y0 + if (input[first + 1] == 0xFFFF) 0 else stride[first + 1]
-                        fun l(a: Int, lo: Int, hi: Int) = (lo + (((hi - lo) * a + 0x8000) shr 16)) and 0xFFFF
-                        for (o in 0 until outputs) {
-                            val dx0 = l(rx, table[x0 + y0 + o], table[x1 + y0 + o])
-                            val dx1 = l(rx, table[x0 + y1 + o], table[x1 + y1 + o])
-                            out[o] = l(ry, dx0, dx1)
-                        }
-                    }
-                    3 -> if (trilinear && first == 0) trilinear(input, out) else tetrahedral(input, first, base, out, exact = first == 0)
-                    else -> {
-                        // Eval4Inputs and up: linear along the first input between two tables.
-                        val f = toFixedDomain(input[first] * (grid[first] - 1))
-                        val k0 = base + stride[first] * (f shr 16)
-                        val k1 = k0 + if (input[first] == 0xFFFF) 0 else stride[first]
-                        val a = IntArray(outputs)
-                        val b = IntArray(outputs)
-                        eval(input, first + 1, k0, a)
-                        eval(input, first + 1, k1, b)
-                        for (o in 0 until outputs) out[o] = lerp(f and 0xFFFF, a[o], b[o])
-                    }
-                }
-            }
-            return { device ->
-                val input = IntArray(inputs) { quickSaturateWord(device[it] * 65535.0) }
-                val out = IntArray(outputs)
-                eval(input, 0, 0, out)
-                DoubleArray(outputs) { out[it] / 65535.0 }
-            }
-        }
-
         /** _cmsQuickSaturateWord: [d] rounded to 16 bits, its fraction first rounded to 16 bits as lcms2's magic-number floor does. */
         fun quickSaturateWord(d: Double): Int {
             val v = d + 0.5
             if (v <= 0.0) return 0
             if (v >= 65535.0) return 0xFFFF
-            val fixed = kotlin.math.round(v * 65536.0).toLong()
-            return (fixed shr 16).toInt()
+            return (kotlin.math.round(v * 65536.0) / 65536.0).toInt()
         }
 
-        private fun curves(curves: List<IccCurve>): (DoubleArray) -> DoubleArray =
-            { v -> DoubleArray(v.size) { curves[it].eval(v[it]) } }
+        private fun curves(curves: List<IccCurve>): Stage {
+            val all = curves.toTypedArray()
+            return Stage { v -> for (k in all.indices) v[k] = all[k].eval(v[k]) }
+        }
 
         /** A 3 by 3 matrix and an offset, applied to the values from 0 to 1. */
-        private fun matrix(m: DoubleArray, offset: DoubleArray): (DoubleArray) -> DoubleArray = { v ->
-            DoubleArray(3) { r -> m[3 * r] * v[0] + m[3 * r + 1] * v[1] + m[3 * r + 2] * v[2] + offset[r] }
+        private fun matrix(m: DoubleArray, offset: DoubleArray) = Stage { v ->
+            ColorMath.apply(m, v, v)
+            for (r in 0 until 3) v[r] += offset[r]
         }
 
         /** The A2B tag [signature] of [profile], or null when it is absent, damaged or not device to PCS. */
@@ -270,19 +308,19 @@ internal class IccLut private constructor(
                     }
                     val need = (inputs.toLong() * inEntries + nodes * outputs + outputs.toLong() * outEntries) * width
                     if (need > end - p) return null
-                    val stages = ArrayList<(DoubleArray) -> DoubleArray>()
+                    val stages = ArrayList<Stage>()
                     // lcms2 applies the matrix of a three-input table that is not the identity (Type_LUT16_Read).
                     val identity = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
                     if (inputs == 3 && !e.contentEquals(identity)) stages += matrix(e, DoubleArray(3))
                     val inCurves = List(inputs) { k -> IccCurve.Table(IntArray(inEntries) { value(p + (k * inEntries + it) * width) }) }
                     p += inputs * inEntries * width
-                    val table = IntArray((nodes * outputs).toInt()) { if (sixteen) u16(p + 2 * it) else u8(p + it) * 257 }
+                    val table = ShortArray((nodes * outputs).toInt()) { value(p + it * width).toShort() }
                     p += (nodes * outputs).toInt() * width
                     val outCurves = List(outputs) { k -> IccCurve.Table(IntArray(outEntries) { value(p + (k * outEntries + it) * width) }) }
                     stages += curves(inCurves)
-                    if (grid > 0) stages += clut(IntArray(inputs) { grid }, outputs, table, trilinear)
+                    if (grid > 0) stages += Clut(IntArray(inputs) { grid }, outputs, table, trilinear)
                     stages += curves(outCurves)
-                    IccLut(inputs, outputs, stages, lab, legacyLab = lab && sixteen)
+                    IccLut(inputs, outputs, stages.toTypedArray(), lab, legacyLab = lab && sixteen)
                 }
                 "mAB ", "mBA " -> {
                     if ((type == "mAB ") != toPcs) return null
@@ -321,10 +359,10 @@ internal class IccLut private constructor(
                             if (nodes > Int.MAX_VALUE) return null
                         }
                         if (nodes * outputs * precision > end - c - 20) return null
-                        val samples = IntArray((nodes * outputs).toInt()) {
-                            if (precision == 2) u16(c + 20 + 2 * it) else u8(c + 20 + it) * 257
+                        val samples = ShortArray((nodes * outputs).toInt()) {
+                            (if (precision == 2) u16(c + 20 + 2 * it) else u8(c + 20 + it) * 257).toShort()
                         }
-                        clut(grid, outputs, samples, trilinear)
+                        Clut(grid, outputs, samples, trilinear)
                     } else if (inputs != outputs) {
                         return null
                     } else {
@@ -343,7 +381,7 @@ internal class IccLut private constructor(
                     // ICC.1 10.12 and 10.13: A, CLUT, M, matrix, B to the PCS, and the reverse from it.
                     val order = listOf(curvesA, table, curvesM, matrixStage, curvesB)
                     val stages = (if (toPcs) order else order.reversed()).filterNotNull()
-                    IccLut(inputs, outputs, stages, lab, legacyLab = false)
+                    IccLut(inputs, outputs, stages.toTypedArray(), lab, legacyLab = false)
                 }
                 else -> null
             }

@@ -183,7 +183,7 @@ internal sealed class IccCurve {
      * a neutral's D50 XYZ is D50 times the relative luminance this gives.
      */
     class LStar(private val curve: IccCurve) : IccCurve() {
-        override fun eval(x: Double): Double = ColorMath.labToXyz(doubleArrayOf(100.0 * curve.eval(x), 0.0, 0.0))[1] / ColorMath.D50[1]
+        override fun eval(x: Double): Double = ColorMath.luminance(100.0 * curve.eval(x))
     }
 
     /** ICC.1 Table 68's five functions, parameters g, a, b, c, d, e, f as many as the type has. */
