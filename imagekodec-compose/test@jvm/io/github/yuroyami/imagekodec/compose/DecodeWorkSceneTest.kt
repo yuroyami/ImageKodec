@@ -30,6 +30,8 @@ import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -255,6 +257,32 @@ class DecodeWorkSceneTest {
                 assertNull(pixels.get().get(), "the decoded pixels stayed beside the bitmap that draws")
                 assertTrue(scene.pixel().red > 0.5f)
             }
+        }
+    }
+
+    @Test
+    fun aFailureOtherThanADecodeExceptionReachesOnError() {
+        for (failure in listOf(OutOfMemoryError("Java heap space"), IllegalStateException("a fault in the decoder"))) {
+            val errors = Collections.synchronizedList(ArrayList<ImageDecodeException>())
+            val escaped = Collections.synchronizedList(ArrayList<Throwable>())
+            val data = gif(1)
+            var ticks by mutableStateOf(0)
+            var composed = -1
+            ImageComposeScene(
+                width = 64, height = 64,
+                coroutineContext = Dispatchers.Unconfined + CoroutineExceptionHandler { _, e -> escaped += e },
+            ) {
+                composed = ticks
+                Decoded(data, animate = true, decode = { _, _, _, _ -> throw failure }, onError = { errors += it })
+            }.use { scene ->
+                scene.renderUntil(what = "the error") { errors.isNotEmpty() || escaped.isNotEmpty() }
+                ticks++
+                repeat(5) { scene.render(now); Thread.sleep(4) }
+            }
+            assertEquals(emptyList(), escaped.toList(), "failures that left the composition")
+            assertEquals(1, errors.size)
+            assertEquals(failure::class, errors[0].cause?.let { it::class })
+            assertEquals(1, composed, "the scene stopped composing")
         }
     }
 }

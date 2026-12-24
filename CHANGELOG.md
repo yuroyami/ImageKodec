@@ -80,6 +80,9 @@ reviewable in the diff.
   started (#223).
 - `KiteImage(data)` kept the decoded pixels of a still, or of an animation's pinned first frame,
   beside the bitmap it draws. It now lets them go, which halves the memory of a still (#219).
+- `KiteImage(data)` reports every failure of a decode to `onError`, an `OutOfMemoryError` included.
+  Before, a failure that was not an `ImageDecodeException` ended the app. It arrives as the cause of
+  an `ImageDecodeException` (#220).
 
 ## [0.5.0] - 2026-12-14
 

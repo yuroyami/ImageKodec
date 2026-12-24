@@ -26,6 +26,7 @@ import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteFrame
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filterNotNull
@@ -62,7 +63,11 @@ import kotlin.math.ceil
  * `ImageBitmap` in the same background step, and the rest convert there ahead of
  * playback, as [KiteAnimatedImage] describes. Until the first frame is ready (or
  * on failure) the composable occupies its layout slot but draws nothing;
- * failures also reach [onError] if provided.
+ * failures also reach [onError] if provided. A failure that is not an
+ * [ImageDecodeException], such as an image that does not fit in memory, arrives
+ * wrapped in one, as its cause. Kotlin/Native cannot catch a failed allocation, so
+ * there, check the size that `ImageKodec.probe` gives before you show an untrusted
+ * image.
  *
  * Playback is [KiteAnimatedImage]: frame selection by elapsed frame-clock time,
  * so long loops never drift and janky frames get skipped, not stretched.
@@ -256,8 +261,11 @@ internal fun DecodedImage(
                 value = it
                 shown = it
             }
-        } catch (e: ImageDecodeException) {
-            currentOnError?.invoke(e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // Whatever a decode throws, an image too large for the heap included, must not end the app (#220).
+            currentOnError?.invoke(e as? ImageDecodeException ?: ImageDecodeException("KiteImage: the decode failed: $e", e))
             // A later frame that fails takes nothing away from the frame already showing.
             if (shown == null) value = DecodeState.Failed
             null

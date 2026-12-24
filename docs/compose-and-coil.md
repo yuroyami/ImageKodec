@@ -42,6 +42,11 @@ large images does not keep decoding them. Frames become `ImageBitmap`s on `Dispa
 so the thread that draws never copies a frame. The composable holds its layout slot and draws
 nothing until the first frame is ready.
 
+Every failure of the decode reaches `onError`. One that is not an `ImageDecodeException`, such as an
+image that does not fit in memory, arrives as the cause of one. Kotlin/Native cannot catch a failed
+allocation, so on Apple targets check the size that `ImageKodec.probe` gives before you show an
+untrusted image.
+
 `KiteImage` applies the EXIF orientation, which `ImageKodec.decode` does not do by default. It also
 converts the colors to sRGB as a browser does. Pass `colorTarget = ColorTarget.Source` to draw the
 samples as stored.
