@@ -15,15 +15,16 @@ import io.github.yuroyami.imagekodec.internal.cancellable
  * declared.
  *
  * Scope: the MQ arithmetic decoder (Annex E), arithmetic integer decoding
- * (Annex A), generic region decoding (6.2, templates 0-3 + TPGDON), MMR-coded
- * regions via the shared CCITT G4 core (6.2.6), generic refinement (6.3,
- * templates 0/1 + TPGRON), symbol dictionary (6.5, arithmetic and Huffman,
- * single-instance refinement/aggregation), text region (6.4, arithmetic and
+ * (Annex A), generic region decoding (6.2, templates 0-3 + TPGDON, and the
+ * extended template of Amendment 2), MMR-coded regions via the shared CCITT G4
+ * core (6.2.6), generic refinement (6.3, templates 0/1 + TPGRON), symbol
+ * dictionary (6.5, arithmetic and Huffman, and arithmetic refinement and
+ * aggregation of one or several instances), text region (6.4, arithmetic and
  * Huffman, with symbol refinement), pattern dictionary (6.7), halftone
  * regions (6.6), the standard Huffman tables B.1-B.15 and custom code table
- * segments (7.4.13). NOT handled: Huffman symbol dicts with refinement, and
- * multi-instance aggregate coding, which cause decode to return null. Values here
- * follow the T.88 reference tables.
+ * segments (7.4.13). NOT handled: Huffman symbol dictionaries that refine or
+ * aggregate, which cause decode to return null. Values here follow the T.88
+ * reference tables.
  */
 public object Jbig2Decoder {
 
