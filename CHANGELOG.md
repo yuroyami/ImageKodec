@@ -65,6 +65,9 @@ reviewable in the diff.
   libavif refuses ("Invalid image grid"). The grid now has an even size and a `clap` box crops it (#242).
 - `encodeAvif` and `encodeHeic` of a grid with a tile runner on several threads could throw or name a
   brand twice in `ftyp`. They now write the bytes of the serial runner every time (#246).
+- `KiteImageDecoder.Factory` declined a GIF when its first 64 KiB ended inside a colour table or a
+  block header, so the GIF did not play. It also declined a JPEG XL or JPEG XR whose header came
+  after 64 KiB of metadata, which then failed to load (#215).
 
 ## [0.5.0] - 2026-12-14
 

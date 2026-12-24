@@ -10,6 +10,9 @@ import coil3.request.Options
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import io.github.yuroyami.imagekodec.ImageKodec
+import io.github.yuroyami.imagekodec.ImageMetadata
+import io.github.yuroyami.imagekodec.JxlEncodeOptions
+import io.github.yuroyami.imagekodec.KiteBitmap
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
 import okio.Buffer
@@ -243,5 +246,90 @@ class KiteImageFactoryClaimTest {
             assertEquals(listOf(100, 100), image.animation.frames.map { it.delayMillis })
             assertEquals(listOf(0xffff0000.toInt(), 0xffff0000.toInt()), image.animation.frames.map { it.bitmap[0, 0] })
         } finally { loader.shutdown() }
+    }
+
+    /** An animated GIF of 4 by 4 pixels with a palette per frame, and a comment that ends at byte [framesAt]. */
+    private fun gifWithLocalPalettes(framesAt: Int, frames: Int = 3): ByteArray {
+        val head = "GIF89a".encodeToByteArray() + le16(4) + le16(4) + byteArrayOf(0x70, 0, 0)
+        val image = byteArrayOf(0x21, 0xF9.toByte(), 4, 0, 10, 0, 0, 0) +
+            byteArrayOf(0x2C) + le16(0) + le16(0) + le16(4) + le16(4) + byteArrayOf(0x87.toByte()) + ByteArray(768) { 0x55 } +
+            // Clear, sixteen pixels of index 0 and the end code, at nine bits a code.
+            byteArrayOf(8, 21) + lzw(listOf(256) + List(16) { 0 } + 257) + byteArrayOf(0)
+        val comment = Buffer().writeByte(0x21).writeByte(0xFE)
+        var left = framesAt - head.size - 3
+        while (left > 0) {
+            // One byte cannot hold a block, so the block before it gives one up.
+            val block = minOf(left, 256).let { if (left - it == 1) it - 1 else it }
+            comment.writeByte(block - 1).write(ByteArray(block - 1) { 'x'.code.toByte() })
+            left -= block
+        }
+        comment.writeByte(0)
+        val bytes = head + comment.readByteArray()
+        assertEquals(framesAt, bytes.size)
+        return List(frames) { image }.fold(bytes) { a, b -> a + b } + byteArrayOf(0x3B)
+    }
+
+    private fun lzw(codes: List<Int>): ByteArray {
+        val out = ByteArray((codes.size * 9 + 7) / 8)
+        codes.forEachIndexed { i, code ->
+            for (bit in 0 until 9) if (code shr bit and 1 != 0) {
+                val at = i * 9 + bit
+                out[at / 8] = (out[at / 8].toInt() or (1 shl at % 8)).toByte()
+            }
+        }
+        return out
+    }
+
+    @Test
+    fun aGifIsClaimedWhereverThePeekCutsAFrame() {
+        val frameSize = gifWithLocalPalettes(1000, frames = 2).size - gifWithLocalPalettes(1000, frames = 1).size
+        val refused = (0..frameSize).filter { claim(gifWithLocalPalettes(65_536 - it)) == null }
+        assertEquals(emptyList(), refused, "cuts inside a frame of $frameSize bytes that the factory declined")
+    }
+
+    @Test
+    fun aGifCutInsideAColourTablePlaysThroughThePipeline() {
+        val bytes = gifWithLocalPalettes(65_536 - 100)
+        assertNull(ImageKodec.probeOrNull(bytes.copyOf(65_536)), "the peek of this file should not probe")
+        val image = assertIs<KiteAnimationImage>(load(bytes))
+        assertEquals(3, image.animation.frames.size)
+    }
+
+    @Test
+    fun aGifWithoutItsScreenDescriptorIsDeclined() {
+        assertNull(claim("GIF89a".encodeToByteArray() + le16(4)))
+    }
+
+    @Test
+    fun aJpegXlWithLargeExifBeforeItsCodestreamDecodes() {
+        val photo = KiteBitmap(16, 16, IntArray(256) { 0xFF336699.toInt() })
+        val exif = "II".encodeToByteArray() + le16(42) + le32(8) + le16(0) + le32(0) + ByteArray(100_000)
+        val bytes = ImageKodec.encodeJxl(photo, JxlEncodeOptions(), ImageMetadata(exif = exif))
+        assertNull(ImageKodec.probeOrNull(bytes.copyOf(65_536)), "the peek of this file should not probe")
+        val image = assertIs<BitmapImage>(load(bytes))
+        assertEquals(16 to 16, image.width to image.height)
+    }
+
+    @Test
+    fun aJpegXrWhoseDirectoryIsPastThePeekIsClaimed() {
+        // The file directory's offset, bytes 4 to 7, may point anywhere, so an encoder can write it last.
+        val photo = KiteBitmap(16, 16, IntArray(256) { 0xFF336699.toInt() })
+        val small = ImageKodec.encodeJxr(photo)
+        val directory = (0 until 4).sumOf { (small[4 + it].toInt() and 0xFF) shl (8 * it) }
+        val entries = (small[directory].toInt() and 0xFF) or ((small[directory + 1].toInt() and 0xFF) shl 8)
+        val table = small.copyOfRange(directory, directory + 2 + entries * 12 + 4)
+        val moved = small + ByteArray(100_000 - small.size) + table
+        le32(100_000).copyInto(moved, 4)
+        assertNull(ImageKodec.probeOrNull(moved.copyOf(65_536)), "the peek of this file should not probe")
+        assertEquals(16, assertIs<BitmapImage>(load(moved)).width)
+    }
+
+    private fun load(bytes: ByteArray): coil3.Image {
+        val loader = ImageLoader.Builder(context).components { add(KiteImageDecoder.Factory()) }.build()
+        return try {
+            assertIs<SuccessResult>(runBlocking { loader.execute(ImageRequest.Builder(context).data(bytes).build()) }).image
+        } finally {
+            loader.shutdown()
+        }
     }
 }

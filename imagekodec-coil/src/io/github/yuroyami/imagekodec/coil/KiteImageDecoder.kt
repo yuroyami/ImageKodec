@@ -38,7 +38,9 @@ import okio.use
  * `imagekodec-heic` module and a call to `ImageKodecHeic.install()` at startup,
  * which this module does not make. Without it a HEIC file falls through to the
  * platform decoder. A HEIF file whose `meta` box runs past the first 64 KiB is
- * read up to the end of that box to decide.
+ * read up to the end of that box to decide, and a JPEG XL or JPEG XR whose header
+ * is past it is claimed as it is. A JPEG whose frame header is past it goes to the
+ * platform decoder.
  * Unsupported formats such as SVG, and the features `probe` names as not decodable, fall
  * through to Coil's platform decoders.
  *
@@ -163,7 +165,8 @@ public class KiteImageDecoder(
             imageLoader: ImageLoader,
         ): Decoder? {
             val peek = result.source.source().peek()
-            peek.request(PEEK_BYTES)
+            // Whether the file goes on past the peek, so that a failed probe can be the peek's fault.
+            val cut = peek.request(PEEK_BYTES + 1)
             val header = peek.buffer.readByteArray(minOf(PEEK_BYTES, peek.buffer.size))
 
             val sniffed = ImageFormat.sniff(header)
@@ -180,6 +183,12 @@ public class KiteImageDecoder(
                 sniffed == ImageFormat.WEBP ->
                     result.source.source().peek().use { it.hasOnlyDecodableWebpImages() }
                 info != null -> info.isDecodable
+                // The probe walks every block and fails when the peek ends inside a colour table (#215).
+                // The decoder reads every GIF feature, so nothing past the screen descriptor matters.
+                sniffed == ImageFormat.GIF -> header.size >= GIF_SCREEN_BYTES
+                // A box of metadata longer than the peek can come before a JPEG XL's codestream, and a
+                // JPEG XR's directory can be anywhere. No platform decoder reads either.
+                sniffed == ImageFormat.JXL || sniffed == ImageFormat.JXR -> cut
                 // A probe can legitimately fail on a truncated peek: TIFF in
                 // particular often puts its IFD at the *end* of the file. Those
                 // two formats have no platform decoder to fall back to anyway
@@ -201,6 +210,9 @@ public class KiteImageDecoder(
              * window to check every frame's codec.
              */
             private const val PEEK_BYTES = 64L * 1024
+
+            /** The signature of a GIF and its logical screen descriptor. */
+            private const val GIF_SCREEN_BYTES = 13
 
             /**
              * How far the factory reads a HEIF file whose `meta` box runs past [PEEK_BYTES], so that a

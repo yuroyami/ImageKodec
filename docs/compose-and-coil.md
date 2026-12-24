@@ -96,6 +96,10 @@ classpath. `imagekodec-compose` and the other Coil artifacts arrive at runtime o
   with any other image chunk, so Coil can choose its platform decoder.
 - It claims TIFF and JP2 even when the probe fails. The IFD of a TIFF (the record that describes a
   page) is often further into the file than 64 KiB, and no platform decoder handles either format.
+- It claims every GIF, because the decoder reads every GIF feature.
+- It claims a JPEG XL or JPEG XR whose header is further into the file than 64 KiB, after large
+  metadata for example. No platform decoder handles either format. A JPEG with more than 64 KiB of
+  metadata before its frame header goes to the platform decoder.
 - For HEIC and AVIF whose `meta` box runs past 64 KiB, it reads the top-level boxes up to the end
   of that box, at most 16 MiB and never into `mdat`, and probes them. It claims the file when a
   codec reads its image: AVIF always, HEIC once `ImageKodecHeic.install()` has run.
