@@ -161,14 +161,19 @@ internal object Jp2Headers {
         else -> "marker 0x${marker.toString(16)}"
     }
 
-    /** Coding style for one component (COD/COC). */
-    class Coding(
-        val progression: Int, val layers: Int, val mct: Int,
+    /** Coding style for one component, the parameters that a COD and a COC both hold (Table A.20). */
+    class ComponentCoding(
         val decompositions: Int, val cbW: Int, val cbH: Int, val cbStyle: Int,
         val reversible: Boolean,
         /** Per-resolution precinct exponents (PPx, PPy); size decompositions+1. */
         val ppx: IntArray, val ppy: IntArray,
+    )
+
+    /** A COD: how the packets of the tile follow each other, and the style of each component without a COC. */
+    class Coding(
+        val progression: Int, val layers: Int, val mct: Int,
         val sop: Boolean, val eph: Boolean,
+        val component: ComponentCoding,
     )
 
     /** Quantization for one component (QCD/QCC). */
@@ -182,39 +187,20 @@ internal object Jp2Headers {
         val layers = r.u16()
         val mct = r.u8()
         if (mct !in 0..1) r.unsupported("component transform $mct")
-        val decomp = r.u8()
-        if (decomp > 32) r.invalid("decomposition levels $decomp exceed 32")
         if (layers == 0) r.invalid("invalid layers $layers")
         if (layers > 1000) r.unsupported("with $layers layers (1000-layer maximum)")
-        val cbW = r.u8() + 2
-        val cbH = r.u8() + 2
-        val cbStyle = r.u8()
-        val transform = r.u8()
-        if (transform !in 0..1) r.unsupported("wavelet transform $transform")
-        if (cbW > 10 || cbH > 10 || cbW + cbH > 12) {
-            r.invalid("invalid code-block exponents $cbW+$cbH (sides at most 10, sum at most 12)")
-        }
-        val ppx = IntArray(decomp + 1) { 15 }
-        val ppy = IntArray(decomp + 1) { 15 }
-        if (scod and 1 != 0) {
-            for (i in 0..decomp) {
-                val p = r.u8()
-                ppx[i] = p and 0x0F
-                ppy[i] = (p shr 4) and 0x0F
-                if (i != 0 && (ppx[i] == 0 || ppy[i] == 0)) r.invalid("zero precinct exponent at resolution $i")
-            }
-        }
-        checkStyle(r, cbStyle)
-        r.finish()
-        return Coding(
-            prog, layers, mct, decomp, cbW, cbH, cbStyle, reversible = transform == 1,
-            ppx = ppx, ppy = ppy, sop = scod and 2 != 0, eph = scod and 4 != 0,
-        )
+        return Coding(prog, layers, mct, sop = scod and 2 != 0, eph = scod and 4 != 0, component = readComponentCoding(r, scod and 1 != 0))
     }
 
-    fun readCoc(r: Reader, base: Coding): Coding {
+    /** A COC after its component index. It needs nothing of the COD it overrides, which may come after it (A.3). */
+    fun readCoc(r: Reader): ComponentCoding {
         val scoc = r.u8()
         if (scoc and 1.inv() != 0) r.invalid("invalid Scoc flags 0x${scoc.toString(16)}")
+        return readComponentCoding(r, scoc and 1 != 0)
+    }
+
+    /** The SPcod or SPcoc parameters, which end the segment; [precincts] says that precinct sizes follow. */
+    private fun readComponentCoding(r: Reader, precincts: Boolean): ComponentCoding {
         val decomp = r.u8()
         if (decomp > 32) r.invalid("decomposition levels $decomp exceed 32")
         val cbW = r.u8() + 2
@@ -225,10 +211,9 @@ internal object Jp2Headers {
         if (cbW > 10 || cbH > 10 || cbW + cbH > 12) {
             r.invalid("invalid code-block exponents $cbW+$cbH (sides at most 10, sum at most 12)")
         }
-        checkStyle(r, cbStyle)
         val ppx = IntArray(decomp + 1) { 15 }
         val ppy = IntArray(decomp + 1) { 15 }
-        if (scoc and 1 != 0) {
+        if (precincts) {
             for (i in 0..decomp) {
                 val p = r.u8()
                 ppx[i] = p and 0x0F
@@ -236,11 +221,9 @@ internal object Jp2Headers {
                 if (i != 0 && (ppx[i] == 0 || ppy[i] == 0)) r.invalid("zero precinct exponent at resolution $i")
             }
         }
+        checkStyle(r, cbStyle)
         r.finish()
-        return Coding(
-            base.progression, base.layers, base.mct, decomp, cbW, cbH, cbStyle,
-            reversible = transform == 1, ppx = ppx, ppy = ppy, sop = base.sop, eph = base.eph,
-        )
+        return ComponentCoding(decomp, cbW, cbH, cbStyle, reversible = transform == 1, ppx = ppx, ppy = ppy)
     }
 
     fun readQuant(r: Reader, end: Int): Quant {

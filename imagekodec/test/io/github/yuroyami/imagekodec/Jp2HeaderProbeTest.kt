@@ -198,4 +198,45 @@ class Jp2HeaderProbeTest {
             assertTrue(info.isDecodable, "guard=$guard: ${info.unsupportedReason}")
         }
     }
+
+    /** A small lossless codestream with a copy of its COD ahead of it as the COC of its one component. */
+    internal fun componentFirstSeed(): ByteArray {
+        val source = ImageKodec.encodeJp2(
+            KiteBitmap(9, 7, IntArray(63) { 0xFF000000.toInt() or it * 0x040404 }),
+            Jp2EncodeOptions(lossless = true, codestreamOnly = true, levels = 1),
+        )
+        val at = marker(source, 0xff52)
+        val coding = source.copyOfRange(at + 9, at + 2 + u16(source, at + 2))
+        return source.copyOfRange(0, at) + segment(0xff53, byteArrayOf(0, 0) + coding) + source.copyOfRange(at, source.size)
+    }
+
+    /**
+     * A.3 lets the segments of a header come in any order but SOC and SIZ, so a COC may come before
+     * the COD it overrides (#317). The COD here names code-blocks and a style the stream was not
+     * coded with, so the picture shows that the COC counts.
+     */
+    @Test
+    fun aComponentStyleMayComeBeforeTheDefaultOne() {
+        val picture = KiteBitmap(40, 40, IntArray(1600) { 0xFF000000.toInt() or ((it * 37 xor (it / 40)) and 0xFF) * 0x010101 })
+        val source = ImageKodec.encodeJp2(picture, Jp2EncodeOptions(lossless = true, codestreamOnly = true, levels = 2))
+        val at = marker(source, 0xff52)
+        val end = at + 2 + u16(source, at + 2)
+        val cod = source.copyOfRange(at + 4, end)
+        val coc = segment(0xff53, byteArrayOf(0, 0) + cod.copyOfRange(5, cod.size))
+        val other = segment(0xff52, cod.copyOf().also { it[6] = 1; it[7] = 1; it[8] = 4 })
+        val before = source.copyOfRange(0, at) + coc + other + source.copyOfRange(end, source.size)
+        val after = source.copyOfRange(0, at) + other + coc + source.copyOfRange(end, source.size)
+        for (data in listOf(before, after)) {
+            assertTrue(ImageKodec.probe(data).isDecodable)
+            assertContentEquals(picture.argb, ImageKodec.decode(data).argb)
+        }
+        // The probe reads on past such a COC, and what it or the COD after it asks is refused as ever.
+        refused(source.copyOfRange(0, at) + coc.also { it[9] = 0x80.toByte() } + other + source.copyOfRange(end, source.size), "MIXED")
+        coc[9] = 0
+        refused(source.copyOfRange(0, at) + coc + other.also { it[5] = 7 } + source.copyOfRange(end, source.size), "progression")
+        // A default is still needed.
+        val none = source.copyOfRange(0, at) + coc + source.copyOfRange(end, source.size)
+        val error = assertFailsWith<ImageDecodeException> { ImageKodec.decode(none) }
+        assertTrue("missing COD" in error.message.orEmpty(), error.message)
+    }
 }

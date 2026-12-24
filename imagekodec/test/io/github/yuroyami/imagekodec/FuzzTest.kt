@@ -190,6 +190,8 @@ class FuzzTest {
         "jp2-far-out" to Jp2GeometryTest().farOutSeed(),
         // Subsampled three by two in an image that starts off the grid of its samples (#258).
         "jp2-subsampled-origin" to JpxComponentsTest().subsampled(3, 2, 4, 1),
+        // A COC ahead of the COD it overrides (#317).
+        "jp2-coc-first" to Jp2HeaderProbeTest().componentFirstSeed(),
         // HTJ2K from the encoder: lossy with SigProp and MagRef passes, and lossless with alpha and stripe-causal blocks (#187).
         "jp2-ht" to ImageKodec.encodeJp2(
             KiteBitmap(11, 9, IntArray(99) { 0xFF000000.toInt() or (it * 0x0A0503) }),

@@ -123,6 +123,8 @@ reviewable in the diff.
 - A small TIFF whose many strips or tiles all claim the same large part of the file is refused. Before,
   20,000 strips in a file of 4.25 MB took 23 seconds to decode, and old-style JPEG strips of this kind
   were joined to one stream in memory. Blocks that share their own data, as in blank pages, decode.
+- A JPEG 2000 file whose header gives the coding style of a component (COC) before the default one (COD)
+  decodes. T.800 allows any order. Before, `probe` called it decodable and `decode` refused it (#317).
 - `encodeJp2` with `highThroughput = true` marks an ICC profile with lookup tables as one of any kind
   (colour method 3), as T.814 asks. Before, a JPH file said that every profile was a plain matrix or
   curve profile. A JP2 file, where T.800 has no such mark, is unchanged (#316).

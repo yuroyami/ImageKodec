@@ -318,7 +318,7 @@ public object JpxDecoder {
     private class TileComp(
         val comp: Int,
         val x0: Int, val y0: Int, val x1: Int, val y1: Int,
-        val cod: Cod,
+        val cod: Jp2Headers.ComponentCoding,
         val resolutions: List<Resolution>,
         /** The RGN segment's Maxshift for this component and tile, 0 without one. */
         val roiShift: Int,
@@ -436,12 +436,12 @@ public object JpxDecoder {
 
         var siz: Siz? = null
         var mainCod: Cod? = null
-        val mainCoc = HashMap<Int, Cod>()
+        val mainCoc = HashMap<Int, Jp2Headers.ComponentCoding>()
         var mainQcd: Quant? = null
         val mainQcc = HashMap<Int, Quant>()
         val tileBodies = HashMap<Int, ArrayList<ByteArray>>()
         val tileCod = HashMap<Int, Cod>()
-        val tileCoc = HashMap<Int, HashMap<Int, Cod>>()
+        val tileCoc = HashMap<Int, HashMap<Int, Jp2Headers.ComponentCoding>>()
         val tileQcd = HashMap<Int, Quant>()
         val tileQcc = HashMap<Int, HashMap<Int, Quant>>()
         val mainRoi = HashMap<Int, Int>()
@@ -518,8 +518,7 @@ public object JpxDecoder {
                 0xFF53 -> {
                     val nComps = siz?.comps ?: r.fail("before SIZ")
                     val c = Jp2Headers.component(r, nComps)
-                    val base = (if (inTile >= 0) tileCod[inTile] else null) ?: mainCod ?: r.fail("before COD")
-                    val coc = Jp2Headers.readCoc(r, base)
+                    val coc = Jp2Headers.readCoc(r)
                     if (inTile >= 0) tileCoc.getOrPut(inTile) { HashMap() }[c] = coc else mainCoc[c] = coc
                 }
                 0xFF5C -> {
@@ -582,7 +581,7 @@ public object JpxDecoder {
         // Drop at most the levels that every coding style in the file has (A.6.1 picks one of these
         // per tile and component), and none where the reduced grid of a component would be empty.
         val styles = buildList {
-            add(cod0); addAll(mainCoc.values); addAll(tileCod.values)
+            add(cod0.component); addAll(mainCoc.values); for (cod in tileCod.values) add(cod.component)
             for (m in tileCoc.values) addAll(m.values)
         }
         var drop = minOf(levels, styles.minOf { it.decompositions })
@@ -616,7 +615,7 @@ public object JpxDecoder {
             val cod = tileCod[t] ?: cod0
             // Precedence (A.6.1): tile COC > tile COD > main COC > main COD, and the same for
             // quantization and regions of interest.
-            fun codFor(c: Int): Cod = tileCoc[t]?.get(c) ?: tileCod[t] ?: mainCoc[c] ?: cod0
+            fun codFor(c: Int): Jp2Headers.ComponentCoding = tileCoc[t]?.get(c) ?: tileCod[t]?.component ?: mainCoc[c] ?: cod0.component
             fun quantFor(c: Int): Quant = tileQcc[t]?.get(c) ?: tileQcd[t] ?: mainQcc[c] ?: qcd0
             fun roiFor(c: Int): Int = tileRoi[t]?.get(c) ?: mainRoi[c] ?: 0
 
@@ -707,7 +706,7 @@ public object JpxDecoder {
 
     private fun decodeTile(
         s: Siz, t: Int, stream: TileStream,
-        codFor: (Int) -> Cod, quantFor: (Int) -> Quant, roiFor: (Int) -> Int, tileCod: Cod,
+        codFor: (Int) -> Jp2Headers.ComponentCoding, quantFor: (Int) -> Quant, roiFor: (Int) -> Int, tileCod: Cod,
         out: Planes, cancel: (() -> Unit)?,
     ) {
         val ti = t % s.tilesW
@@ -808,7 +807,7 @@ public object JpxDecoder {
 
         // Multiple-component transform on the tile area, then round, shift and clamp into the planes.
         val rounded = arrayOfNulls<IntArray>(comps.size)
-        if (tileCod.mct == 1 && s.comps >= 3) applyInverseMct(samples, tileCod.reversible, rounded)
+        if (tileCod.mct == 1 && s.comps >= 3) applyInverseMct(samples, tileCod.component.reversible, rounded)
         for ((i, tc) in comps.withIndex()) {
             val c = tc.comp
             finalizeTileComp(s, tc, rounded[i] ?: samples[i].rounded(), samples[i], out.data[c], out.w[c], out.h[c], out.x0[c], out.y0[c])
@@ -1145,7 +1144,7 @@ public object JpxDecoder {
         cx[CTX_UNI] = 46 shl 1
     }
 
-    private fun decodeCodeBlock(cb: CodeBlock, band: Band, cod: Cod, mb: Int, roiShift: Int) {
+    private fun decodeCodeBlock(cb: CodeBlock, band: Band, cod: Jp2Headers.ComponentCoding, mb: Int, roiShift: Int) {
         if (cb.segments.isEmpty()) return
         val w = cb.x1 - cb.x0
         val h = cb.y1 - cb.y0
@@ -1219,7 +1218,7 @@ public object JpxDecoder {
     }
 
     /** [t1]'s magnitudes with their half steps and ROI shift, into [band]'s coefficients. */
-    private fun finishCodeBlock(cb: CodeBlock, band: Band, cod: Cod, roiShift: Int, t1: T1, w: Int, h: Int) {
+    private fun finishCodeBlock(cb: CodeBlock, band: Band, cod: Jp2Headers.ComponentCoding, roiShift: Int, t1: T1, w: Int, h: Int) {
         // T.800 E.1.1/E.1.2 apply the half step at each coefficient's last decoded plane: a block
         // can stop partway through a plane. As OpenJPEG does, the magnitude is first formed doubled
         // with the half step in its low bits, where an ROI shift (H.1) moves a coefficient at or

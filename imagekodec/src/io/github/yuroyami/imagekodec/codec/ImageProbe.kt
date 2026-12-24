@@ -634,8 +634,6 @@ internal object ImageProbe {
             }
         }
         val r = Jp2Headers.Reader(data, sizEnd, stream.end, stream.start)
-        var mainCod: Jp2Headers.Coding? = null
-        val tileCod = HashMap<Int, Jp2Headers.Coding>()
         var mainPoc = emptyList<Jp2Headers.Poc>()
         val tilePoc = HashMap<Int, List<Jp2Headers.Poc>>()
         val ppm = HashSet<Int>()
@@ -664,14 +662,10 @@ internal object ImageProbe {
                 when (marker) {
                     0xFF50 -> Jp2Headers.readCap(r)
                     0xFF59 -> Jp2Headers.readCpf(r)
-                    0xFF52 -> {
-                        val cod = Jp2Headers.readCod(r)
-                        if (inTile >= 0) tileCod[inTile] = cod else mainCod = cod
-                    }
+                    0xFF52 -> Jp2Headers.readCod(r)
                     0xFF53 -> {
                         Jp2Headers.component(r, comps)
-                        val base = (if (inTile >= 0) tileCod[inTile] else null) ?: mainCod ?: return null
-                        Jp2Headers.readCoc(r, base)
+                        Jp2Headers.readCoc(r)
                     }
                     0xFF5C -> Jp2Headers.readQuant(r, r.end)
                     0xFF5D -> {
