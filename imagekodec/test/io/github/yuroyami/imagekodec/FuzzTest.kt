@@ -188,6 +188,8 @@ class FuzzTest {
         ),
         // A tile of 2^31 samples over an image that ends near 2^31 on the reference grid (#256).
         "jp2-far-out" to Jp2GeometryTest().farOutSeed(),
+        // Subsampled three by two in an image that starts off the grid of its samples (#258).
+        "jp2-subsampled-origin" to JpxComponentsTest().subsampled(3, 2, 4, 1),
         // HTJ2K from the encoder: lossy with SigProp and MagRef passes, and lossless with alpha and stripe-causal blocks (#187).
         "jp2-ht" to ImageKodec.encodeJp2(
             KiteBitmap(11, 9, IntArray(99) { 0xFF000000.toInt() or (it * 0x0A0503) }),

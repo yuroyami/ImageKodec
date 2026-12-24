@@ -453,4 +453,67 @@ class JpxOracleTest {
             compare(tag, kite, ref, tolerance = 0)
         }
     }
+
+    /**
+     * Subsampled components of an image that starts off the grid of their samples (#258). OpenJPEG's
+     * conversion gives the row and the column before the first chroma sample no chroma at all
+     * (`sycc420_to_rgb` and `sycc422_to_rgb` pass 0 for both), so those are held to the grid instead,
+     * and so are the subsamplings it does not convert, from its own component planes.
+     */
+    @Test
+    fun subsampledComponentsOffTheOriginMatchOpenjpeg() {
+        assumeTrue("OpenJPEG tools not found, skipping.", tools())
+        val w = 48
+        val h = 36
+        for ((dx, dy) in listOf(2 to 2, 2 to 1, 1 to 2, 4 to 1, 3 to 2)) for ((ox, oy) in listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1, 3 to 5, 6 to 2)) {
+            val cw = w / dx
+            val ch = h / dy
+            val raw = File.createTempFile("kite-jpx-origin", ".raw").apply {
+                deleteOnExit()
+                val luma = ByteArray(w * h) { (90 + (it % w) * 2 + it / w).toByte() }
+                val chroma = (1..2).map { c -> ByteArray(cw * ch) { (100 + (it % cw) * (c + 1) + (it / cw) * (3 - c)).toByte() } }
+                writeBytes(luma + chroma[0] + chroma[1])
+            }
+            val tag = "${dx}x$dy from ($ox, $oy)"
+            val file = encode(raw, "-F", "$w,$h,3,8,u@1x1:${dx}x$dy:${dx}x$dy", "-d", "$ox,$oy", "-n", "3")
+            for (levels in 0..2) {
+                val planes = componentPlanes(file, levels)
+                val ours = ImageKodec.decodeJpxComponents(file.readBytes(), 1 shl levels)
+                fun reduced(v: Int) = (v + (1 shl levels) - 1) shr levels
+                for (c in 0 until 3) {
+                    val sx = if (c == 0) 1 else dx
+                    val sy = if (c == 0) 1 else dy
+                    val firstX = reduced((ox + sx - 1) / sx)
+                    val firstY = reduced((oy + sy - 1) / sy)
+                    for (y in 0 until ours.height) for (x in 0 until ours.width) {
+                        val px = ((reduced(ox) + x) / sx - firstX).coerceIn(0, planes[c].w - 1)
+                        val py = ((reduced(oy) + y) / sy - firstY).coerceIn(0, planes[c].h - 1)
+                        assertEquals(planes[c].data[py * planes[c].w + px].toInt() and 0xFF, ours[x, y, c], "$tag at 1/${1 shl levels}, component $c at ($x, $y)")
+                    }
+                }
+            }
+            if (dx != 2) continue
+            val (kite, ref) = both(file)
+            assertEquals(ref.w to ref.h, kite.width to kite.height, tag)
+            for (y in (oy % dy) until h) for (x in (ox % dx) until w) for (c in 0 until 3) {
+                val i = (y * w + x) * 3 + c
+                assertEquals(ref.data[i], kite.pixelBytes[i], "$tag at ($x, $y), channel $c")
+            }
+        }
+    }
+
+    /**
+     * Each component of [file] as opj_decompress writes it to PGX, unsigned and 8 bits deep, with [levels]
+     * levels dropped. It decodes one component at a time, since it converts all three to RGB together.
+     */
+    private fun componentPlanes(file: File, levels: Int): List<Pnm> = (0 until 3).map { c ->
+        val out = File.createTempFile("kite-jpx-plane", ".pgx").apply { deleteOnExit() }
+        assertEquals(0, run(decompress.path, "-i", file.path, "-o", out.path, "-r", "$levels", "-c", "$c"), "opj_decompress failed")
+        val plane = File(out.path.removeSuffix(".pgx") + "_0.pgx").apply { deleteOnExit() }
+        val d = plane.readBytes()
+        val end = d.indexOf('\n'.code.toByte())
+        val fields = d.decodeToString(0, end).trim().split(' ')
+        assertEquals("8", fields[fields.size - 3], "bits of a PGX sample")
+        Pnm(fields[fields.size - 2].toInt(), fields.last().toInt(), 1, d.copyOfRange(end + 1, d.size))
+    }
 }

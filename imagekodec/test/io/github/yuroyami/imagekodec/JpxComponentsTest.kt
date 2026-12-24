@@ -76,6 +76,55 @@ class JpxComponentsTest {
         assertTrue(compared >= 40, "only $compared decodes were compared")
     }
 
+    private fun subSample(x: Int, y: Int) = x * 11 + y * 23
+
+    /**
+     * A gray codestream of [SUB_W] by [SUB_H] samples of [subSample], subsampled [dx] by [dy], in an
+     * image from ([ox], [oy]) to the end of the last sample. It has no wavelet levels, so its one
+     * code-block holds the same samples wherever the component starts.
+     */
+    internal fun subsampled(dx: Int, dy: Int, ox: Int, oy: Int): ByteArray {
+        val data = ImageKodec.encodeJp2(
+            KiteBitmap(SUB_W, SUB_H, IntArray(SUB_W * SUB_H) { 0xFF000000.toInt() or subSample(it % SUB_W, it / SUB_W) * 0x010101 }),
+            Jp2EncodeOptions(lossless = true, codestreamOnly = true, levels = 0),
+        )
+        val siz = (0 until data.size - 1).first { data[it] == 0xff.toByte() && data[it + 1] == 0x51.toByte() }
+        fun put(offset: Int, value: Int) {
+            for (i in 0..3) data[siz + offset + i] = (value ushr (24 - 8 * i)).toByte()
+        }
+        val x1 = dx * ((ox + dx - 1) / dx + SUB_W)
+        val y1 = dy * ((oy + dy - 1) / dy + SUB_H)
+        put(6, x1); put(10, y1); put(14, ox); put(18, oy); put(22, x1); put(26, y1)
+        data[siz + 41] = dx.toByte()
+        data[siz + 42] = dy.toByte()
+        return data
+    }
+
+    /**
+     * Sample k of a component lies at k times its subsampling on the reference grid (T.800 B.2), and the
+     * image starts at XOsiz, YOsiz, so image column x shows sample `(XOsiz + x) / XRsiz` of the grid,
+     * the first one when that lies left of the component (#258).
+     */
+    @Test
+    fun aSubsampledComponentFollowsTheImageOrigin() {
+        for (dx in 1..4) for (dy in 1..3) for (ox in 0..5) for (oy in 0..4) {
+            val firstX = (ox + dx - 1) / dx
+            val firstY = (oy + dy - 1) / dy
+            val x1 = dx * (firstX + SUB_W)
+            val y1 = dy * (firstY + SUB_H)
+            val data = subsampled(dx, dy, ox, oy)
+            val label = "subsampled $dx by $dy from ($ox, $oy)"
+            val components = ImageKodec.decodeJpxComponents(data)
+            val decoded = ImageKodec.decode(data)
+            assertEquals(x1 - ox to y1 - oy, components.width to components.height, label)
+            for (y in 0 until y1 - oy) for (x in 0 until x1 - ox) {
+                val want = subSample(maxOf(0, (ox + x) / dx - firstX), maxOf(0, (oy + y) / dy - firstY))
+                assertEquals(want, components[x, y, 0], "$label at ($x, $y)")
+                assertEquals(want, decoded[x, y] and 0xFF, "$label at ($x, $y)")
+            }
+        }
+    }
+
     @Test
     fun theArgumentsAreChecked() {
         assertFailsWith<IllegalArgumentException> { ImageKodec.decodeJpxComponents(JPX_RGBA_J2K, 3) }
@@ -85,6 +134,10 @@ class JpxComponentsTest {
         assertEquals(4 to 4, half.width to half.height)
     }
 }
+
+/** The size of the component of JpxComponentsTest.subsampled. */
+private const val SUB_W = 9
+private const val SUB_H = 7
 
 internal val JPX_RGBA_J2K = hex(
     "ff4fff510032000000000008000000080000000000000000000000080000000800000000000000000004070101070101" +

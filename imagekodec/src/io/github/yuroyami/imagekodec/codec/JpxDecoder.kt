@@ -420,6 +420,8 @@ public object JpxDecoder {
     private class Reconstruction(
         val s: Siz, val jp2: Jp2Info,
         val planes: Array<IntArray>, val planeW: IntArray, val planeH: IntArray,
+        /** Where each plane starts on its component's grid, with [drop] levels dropped. */
+        val planeX0: IntArray, val planeY0: IntArray,
         /** The output size with [drop] levels dropped. */
         val width: Int, val height: Int, val drop: Int,
     )
@@ -627,7 +629,7 @@ public object JpxDecoder {
 
         // The output is gray or RGB, plus an optional cdef opacity channel. A reduced image takes
         // the rounded-up size; sampling clamps to the plane, so an offset grid repeats its edge.
-        return Reconstruction(s, jp2, planes, planeW, planeH, ceilShift(imgW, drop), ceilShift(imgH, drop), drop)
+        return Reconstruction(s, jp2, planes, planeW, planeH, planeX0, planeY0, ceilShift(imgW, drop), ceilShift(imgH, drop), drop)
     }
 
     /** The component planes of one decode, on the grid with [r] wavelet levels dropped. */
@@ -1793,17 +1795,28 @@ public object JpxDecoder {
         fun sample(c: Int, x: Int, y: Int): Int
     }
 
-    /** The reconstructed planes: sampling clamps to the plane, so a subsampled or offset grid repeats its edge. */
+    /**
+     * The reconstructed planes. Sample k of a component lies at k times its subsampling on the reference
+     * grid (B.2), and a sample covers the positions up to the next one, so an image that starts between
+     * two chroma samples takes its first columns from the one before. That one lies outside the image and
+     * is not in the file, so sampling clamps to the plane and repeats its edge (#258).
+     */
     private class PlaneGrid(private val rec: Reconstruction) : Grid {
         override val components: Int get() = rec.s.comps
         override val width: Int get() = rec.width
         override val height: Int get() = rec.height
         override fun precision(c: Int): Int = rec.s.prec[c]
         override fun sample(c: Int, x: Int, y: Int): Int {
-            val cw = rec.planeW[c]; val ch = rec.planeH[c]
-            val cx = (x / rec.s.dx[c]).coerceIn(0, cw - 1)
-            val cy = (y / rec.s.dy[c]).coerceIn(0, ch - 1)
-            return rec.planes[c][cy * cw + cx]
+            return rec.planes[c][rows[c][y] * rec.planeW[c] + columns[c][x]]
+        }
+
+        private val columns = Array(components) { c -> nearest(rec.s.xosiz, width, rec.s.dx[c], rec.planeX0[c], rec.planeW[c]) }
+        private val rows = Array(components) { c -> nearest(rec.s.yosiz, height, rec.s.dy[c], rec.planeY0[c], rec.planeH[c]) }
+
+        /** The plane's column or row, of [size] from [first] on, for each of [n] image positions from [origin] on. */
+        private fun nearest(origin: Int, n: Int, step: Int, first: Int, size: Int): IntArray {
+            val start = ceilShift(origin, rec.drop)
+            return IntArray(n) { ((start + it) / step - first).coerceIn(0, size - 1) }
         }
     }
 
