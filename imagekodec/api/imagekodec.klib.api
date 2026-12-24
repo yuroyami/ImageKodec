@@ -230,6 +230,7 @@ abstract interface io.github.yuroyami.imagekodec/HeifCodec { // io.github.yuroya
 
     abstract fun inspect(kotlin/ByteArray?, kotlin/ByteArray?): io.github.yuroyami.imagekodec/HeifCodecInfo // io.github.yuroyami.imagekodec/HeifCodec.inspect|inspect(kotlin.ByteArray?;kotlin.ByteArray?){}[0]
     abstract fun open(kotlin/ByteArray?): io.github.yuroyami.imagekodec/HeifCodecSession // io.github.yuroyami.imagekodec/HeifCodec.open|open(kotlin.ByteArray?){}[0]
+    open fun inspect(kotlin/ByteArray?, kotlin/ByteArray, kotlin/Int, kotlin/Int): io.github.yuroyami.imagekodec/HeifCodecInfo // io.github.yuroyami.imagekodec/HeifCodec.inspect|inspect(kotlin.ByteArray?;kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
     open fun open(kotlin/ByteArray?, io.github.yuroyami.imagekodec/HeifPictureCheck): io.github.yuroyami.imagekodec/HeifCodecSession // io.github.yuroyami.imagekodec/HeifCodec.open|open(kotlin.ByteArray?;io.github.yuroyami.imagekodec.HeifPictureCheck){}[0]
 }
 

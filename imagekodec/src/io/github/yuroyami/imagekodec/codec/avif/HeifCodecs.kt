@@ -83,15 +83,17 @@ internal object Av1Codec : HeifCodec {
         configuration?.let { if (it.size > 4) it.copyOfRange(4, it.size) else ByteArray(0) }
 
     override fun inspect(configuration: ByteArray?, data: ByteArray?): HeifCodecInfo {
-        if (data == null) {
-            val c = configuration ?: throw ImageDecodeException("AVIF: an AV1 item without 'av1C' or data")
-            if (c.size < 4) throw ImageDecodeException("AVIF: 'av1C' of ${c.size} bytes")
-            val b2 = c[2].toInt() and 0xFF
-            val depth = if ((b2 and 0x20) != 0) 12 else if ((b2 and 0x40) != 0) 10 else 8
-            val chroma = if ((b2 and 0x10) != 0) 0 else if ((b2 and 0x08) == 0) 3 else if ((b2 and 0x04) == 0) 2 else 1
-            return HeifCodecInfo(0, 0, depth, depth, chroma)
-        }
-        val h = Av1Decoder.inspect(obus(configuration), data)
+        if (data != null) return inspect(configuration, data, 0, data.size)
+        val c = configuration ?: throw ImageDecodeException("AVIF: an AV1 item without 'av1C' or data")
+        if (c.size < 4) throw ImageDecodeException("AVIF: 'av1C' of ${c.size} bytes")
+        val b2 = c[2].toInt() and 0xFF
+        val depth = if ((b2 and 0x20) != 0) 12 else if ((b2 and 0x40) != 0) 10 else 8
+        val chroma = if ((b2 and 0x10) != 0) 0 else if ((b2 and 0x08) == 0) 3 else if ((b2 and 0x04) == 0) 2 else 1
+        return HeifCodecInfo(0, 0, depth, depth, chroma)
+    }
+
+    override fun inspect(configuration: ByteArray?, data: ByteArray, start: Int, end: Int): HeifCodecInfo {
+        val h = Av1Decoder.inspect(obus(configuration), data, start, end)
         val seq = h.seq
         return HeifCodecInfo(
             h.width, h.height, seq.bitDepth, seq.bitDepth,
@@ -102,25 +104,32 @@ internal object Av1Codec : HeifCodec {
         )
     }
 
-    override fun open(configuration: ByteArray?): HeifCodecSession = open(configuration, 0, 0xFFFF, still = false)
-
-    override fun open(configuration: ByteArray?, check: HeifPictureCheck): HeifCodecSession =
-        open(configuration, 0, 0xFFFF, still = false, check)
-
     /**
-     * A session at AV1 operating point [operatingPoint] (`a1op`), showing spatial layer [layer]
-     * (`lsel`). A [still] session decodes one item; a sequence session decodes temporal units in order.
+     * The picture that the item data [span] shows at AV1 operating point [operatingPoint] (`a1op`), of spatial
+     * layer [layer] (`lsel`), read in place.
      */
-    fun open(configuration: ByteArray?, operatingPoint: Int, layer: Int, still: Boolean, check: HeifPictureCheck? = null): HeifCodecSession {
-        val config = obus(configuration)
+    fun still(configuration: ByteArray?, span: AvifSpan, operatingPoint: Int, layer: Int, cancel: (() -> Unit)?): HeifPlanes {
         val decoder = Av1Decoder(operatingPoint)
+        decoder.cancel = cancel
+        return planes(decoder.decodeStill(obus(configuration), span.data, layer, span.start, span.end))
+    }
+
+    private fun planes(pic: Av1Picture) =
+        HeifPlanes(pic.width, pic.height, pic.bitDepth, pic.bitDepth, pic.subX, pic.subY, pic.planes, pic.strides, pic.seq.colorRange)
+
+    override fun open(configuration: ByteArray?): HeifCodecSession = session(configuration, null)
+
+    override fun open(configuration: ByteArray?, check: HeifPictureCheck): HeifCodecSession = session(configuration, check)
+
+    /** A session that decodes the temporal units of a sequence in order. */
+    private fun session(configuration: ByteArray?, check: HeifPictureCheck?): HeifCodecSession {
+        val decoder = Av1Decoder()
         check?.let { c -> decoder.pictureCheck = { w, h -> c.beforePicture(w, h) } }
-        if (!still) config?.takeIf { it.isNotEmpty() }?.let { decoder.configure(it) }
+        obus(configuration)?.takeIf { it.isNotEmpty() }?.let { decoder.configure(it) }
         return object : HeifCodecSession {
             override fun decode(sample: ByteArray, cancellationCheck: (() -> Unit)?): HeifPlanes? {
                 decoder.cancel = cancellationCheck
-                val pic = if (still) decoder.decodeStill(config, sample, layer) else decoder.decodeTemporalUnit(sample) ?: return null
-                return HeifPlanes(pic.width, pic.height, pic.bitDepth, pic.bitDepth, pic.subX, pic.subY, pic.planes, pic.strides, pic.seq.colorRange)
+                return decoder.decodeTemporalUnit(sample)?.let { planes(it) }
             }
         }
     }

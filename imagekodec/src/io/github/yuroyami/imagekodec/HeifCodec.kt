@@ -37,6 +37,16 @@ public interface HeifCodec {
     public fun inspect(configuration: ByteArray?, data: ByteArray?): HeifCodecInfo
 
     /**
+     * What [inspect] gives for the coded data that lies in [data] from [start] to [end]. The core reads
+     * the headers of an item through this method, so that a codec can read them in place: [data] is
+     * often the whole file, and must not change.
+     *
+     * The default copies those bytes and calls [inspect].
+     */
+    public fun inspect(configuration: ByteArray?, data: ByteArray, start: Int, end: Int): HeifCodecInfo =
+        inspect(configuration, data.copyOfRange(start, end))
+
+    /**
      * A session that decodes the coded samples of one item or of one track, in order. A session
      * keeps state across the samples of a track, so the core opens one session for each.
      */

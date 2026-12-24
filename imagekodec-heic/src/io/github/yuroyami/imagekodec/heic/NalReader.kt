@@ -223,17 +223,17 @@ internal fun readNalHeader(r: BitReader): NalHeader {
 }
 
 /**
- * The NAL units of a HEIF sample [data], each behind a big-endian length of [lengthSize] bytes
+ * The NAL units of a HEIF sample, the bytes of [data] from [start] to [end], each behind a big-endian length of [lengthSize] bytes
  * (ISO/IEC 14496-15, 4.3.3), as ranges of [data].
  */
-internal fun splitSample(data: ByteArray, lengthSize: Int): List<IntRange> {
+internal fun splitSample(data: ByteArray, lengthSize: Int, start: Int = 0, end: Int = data.size): List<IntRange> {
     val out = ArrayList<IntRange>()
-    var p = 0
-    while (p < data.size) {
-        if (data.size - p < lengthSize) hevcError("the length of a NAL unit is cut off")
+    var p = start
+    while (p < end) {
+        if (end - p < lengthSize) hevcError("the length of a NAL unit is cut off")
         var length = 0L
         repeat(lengthSize) { length = (length shl 8) or (data[p++].toLong() and 0xFF) }
-        if (length > data.size - p) hevcError("a NAL unit of $length bytes passes the end of the sample")
+        if (length > end - p) hevcError("a NAL unit of $length bytes passes the end of the sample")
         // A unit shorter than its two header bytes is no NAL unit (7.3.1.1).
         if (length < 2) hevcError("a NAL unit of $length bytes has no header")
         out += p until p + length.toInt()

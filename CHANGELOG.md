@@ -46,6 +46,9 @@ reviewable in the diff.
   Amendment 2). It drew noise for them before. Undefined flags of a generic region are refused (#320).
 - `Jbig2Decoder` decodes Huffman-coded symbol dictionaries that refine or aggregate their symbols. It
   returned null for them before (#321).
+- `HeifCodec.inspect(configuration, data, start, end)`, in the experimental HEIF codec interface. The
+  core reads the headers of an item through it, so that a codec can read them in place in the file. The
+  default copies the bytes and calls `inspect(configuration, data)` (#245).
 
 ### Changed
 
@@ -105,6 +108,8 @@ reviewable in the diff.
 - `encodeAvif` turns on the screen content tools by the share of blocks that are not flat, so a page of
   text with wide margins gets them, and looks for repeated blocks in pictures up to 8,912,896 pixels, up
   from 4,194,304. A synthetic page of 2880 by 1800 takes 26 KB in place of 92 KB (#243).
+- Reading the header of an AVIF or HEIC no longer copies the coded picture. For a picture with 16 MB of
+  coded data `probe` allocated 34 MB and now allocates 35 KB, and `decode` allocates 50 MB less (#245).
 
 ### Fixed
 

@@ -89,9 +89,9 @@ internal class Av1Decoder(private val operatingPoint: Int = 0) {
      * The frame an AVIF item shows (AV1 Image File Format section 2.3): the last shown frame,
      * or for [layer] other than 0xFFFF the last shown frame of that spatial layer.
      */
-    fun decodeStill(config: ByteArray?, data: ByteArray, layer: Int): Av1Picture {
+    fun decodeStill(config: ByteArray?, data: ByteArray, layer: Int, start: Int = 0, end: Int = data.size): Av1Picture {
         if (config != null && config.isNotEmpty()) configure(config)
-        run(data)
+        run(data, start, end)
         val frames = if (layer == 0xFFFF) shown else shown.filter { it.spatialId == layer }
         return handOut(
             frames.lastOrNull()
@@ -120,19 +120,21 @@ internal class Av1Decoder(private val operatingPoint: Int = 0) {
         headersOnly = true
         var pos = 0
         try {
-            while (pos < data.size) pos = obu(data, pos, sequenceOnly = true)
+            while (pos < data.size) pos = obu(data, pos, data.size, sequenceOnly = true)
         } finally {
             headersOnly = was
         }
     }
 
-    private fun run(data: ByteArray) {
-        var pos = 0
-        while (pos < data.size) pos = obu(data, pos)
+    /** Reads the OBUs of [data] from [start] to [end]. */
+    private fun run(data: ByteArray, start: Int = 0, end: Int = data.size) {
+        var pos = start
+        while (pos < end) pos = obu(data, pos, end)
     }
 
-    private fun obu(data: ByteArray, start: Int, sequenceOnly: Boolean = false): Int {
-        val r = Av1BitReader(data, start, data.size)
+    /** Reads the OBU at [start] of the data that ends at [limit], and returns where it ends. */
+    private fun obu(data: ByteArray, start: Int, limit: Int, sequenceOnly: Boolean = false): Int {
+        val r = Av1BitReader(data, start, limit)
         if (r.bit() != 0) throw ImageDecodeException("AV1: OBU forbidden bit set")
         val type = r.f(4)
         val extension = r.flag()
@@ -145,9 +147,9 @@ internal class Av1Decoder(private val operatingPoint: Int = 0) {
             spatialId = r.f(2)
             r.f(3)
         }
-        val size: Long = if (hasSize) r.leb128() else (data.size - r.bytePosition).toLong()
+        val size: Long = if (hasSize) r.leb128() else (limit - r.bytePosition).toLong()
         val payload = r.bytePosition
-        if (size > data.size - payload) throw ImageDecodeException("AV1: OBU of $size bytes runs past the data")
+        if (size > limit - payload) throw ImageDecodeException("AV1: OBU of $size bytes runs past the data")
         val end = payload + size.toInt()
         val s = seq
         if (s != null && type != OBU_SEQUENCE_HEADER && type != OBU_TEMPORAL_DELIMITER && extension) {
@@ -403,14 +405,14 @@ internal class Av1Decoder(private val operatingPoint: Int = 0) {
         private const val REFMVS_LIMIT = (1 shl 12) - 1
 
         /**
-         * The sequence header of [config] and [data] and what their frame headers need, without
+         * The sequence header of [config] and [data], from [start] to [end], and what their frame headers need, without
          * decoding a tile: the size of the last frame, and why a frame cannot be decoded.
          */
-        fun inspect(config: ByteArray?, data: ByteArray, operatingPoint: Int = 0): Av1Inspection {
-            val d = Av1Decoder(operatingPoint)
+        fun inspect(config: ByteArray?, data: ByteArray, start: Int, end: Int): Av1Inspection {
+            val d = Av1Decoder()
             d.headersOnly = true
             if (config != null && config.isNotEmpty()) d.configure(config)
-            d.run(data)
+            d.run(data, start, end)
             val s = d.seq ?: throw ImageDecodeException("AV1: the data holds no sequence header")
             val (w, h) = d.lastSize ?: (s.maxFrameWidth to s.maxFrameHeight)
             return Av1Inspection(s, w, h, d.unsupported)

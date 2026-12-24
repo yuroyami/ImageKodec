@@ -373,10 +373,11 @@ internal object AvifDecoder {
     private val AV1C = fourcc("av1C")
     private val AV01_ENTRY = fourcc("av01")
 
-    /** What [codec] reads from [item]'s configuration and data, or null when the data is cut off. */
+    /** What [codec] reads from [item]'s configuration and data, or null when the data is cut off. Each item is read once. */
     private fun inspect(c: AvifContainer, item: AvifItem, codec: HeifCodec): HeifCodecInfo? {
-        val data = c.itemDataOrNull(item) ?: return null
-        return codec.inspect(configuration(item.properties, codec), data)
+        c.inspected[item.id]?.let { return it }
+        val span = c.itemSpanOrNull(item) ?: return null
+        return codec.inspect(configuration(item.properties, codec), span.data, span.start, span.end).also { c.inspected[item.id] = it }
     }
 
     private fun HeifCodecInfo.cicp(): AvifCicp? = matrixCoefficients?.let {
@@ -680,9 +681,9 @@ internal object AvifDecoder {
             t !== track && HeifCodecs.forSampleEntry(t.sampleEntry) != null && (t.auxType == ALPHA_URN || t.auxType == ALPHA_URN_HEVC) &&
                 t.references.any { it.type == AUXL && track.id in it.to }
         }
-        val first = c.sampleDataOrNull(track, 0)
+        val first = c.sampleSpanOrNull(track, 0)
         if (first == null && !probing) throw ImageDecodeException("AVIF: the first frame of track ${track.id} extends past the end of the file")
-        val headers = first?.let { codec.inspect(config, it) }
+        val headers = first?.let { codec.inspect(config, it.data, it.start, it.end) }
         val nclx = track.properties.firstOrNull { it is AvifProperty.Nclx } as AvifProperty.Nclx?
         val cicp = nclx?.let { AvifCicp(it.primaries, it.transfer, it.matrix, it.fullRange) } ?: headers?.cicp()
         // A sequence's first frame is a key frame: what follows it is what decodeAnimation reads.
@@ -1080,13 +1081,13 @@ internal object AvifDecoder {
         if (track.presentationOrder[0] != 0) {
             return TrackReader(c, track, cancel).next() ?: throw ImageDecodeException("AVIF: track ${track.id} shows no frame")
         }
-        return still(codec, configuration(track.properties, codec), c.sampleData(track, 0), 0, 0xFFFF, cancel)
+        return still(codec, configuration(track.properties, codec), c.sampleSpan(track, 0), 0, 0xFFFF, cancel)
     }
 
-    /** The one picture that [data] codes, decoded by [codec]. */
-    private fun still(codec: HeifCodec, config: ByteArray?, data: ByteArray, operatingPoint: Int, layer: Int, cancel: (() -> Unit)?): AvifPlanes {
-        val session = if (codec === Av1Codec) Av1Codec.open(config, operatingPoint, layer, still = true) else codec.open(config)
-        return planesOf(session.decode(data, cancel) ?: throw ImageDecodeException("AVIF: an item of type '${codec.itemType}' shows no picture"))
+    /** The one picture that [span] codes, decoded by [codec]. The core's own AV1 decoder reads it in place; a session takes an array. */
+    private fun still(codec: HeifCodec, config: ByteArray?, span: AvifSpan, operatingPoint: Int, layer: Int, cancel: (() -> Unit)?): AvifPlanes {
+        if (codec === Av1Codec) return planesOf(Av1Codec.still(config, span, operatingPoint, layer, cancel))
+        return planesOf(codec.open(config).decode(span.bytes(), cancel) ?: throw ImageDecodeException("AVIF: an item of type '${codec.itemType}' shows no picture"))
     }
 
     /**
@@ -1112,9 +1113,10 @@ internal object AvifDecoder {
                 val codec = codecOf(item) ?: throw UnsupportedImageException("AVIF item of type '${fourccName(item.type)}'")
                 val config = configuration(item.properties, codec)
                 if (config == null && codec !== JpegItemCodec) throw ImageDecodeException("AVIF: item ${item.id} has no '${codec.configurationType}'")
-                val data = c.itemData(item)
-                // The coded size, within the ceiling, before the codec allocates for it.
-                checkedSize(item, codec.inspect(config, data))
+                val data = c.itemSpan(item)
+                // The coded size, within the ceiling, before the codec allocates for it. The plan has read every
+                // item's headers; one it did not is read without keeping it, as a tile runner may be running this.
+                checkedSize(item, c.inspected[item.id] ?: codec.inspect(config, data.data, data.start, data.end))
                 val planes = still(
                     codec, config, data,
                     item.property<AvifProperty.OperatingPoint>()?.index ?: 0,

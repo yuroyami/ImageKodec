@@ -5,6 +5,7 @@ import io.github.yuroyami.imagekodec.HeifCodecInfo
 import io.github.yuroyami.imagekodec.HeifCodecSession
 import io.github.yuroyami.imagekodec.HeifPictureCheck
 import io.github.yuroyami.imagekodec.HeifPlanes
+import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.UnsupportedImageException
 
 /** The headers of the first picture of an item or a sample: its SPS, and its PPS and slice when the data has one. */
@@ -12,27 +13,43 @@ internal class HevcHeaders(val sps: Sps, val pps: Pps?, val slice: SliceHeader?)
 
 /** Reads the parameter sets and the first slice segment header of HEIF data. */
 internal object HevcHeaderReader {
+    /** How much of a slice segment is read for its header at first. */
+    private const val SLICE_FRONT = 4096
 
     /**
-     * The headers of [data], with the parameter sets of [config] first. Parameter sets may also sit in
+     * The headers of [data] from [start] to [end], with the parameter sets of [config] first. Parameter sets may also sit in
      * the sample data, as a Sony camera writes them (#140). Returns null when there is no SPS at all.
      */
-    fun read(config: HevcConfig?, data: ByteArray?): HevcHeaders? {
+    fun read(config: HevcConfig?, data: ByteArray?, start: Int = 0, end: Int = data?.size ?: 0): HevcHeaders? {
         val store = ParameterSetStore()
         var firstSps: Sps? = null
+        fun sliceHeader(bytes: ByteArray, from: Int, to: Int, end: Int): SliceHeader {
+            val r = BitReader(unescapeNal(bytes, from, end))
+            return readSliceHeader(r, readNalHeader(r), store, null, to - from)
+        }
         fun parameterSet(bytes: ByteArray, from: Int, to: Int): SliceHeader? {
-            val rbsp = unescapeNal(bytes, from, to)
-            val r = BitReader(rbsp)
-            val nal = readNalHeader(r)
+            val nal = readNalHeader(BitReader(bytes.copyOfRange(from, minOf(from + 2, to))))
             if (nal.layerId != 0) return null
-            if (NalType.isSlice(nal.type)) return readSliceHeader(r, nal, store, null, to - from)
+            if (NalType.isSlice(nal.type)) {
+                // A header is a few dozen bytes in front of up to megabytes of slice data, which are not worth a copy.
+                // One with thousands of entry points passes the front, and then the whole unit is read.
+                if (to - from > SLICE_FRONT) {
+                    try {
+                        return sliceHeader(bytes, from, to, from + SLICE_FRONT)
+                    } catch (_: ImageDecodeException) {
+                    }
+                }
+                return sliceHeader(bytes, from, to, to)
+            }
+            val r = BitReader(unescapeNal(bytes, from, to))
+            readNalHeader(r)
             val set = store.add(nal, r)
             if (set is Sps && firstSps == null) firstSps = set
             return null
         }
         config?.nalUnits?.forEach { parameterSet(it, 0, it.size) }
         if (data != null) {
-            for (range in splitSample(data, config?.lengthSize ?: 4)) {
+            for (range in splitSample(data, config?.lengthSize ?: 4, start, end)) {
                 val slice = parameterSet(data, range.first, range.last + 1) ?: continue
                 return HevcHeaders(slice.sps, slice.pps, slice)
             }
@@ -69,10 +86,14 @@ internal object HevcCodec : HeifCodec {
     override val sampleEntryTypes: Set<String> = setOf("hvc1", "hev1")
     override val configurationType: String = "hvcC"
 
-    override fun inspect(configuration: ByteArray?, data: ByteArray?): HeifCodecInfo {
+    override fun inspect(configuration: ByteArray?, data: ByteArray?): HeifCodecInfo = describe(configuration, data, 0, data?.size ?: 0)
+
+    override fun inspect(configuration: ByteArray?, data: ByteArray, start: Int, end: Int): HeifCodecInfo = describe(configuration, data, start, end)
+
+    private fun describe(configuration: ByteArray?, data: ByteArray?, start: Int, end: Int): HeifCodecInfo {
         val config = configuration?.let { HevcConfig.parse(it) }
         val headers = try {
-            HevcHeaderReader.read(config, data)
+            HevcHeaderReader.read(config, data, start, end)
         } catch (e: UnsupportedImageException) {
             // A header this parser cannot follow: the fixed fields of hvcC still give the depths.
             return fromConfig(config, e.message)

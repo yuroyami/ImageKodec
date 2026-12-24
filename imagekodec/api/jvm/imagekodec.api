@@ -110,11 +110,13 @@ public abstract interface class io/github/yuroyami/imagekodec/HeifCodec {
 	public abstract fun getItemType ()Ljava/lang/String;
 	public abstract fun getSampleEntryTypes ()Ljava/util/Set;
 	public abstract fun inspect ([B[B)Lio/github/yuroyami/imagekodec/HeifCodecInfo;
+	public fun inspect ([B[BII)Lio/github/yuroyami/imagekodec/HeifCodecInfo;
 	public abstract fun open ([B)Lio/github/yuroyami/imagekodec/HeifCodecSession;
 	public fun open ([BLio/github/yuroyami/imagekodec/HeifPictureCheck;)Lio/github/yuroyami/imagekodec/HeifCodecSession;
 }
 
 public final class io/github/yuroyami/imagekodec/HeifCodec$DefaultImpls {
+	public static fun inspect (Lio/github/yuroyami/imagekodec/HeifCodec;[B[BII)Lio/github/yuroyami/imagekodec/HeifCodecInfo;
 	public static fun open (Lio/github/yuroyami/imagekodec/HeifCodec;[BLio/github/yuroyami/imagekodec/HeifPictureCheck;)Lio/github/yuroyami/imagekodec/HeifCodecSession;
 }
 

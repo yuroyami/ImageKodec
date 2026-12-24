@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec.codec.avif
 
+import io.github.yuroyami.imagekodec.HeifCodecInfo
 import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageFormat
 import io.github.yuroyami.imagekodec.UnsupportedImageException
@@ -70,6 +71,12 @@ internal sealed class AvifProperty {
 
 /** Where an item's bytes are (`iloc`, ISO/IEC 14496-12 section 8.11.3). */
 internal class AvifLocation(val method: Int, val dataReference: Int, val baseOffset: Long, val extents: List<LongArray>)
+
+/** The coded data of an item or a sample: the bytes of [data] from [start] to [end], in place where they lie in one run. */
+internal class AvifSpan(val data: ByteArray, val start: Int, val end: Int) {
+    /** The bytes as an array of their own. */
+    fun bytes(): ByteArray = if (start == 0 && end == data.size) data else data.copyOfRange(start, end)
+}
 
 /** An item of the `meta` box: its [id], its four-character [type], and its properties in association order. */
 internal class AvifItem(val id: Long, val type: Int, val hidden: Boolean) {
@@ -164,6 +171,9 @@ internal class AvifContainer(
     val framesChecked = HashMap<Long, String?>()
     val decoded = HashMap<Long, AvifPlanes>()
 
+    /** What each item's codec reads from its headers, by item id: the size, the colour and the frame check all ask (#245). */
+    val inspected = HashMap<Long, HeifCodecInfo>()
+
     private val uses: Map<Long, Int> by lazy {
         val out = HashMap<Long, Int>()
         for (r in references) if (r.type == DIMG) for (id in r.to) out[id] = (out[id] ?: 0) + 1
@@ -180,15 +190,18 @@ internal class AvifContainer(
         references.filter { it.type == type && id in it.to }.map { it.from }
 
     /** The bytes of [item], or null when they reach past the end of the data, as in a file not yet read whole. */
-    fun itemDataOrNull(item: AvifItem): ByteArray? = try {
-        itemData(item)
+    fun itemDataOrNull(item: AvifItem): ByteArray? = itemSpanOrNull(item)?.bytes()
+
+    /** [itemSpan], or null when the item reaches past the end of the data. */
+    fun itemSpanOrNull(item: AvifItem): AvifSpan? = try {
+        itemSpan(item)
     } catch (_: Truncated) {
         null
     }
 
     /** The bytes of sample [index] of [track], or null when they reach past the end of the data. */
-    fun sampleDataOrNull(track: AvifTrack, index: Int): ByteArray? = try {
-        sampleData(track, index)
+    fun sampleSpanOrNull(track: AvifTrack, index: Int): AvifSpan? = try {
+        sampleSpan(track, index)
     } catch (_: Truncated) {
         null
     }
@@ -197,7 +210,10 @@ internal class AvifContainer(
     private class Truncated(message: String) : ImageDecodeException(message)
 
     /** The bytes of [item], its extents joined in order. */
-    fun itemData(item: AvifItem): ByteArray {
+    fun itemData(item: AvifItem): ByteArray = itemSpan(item).bytes()
+
+    /** Where the bytes of [item] are: in the file itself when it has one extent, as nearly every item has, else joined. */
+    fun itemSpan(item: AvifItem): AvifSpan {
         val loc = item.location ?: throw ImageDecodeException("AVIF: item ${item.id} has no location")
         if (loc.dataReference != 0) throw UnsupportedImageException("AVIF item data in another file")
         val (source, sourceStart, sourceEnd) = when (loc.method) {
@@ -222,23 +238,30 @@ internal class AvifContainer(
             offset to length
         }
         if (total > sourceSize) throw Truncated("AVIF: item ${item.id} is larger than the file")
+        if (spans.size == 1) {
+            val (offset, length) = spans[0]
+            return AvifSpan(source, sourceStart + offset.toInt(), sourceStart + (offset + length).toInt())
+        }
         val out = ByteArray(total.toInt())
         var at = 0
         for ((offset, length) in spans) {
             source.copyInto(out, at, sourceStart + offset.toInt(), sourceStart + offset.toInt() + length.toInt())
             at += length.toInt()
         }
-        return out
+        return AvifSpan(out, 0, out.size)
     }
 
     /** The bytes of sample [index] of [track]. */
-    fun sampleData(track: AvifTrack, index: Int): ByteArray {
+    fun sampleData(track: AvifTrack, index: Int): ByteArray = sampleSpan(track, index).bytes()
+
+    /** Where the bytes of sample [index] of [track] are in the file. */
+    fun sampleSpan(track: AvifTrack, index: Int): AvifSpan {
         val offset = track.offsets[index]
         val size = track.sizes[index]
         if (offset < 0 || offset > data.size || size > data.size - offset) {
             throw Truncated("AVIF: sample $index of track ${track.id} extends past the end of the file")
         }
-        return data.copyOfRange(offset.toInt(), (offset + size).toInt())
+        return AvifSpan(data, offset.toInt(), (offset + size).toInt())
     }
 
     companion object {
