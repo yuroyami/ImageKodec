@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec
 import io.github.yuroyami.archivekodec.checksum.Crc32
 import io.github.yuroyami.imagekodec.internal.flate.Zlib
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -438,5 +439,32 @@ class ApngDecoderTest {
         assertEquals(3L, first.loopCount)
         assertEquals(red, ImageKodec.decode(bytes)[0, 0])
         assertEquals(2, ImageKodec.decodeAnimation(bytes, maxFrames = 2).frames.size)
+    }
+
+    /** A still needs none of the animation chunks, so a fault in one does not fail it, as in a reader without APNG (#281). */
+    @Test
+    fun aDamagedAnimationChunkDoesNotFailTheStill() {
+        val still = solid(4, 4, red)
+        val head = PNG_SIGNATURE + pngHeader(4, 4, 8, 6)
+        val image = chunk("IDAT", imageData(still))
+        val end = chunk("IEND", ByteArray(0))
+        val fdat = chunk("fdAT", be32(2) + imageData(solid(4, 4, green)))
+        val control = chunk("fcTL", fctl(0, still))
+        fun spoilt(c: ByteArray) = c.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() }
+        val files = listOf(
+            "a bad checksum in fdAT" to head + chunk("acTL", be32(2) + be32(0)) + control + image + chunk("fcTL", fctl(1, still)) + spoilt(fdat) + end,
+            "a bad checksum in fcTL" to head + chunk("acTL", be32(2) + be32(0)) + spoilt(control) + image + chunk("fcTL", fctl(1, still)) + fdat + end,
+            "a bad checksum in acTL" to head + spoilt(chunk("acTL", be32(2) + be32(0))) + control + image + end,
+            "no frames" to head + chunk("acTL", be32(0) + be32(0)) + image + end,
+            "a short acTL" to head + chunk("acTL", ByteArray(1)) + image + end,
+            "a short fcTL" to head + chunk("acTL", be32(1) + be32(0)) + chunk("fcTL", ByteArray(3)) + image + end,
+            "a short fdAT" to head + chunk("acTL", be32(2) + be32(0)) + control + image + chunk("fcTL", fctl(1, still)) + chunk("fdAT", ByteArray(2)) + end,
+        )
+        for ((name, data) in files) {
+            assertContentEquals(still.pixels, ImageKodec.decode(data).argb, name)
+            assertContentEquals(still.pixels, ImageKodec.decode16(data).toBitmap().argb, "$name at 16 bits")
+            assertTrue(ImageKodec.probe(data).isDecodable, name)
+        }
+        assertEquals(1, ImageKodec.probe(files.first { it.first == "a short acTL" }.second).frameCount)
     }
 }

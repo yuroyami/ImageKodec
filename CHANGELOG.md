@@ -328,6 +328,9 @@ reviewable in the diff.
   busy for seconds.
 - Decoding a PNG allocated about 48 bytes for each pixel besides the bitmap, since the position of every pixel
   was computed through boxed numbers. The rows are now walked with plain integers, which is also faster (#280).
+- `decode` and `decode16` of an APNG copied and checked every animation chunk, and one that was
+  damaged failed the still image. They now skip those chunks, and `probe` reports a file whose `acTL`
+  has a wrong length as a still (#281).
 
 ## [0.5.0] - 2026-12-14
 

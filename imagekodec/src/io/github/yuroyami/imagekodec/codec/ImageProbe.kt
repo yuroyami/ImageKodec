@@ -101,8 +101,8 @@ internal object ImageProbe {
                     sawIhdr = true
                 }
                 "tRNS" -> { hasTrns = true; r.skip(minOf(n, r.remaining)) }
-                "acTL" -> {
-                    if (n < 8) throw ImageDecodeException("PNG: acTL length $n")
+                // One of another length is not an acTL, and the file is a still (#281).
+                "acTL" -> if (n != 8) r.skip(minOf(n, r.remaining)) else {
                     val a = ByteReader(r.bytes(n))
                     frames = a.u32be().toInt()
                     // Preserve the complete APNG play field, including compatibility counts.
@@ -121,7 +121,10 @@ internal object ImageProbe {
         }
 
         if (!sawIhdr) throw ImageDecodeException("PNG: no IHDR")
-        if (frames < 1) frames = 1
+        if (frames < 1) {
+            frames = 1
+            loops = 1
+        }
         val channels = when (colorType) { 0, 3 -> 1; 2 -> 3; 4 -> 2; 6 -> 4; else -> 0 }
         val reason = when {
             limit != null -> limit

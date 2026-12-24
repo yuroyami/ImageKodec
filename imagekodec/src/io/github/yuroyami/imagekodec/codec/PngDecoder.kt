@@ -37,7 +37,8 @@ import io.github.yuroyami.imagekodec.internal.sourceOver16
  *  - `tRNS` transparency for types 0/2 (color-key) and 3 (per-entry alpha)
  *  - CRC verification on the chunks we consume (IHDR/PLTE/tRNS/IDAT/acTL/fcTL/fdAT);
  *    ancillary chunks we skip are not CRC-checked: real-world writers get those
- *    wrong, and stb doesn't check any CRC at all
+ *    wrong, and stb doesn't check any CRC at all. [decode] and [decode16] skip the
+ *    three APNG chunks the same way, since a still needs none of them (#281)
  *  - APNG: `acTL`/`fcTL`/`fdAT`, both dispose and blend operations, frame rects,
  *    and the rule that decides whether the default image is also frame zero
  *
@@ -307,6 +308,11 @@ internal object PngDecoder {
         var stoppedEarly = false
         parse@ while (!sawEnd) {
             chunk = readChunkHeader(r)
+            if (!wantAnimation && chunk.type in ANIMATION_CHUNKS) {
+                r.skip(chunk.length)
+                r.skip(4)
+                continue
+            }
             when (chunk.type) {
                 "PLTE" -> {
                     // A second palette would outgrow the alpha array that tRNS sized for the first.
@@ -351,19 +357,16 @@ internal object PngDecoder {
                     declaredFrames = n.toInt()
                 }
                 "fcTL" -> {
-                    if (wantAnimation) {
-                        flushPending()
-                        // The default image and maxFrames frames are complete, so the rest of the
-                        // file is not wanted, not even this chunk.
-                        if (frames.size >= maxFrames && idat.isNotEmpty()) {
-                            stoppedEarly = true
-                            break@parse
-                        }
+                    flushPending()
+                    // The default image and maxFrames frames are complete, so the rest of the
+                    // file is not wanted, not even this chunk.
+                    if (frames.size >= maxFrames && idat.isNotEmpty()) {
+                        stoppedEarly = true
+                        break@parse
                     }
                     if (chunk.length != 26) throw ImageDecodeException("PNG: fcTL length ${chunk.length}")
                     val raw = r.bytes(26)
                     verifyCrc(r, "fcTL", raw)
-                    if (!wantAnimation) continue
 
                     val f = ByteReader(raw)
                     f.skip(4)                                  // sequence number: ordering is the chunk order
@@ -399,7 +402,6 @@ internal object PngDecoder {
                     if (chunk.length < 4) throw ImageDecodeException("PNG: fdAT length ${chunk.length}")
                     val raw = r.bytes(chunk.length)
                     verifyCrc(r, "fdAT", raw)
-                    if (!wantAnimation) continue
                     if (pending == null) throw ImageDecodeException("PNG: fdAT without a preceding fcTL")
                     // First 4 bytes are the sequence number, the rest is IDAT-shaped data.
                     pendingData.add(raw.copyOfRange(4, raw.size))
@@ -410,7 +412,7 @@ internal object PngDecoder {
                     idat.add(raw)
                     // The default image belongs to the frame opened by the last fcTL,
                     // if that fcTL came first.
-                    if (wantAnimation && defaultImageIsFrame && pending != null && pendingData.isEmpty()) {
+                    if (defaultImageIsFrame && pending != null && pendingData.isEmpty()) {
                         pendingData.add(DEFAULT_IMAGE_MARKER)
                     }
                 }
@@ -452,6 +454,8 @@ internal object PngDecoder {
             idat, resolved, loopCount, cgbi,
         )
     }
+
+    private val ANIMATION_CHUNKS = setOf("acTL", "fcTL", "fdAT")
 
     /** Stand-in for "this frame's pixels are the IDAT default image". */
     private val DEFAULT_IMAGE_MARKER = ByteArray(0)
