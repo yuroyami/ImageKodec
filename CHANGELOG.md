@@ -158,6 +158,9 @@ reviewable in the diff.
   `UnsupportedImageException`, and `probe` gives the same reason (#256).
 - `decode16` keeps the clear pixels around a GIF frame that is smaller than the screen. Before, they
   became opaque black (#202).
+- `encodeGif` gives each pixel the nearest entry of the palette. Before, colours that differed only in
+  the low 3 bits of each channel shared one entry, so a screenshot or a gradient of more than 256
+  colours could come out with 5 to 36 of them (#288).
 - `probe` reports `hasAlpha` for a GIF whose frames leave a part of the screen clear, because the first
   frame is smaller than the screen or a disposal clears more than the next frame covers. A transparent
   index that only shows an opaque frame before it no longer counts (#239).

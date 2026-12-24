@@ -200,7 +200,9 @@ internal object GifEncoder {
         val tableBits: Int,             // log2 of the padded table size, 1..8
         val exact: Boolean,             // true when no colour was approximated
         val exactLookup: HashMap<Int, Int>?,
-    )
+    ) {
+        val nearest: NearestEntry by lazy(LazyThreadSafetyMode.NONE) { NearestEntry(palette) }
+    }
 
     private fun quantise(frames: List<KiteBitmap>): Quantised {
         var needsTransparent = false
@@ -378,7 +380,7 @@ internal object GifEncoder {
             return out
         }
 
-        val nearest = NearestCache(quant.palette)
+        val nearest = quant.nearest
         if (!dither) {
             for (i in out.indices) {
                 val p = frame.argb[i]
@@ -442,36 +444,66 @@ internal object GifEncoder {
     private fun clamp8(v: Int): Int = if (v < 0) 0 else if (v > 255) 255 else v
 
     /**
-     * Nearest-palette-entry lookup, memoised on a 5:5:5 grid. A linear scan over
-     * 256 entries per pixel is too slow for a full-screen frame; binning to 32768
-     * cells and filling them lazily keeps it O(1) per pixel after the first hit in
-     * each cell, at a colour error far below what quantisation already introduced.
+     * The palette entry nearest to a colour, the lowest index of equals, so a colour of the palette
+     * maps to itself. A scan of 256 entries for each pixel is too slow, so the colours lie in a grid
+     * of 32 cells a channel, and a cell lists the entries that can be nearest to a colour inside it:
+     * those no farther from the nearest corner of the cell than some entry is from its farthest. That
+     * is a handful of them, found when a pixel first lands in the cell. One entry for a whole cell is
+     * not enough: a screenshot or a gradient has dozens of its colours in one (#288).
      */
-    private class NearestCache(private val palette: IntArray) {
-        private val cache = IntArray(1 shl 15) { -1 }
+    private class NearestEntry(private val palette: IntArray) {
+        private val cells = IntArray(1 shl 15)      // where the list of a cell starts in lists, 0 while it has none
+        private var lists = IntArray(4096)          // each list: how many entries, then the entries in order
+        private var used = 1
+        private val closest = IntArray(palette.size)
 
         fun of(r: Int, g: Int, b: Int): Int {
             val key = ((r and 0xF8) shl 7) or ((g and 0xF8) shl 2) or (b ushr 3)
-            val hit = cache[key]
-            if (hit >= 0) return hit
-
-            // Search from the cell centre so every colour in the cell gets the same,
-            // stable answer.
-            val cr = (r and 0xF8) or 4
-            val cg = (g and 0xF8) or 4
-            val cb = (b and 0xF8) or 4
-            var best = 0
-            var bestDist = Int.MAX_VALUE
-            for (i in palette.indices) {
-                val c = palette[i]
-                val dr = cr - ((c ushr 16) and 0xFF)
-                val dg = cg - ((c ushr 8) and 0xFF)
-                val db = cb - (c and 0xFF)
-                val d = dr * dr + dg * dg + db * db
-                if (d < bestDist) { bestDist = d; best = i }
+            var at = cells[key]
+            if (at == 0) {
+                at = list(r and 0xF8, g and 0xF8, b and 0xF8)
+                cells[key] = at
             }
-            cache[key] = best
+            val end = at + lists[at]
+            var best = 0
+            var bestDistance = Int.MAX_VALUE
+            while (at < end) {
+                val i = lists[++at]
+                val c = palette[i]
+                val dr = r - ((c ushr 16) and 0xFF)
+                val dg = g - ((c ushr 8) and 0xFF)
+                val db = b - (c and 0xFF)
+                val d = dr * dr + dg * dg + db * db
+                if (d < bestDistance) {
+                    bestDistance = d
+                    best = i
+                }
+            }
             return best
         }
+
+        /** Lists the entries for the cell whose lowest colour is [r], [g], [b], and gives the start of the list. */
+        private fun list(r: Int, g: Int, b: Int): Int {
+            var reach = Int.MAX_VALUE
+            for (i in palette.indices) {
+                val c = palette[i]
+                val dr = ((c ushr 16) and 0xFF) - r
+                val dg = ((c ushr 8) and 0xFF) - g
+                val db = (c and 0xFF) - b
+                closest[i] = near(dr) + near(dg) + near(db)
+                reach = minOf(reach, far(dr) + far(dg) + far(db))
+            }
+            if (used + palette.size >= lists.size) lists = lists.copyOf(lists.size * 2)
+            val start = used++
+            for (i in palette.indices) if (closest[i] <= reach) lists[used++] = i
+            lists[start] = used - start - 1
+            return start
+        }
+
+        /** The square of the least distance from [d] to 0..7, the side of a cell. */
+        private fun near(d: Int): Int = if (d < 0) d * d else if (d > 7) (d - 7) * (d - 7) else 0
+
+        /** The square of the greatest distance from [d] to 0..7. */
+        private fun far(d: Int): Int = if (d < 4) (7 - d) * (7 - d) else d * d
     }
 }
