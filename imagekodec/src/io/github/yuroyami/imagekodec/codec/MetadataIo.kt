@@ -29,8 +29,8 @@ internal object MetadataIo {
     private const val MAX_TEXT = 16L shl 20
 
     /** The size alone bounds a `brob` box: a padded XMP packet can pass any ratio of a small file. */
-    private val BROTLI_LIMITS = ArchiveLimits {
-        maxUncompressedBytes = MAX_TEXT
+    private fun brotliLimits(room: Long) = ArchiveLimits {
+        maxUncompressedBytes = room
         maxCompressionRatio = Int.MAX_VALUE
     }
 
@@ -107,6 +107,9 @@ internal object MetadataIo {
     private fun readJxl(data: ByteArray): ImageMetadata {
         var exif: ByteArray? = null
         var xmp: String? = null
+        // One budget for the file: a box that gives no metadata does not stop the next from being unpacked,
+        // and 16 MB takes 26 bytes.
+        var room = MAX_TEXT
         fun box(type: String, body: ByteArray) {
             when (type) {
                 // A 4-byte offset from its end to the TIFF header (18181-2, 9.1).
@@ -136,11 +139,16 @@ internal object MetadataIo {
                         box(type, body)
                     } else if (body.size >= 4) {
                         val inner = ascii(body, 0, 4)
-                        if ((inner == "Exif" && exif == null) || (inner == "xml " && xmp == null)) {
+                        if (room > 0 && ((inner == "Exif" && exif == null) || (inner == "xml " && xmp == null))) {
                             try {
-                                box(inner, Codecs.BROTLI.decompress(body.copyOfRange(4, body.size), BROTLI_LIMITS))
+                                val unpacked = Codecs.BROTLI.decompress(body.copyOfRange(4, body.size), brotliLimits(room))
+                                room -= unpacked.size
+                                box(inner, unpacked)
                             } catch (_: ArchiveException) {
-                                // A damaged compressed box is left out, as a damaged chunk is.
+                                // A damaged compressed box is left out, as a damaged chunk is. How much of it was
+                                // unpacked is not known, so it costs half the budget: a good box after it is still
+                                // read, and all the damaged ones together unpack at most twice the budget.
+                                room /= 2
                             }
                         }
                     }

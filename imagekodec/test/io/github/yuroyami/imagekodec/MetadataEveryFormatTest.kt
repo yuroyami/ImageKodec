@@ -265,6 +265,31 @@ class MetadataEveryFormatTest {
         assertEquals("<x:xmpmeta/>", xmp.trimEnd())
     }
 
+    /**
+     * The 16 MB for unpacked boxes count for the file: each of these boxes took 16 MB of its own, so a file of
+     * 26 KB with 1,000 of them kept the reader busy for 40 seconds. A small box after them shows what is left of the budget.
+     */
+    @Test
+    fun jpeg_xl_boxes_share_one_budget() {
+        fun box(type: String, body: ByteArray): ByteArray {
+            val n = 8 + body.size
+            return byteArrayOf((n ushr 24).toByte(), (n ushr 16).toByte(), (n ushr 8).toByte(), n.toByte()) + type.encodeToByteArray() + body
+        }
+        val head = box("JXL ", byteArrayOf(0x0D, 0x0A, 0x87.toByte(), 0x0A)) +
+            box("ftyp", "jxl ".encodeToByteArray() + ByteArray(4) + "jxl ".encodeToByteArray())
+        val small = box("brob", "xml ".encodeToByteArray() + Base64.decode(BROTLI_XMP_STREAM))
+        fun xmpAfter(count: Int, stream: String): String? {
+            val bad = box("brob", "Exif".encodeToByteArray() + Base64.decode(stream))
+            val boxes = ByteArray(count * bad.size) { bad[it % bad.size] }
+            return ImageKodec.readMetadata(head + boxes + small).xmp
+        }
+        // 16 MiB of 0xFF, whose offset to the TIFF header is past the end, so it gives no EXIF block.
+        assertNull(xmpAfter(1, "n/////gn/uOxQCD3/h8="), "a box that uses the whole budget leaves nothing")
+        // 17 MiB of spaces, refused at the limit.
+        assertNotNull(xmpAfter(1, "z///f/glQOKxQCD3/r/+/x+/BEAcFgDo3j8A"), "a refused box leaves room for a good one")
+        assertNull(xmpAfter(25, "z///f/glQOKxQCD3/r/+/x+/BEAcFgDo3j8A"), "refused boxes use the budget up")
+    }
+
     @Test
     fun cut_and_damaged_files_never_throw() {
         val files = listOf(

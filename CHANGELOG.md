@@ -311,6 +311,8 @@ reviewable in the diff.
   to 5 levels off (#327).
 - An AVIF whose film grain has two points of one value throws `ImageDecodeException`. It threw
   `ArithmeticException`, outside the promise of `decode` (#255).
+- `readMetadata` unpacked every damaged or useless `brob` box of a JPEG XL file up to 16 MB each, so a file
+  of 26 KB could keep it busy for 40 seconds. The boxes of a file now share 16 MB.
 
 ## [0.5.0] - 2026-12-14
 
