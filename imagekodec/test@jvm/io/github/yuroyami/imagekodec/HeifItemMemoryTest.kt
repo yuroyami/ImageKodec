@@ -44,4 +44,23 @@ class HeifItemMemoryTest {
         assertTrue(got.all { it.second < 1024 * 1024 }, report)
         assertContentEquals(ImageKodec.decode(padded(2)).argb, ImageKodec.decode(file).argb)
     }
+
+    /** An overlay needs its 16-bit canvas beside what the plain picture needs, and no copy of an input in RGB (#328). */
+    @Test
+    fun anOverlayAllocatesItsCanvasAndNoCopyOfItsInputs() {
+        val side = 1024
+        val coded = HeifParts.coded(ImageKodec.encodeAvif(KiteBitmap(side, side, IntArray(side * side) { 0xFF000000.toInt() or (it / side / 4) * 0x010101 })))
+        val plain = HeifBuilder().apply { add(1, coded) }.build()
+        val overlay = HeifBuilder().apply {
+            add(1, "iovl", HeifParts.overlay(side, side, listOf(0, 0, 0, 65535), 0 to 0), listOf(HeifParts.ispe(side, side)))
+            add(2, coded)
+            references += Triple("dimg", 1L, longArrayOf(2))
+        }.build()
+        assertContentEquals(ImageKodec.decode(plain).argb, ImageKodec.decode(overlay).argb) // and warm up
+        val a = allocated { ImageKodec.decode(plain) }
+        val b = allocated { ImageKodec.decode(overlay) }
+        val report = "$side by $side: the picture $a bytes, its overlay $b"
+        println(report)
+        assertTrue(b - a < 9L * side * side, report)
+    }
 }

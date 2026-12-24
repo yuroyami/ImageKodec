@@ -113,6 +113,8 @@ reviewable in the diff.
 - `decode16` of an AVIF or HEIC gives each stored level a value of its own, `v * 65535 / (2^n - 1)`
   rounded, as avifdec does. Before, a 12-bit file gave 3,366 of its 4,096 levels and a sample could move
   by 112. `KiteBitmap16.toBitmap` rounds such a picture, so it still gives what `decode` gives (#252).
+- An overlay (`iovl`) of an AVIF or HEIC converts and draws its inputs a band of rows at a time, without
+  an 8-bit copy of each input and a second copy of the canvas (#328).
 
 ### Fixed
 

@@ -130,8 +130,8 @@ internal object AvifDecoder {
         info(data, itemPlan(c, base(c, pages[page], 0)), pages.size, page)
     }
 
-    /** Page [page] of [data]: the primary image for 0, else another top-level image (#168). */
-    fun decodePage(data: ByteArray, page: Int, wide: Boolean, cancel: (() -> Unit)?): Pair<KiteBitmap, KiteBitmap16?> = labelled(data) {
+    /** Page [page] of [data], at 16 bits with [wide] and else at 8: the primary image for 0, else another top-level image (#168). */
+    fun decodePage(data: ByteArray, page: Int, wide: Boolean, cancel: (() -> Unit)?): Pair<KiteBitmap?, KiteBitmap16?> = labelled(data) {
         val p = if (page == 0) {
             plan(data, probing = false)
         } else {
@@ -141,7 +141,7 @@ internal object AvifDecoder {
             itemPlan(c, base(c, pages[page], 0))
         }
         val r = render(p, wide, cancel)
-        r.bitmap to r.wide
+        r.narrow to r.wide
     }
 
     /**
@@ -621,7 +621,7 @@ internal object AvifDecoder {
         (unsupported(c, item, 0) ?: frames(c, item, 0))?.let { throw UnsupportedImageException(it) }
         val p = planes(c, item, 0, cancel)
         val out16 = ShortArray(p.width * p.height * 3)
-        AvifColor.convert(p, itemCicp(c, item, 0) ?: AvifCicp(2, 2, 2, p.fullRange), null, false, IntArray(p.width * p.height), out16)
+        AvifColor.convert(p, itemCicp(c, item, 0) ?: AvifCicp(2, 2, 2, p.fullRange), null, false, null, out16)
         if (!p.monochrome) return wideBitmap(p.width, p.height, 3, out16)
         return wideBitmap(p.width, p.height, 1, ShortArray(p.width * p.height) { out16[it * 3] })
     }
@@ -1043,20 +1043,25 @@ internal object AvifDecoder {
     private fun wideBitmap(width: Int, height: Int, channels: Int, samples: ShortArray): KiteBitmap16 =
         KiteBitmap16(width, height, channels, samples).also { it.rounds = true }
 
-    private class Rendered(val bitmap: KiteBitmap, val wide: KiteBitmap16?)
+    /** A decoded picture at 8 bits, at 16, or both. */
+    private class Rendered(val narrow: KiteBitmap?, val wide: KiteBitmap16?) {
+        val bitmap: KiteBitmap get() = narrow!!
+    }
 
     private fun render(p: Plan, wide: Boolean, cancel: (() -> Unit)? = null): Rendered {
         p.unsupported?.let { throw UnsupportedImageException(it) }
         val c = p.c
         val out = if (p.shown?.core?.type == IOVL) {
-            overlay(c, p.shown.core, alphaPlanes(c, p.shown, p.width, p.height, 0, cancel), p.premultiplied, p.hasAlpha, cancel)
+            overlay(c, p.shown.core, alphaPlanes(c, p.shown, p.width, p.height, 0, cancel), p.premultiplied, p.hasAlpha, wide, cancel)
         } else {
             val color = if (p.track != null) trackPlanes(c, p.track, cancel) else planes(c, p.shown!!.core, 0, cancel)
             val alpha = if (p.alphaTrack != null) trackPlanes(c, p.alphaTrack, cancel) else p.shown?.let { alphaPlanes(c, it, p.width, p.height, 0, cancel) }
             convert(color, alpha, p.premultiplied, p.cicp ?: AvifCicp(2, 2, 2, color.fullRange), wide)
         }
-        val crop = p.crop?.takeIf { it[0] + it[2] <= out.bitmap.width && it[1] + it[3] <= out.bitmap.height } ?: return out
-        return Rendered(cropped(out.bitmap, crop), out.wide?.let { cropped(it, crop) })
+        val width = out.narrow?.width ?: out.wide!!.width
+        val height = out.narrow?.height ?: out.wide!!.height
+        val crop = p.crop?.takeIf { it[0] + it[2] <= width && it[1] + it[3] <= height } ?: return out
+        return Rendered(out.narrow?.let { cropped(it, crop) }, out.wide?.let { cropped(it, crop) })
     }
 
     // ---- reducing a grid while it decodes (#151) ------------------------------------------
@@ -1171,17 +1176,17 @@ internal object AvifDecoder {
         scaler.result()
     }
 
-    /** About how many pixels [downscaledGrid] converts at once: a band of rows this size or one row. */
+    /** About how many pixels [downscaledGrid] and [overlay] convert at once: a band of rows this size or one row. */
     private const val BAND_PIXELS = 1 shl 16
 
     private fun convert(color: AvifPlanes, alpha: AvifPlanes?, premultiplied: Boolean, cicp: AvifCicp, wide: Boolean): Rendered {
         val a = alpha?.let { fullRangeAlpha(it) }
         if (a != null) checkAlpha(a, color.width, color.height)
-        val out8 = IntArray(color.width * color.height)
+        val out8 = if (wide) null else IntArray(color.width * color.height)
         val channels = if (a != null) 4 else 3
         val out16 = if (wide) ShortArray(color.width * color.height * channels) else null
         AvifColor.convert(color, cicp, a, premultiplied, out8, out16)
-        return Rendered(KiteBitmap(color.width, color.height, out8), out16?.let { wideBitmap(color.width, color.height, channels, it) })
+        return Rendered(out8?.let { KiteBitmap(color.width, color.height, it) }, out16?.let { wideBitmap(color.width, color.height, channels, it) })
     }
 
     private fun checkAlpha(alpha: AvifPlanes, width: Int, height: Int) {
@@ -1309,11 +1314,12 @@ internal object AvifDecoder {
     /**
      * An overlay: its canvas filled with its colour, then each input drawn at its offset, in
      * order, over what is under it. The inputs are converted to RGB with their own colour
-     * properties first, so this works in 16 bits and narrows once. The overlay's own [alpha] image
+     * properties first, so this works in 16 bits and narrows once. They convert and draw a band
+     * of rows at a time, so that no input exists in RGB at its full size (#328). The overlay's own [alpha] image
      * then multiplies the canvas's opacity (#248), and divides its colour when that is [premultiplied].
      * The result has an alpha channel when the file declares one, [hasAlpha].
      */
-    private fun overlay(c: AvifContainer, item: AvifItem, alpha: AvifPlanes?, premultiplied: Boolean, hasAlpha: Boolean, cancel: (() -> Unit)?): Rendered {
+    private fun overlay(c: AvifContainer, item: AvifItem, alpha: AvifPlanes?, premultiplied: Boolean, hasAlpha: Boolean, wide: Boolean, cancel: (() -> Unit)?): Rendered {
         val sources = inputs(c, item)
         val ov = AvifOverlay.read(c.itemData(item), sources.size)
         val w = ov.width
@@ -1323,16 +1329,24 @@ internal object AvifDecoder {
         for ((index, source) in sources.withIndex()) {
             val shown = shown(c, source)
             val color = planes(c, shown.core, 1, cancel)
-            val inputAlpha = alphaPlanes(c, shown, color.width, color.height, 1, cancel)
-            val rendered = convert(color, inputAlpha, shown.premultiplied, itemCicp(c, source, 0) ?: AvifCicp(2, 2, 2, color.fullRange), wide = true)
-            val (crop, orientation) = geometry(color.width, color.height, shown.steps)
-            draw(rendered.wide!!, crop ?: intArrayOf(0, 0, color.width, color.height), orientation, canvas, w, h, ov.offsets[index])
+            val inputAlpha = alphaPlanes(c, shown, color.width, color.height, 1, cancel)?.let { fullRangeAlpha(it) }
+            if (inputAlpha != null) checkAlpha(inputAlpha, color.width, color.height)
+            val cicp = itemCicp(c, source, 0) ?: AvifCicp(2, 2, 2, color.fullRange)
+            val (cut, orientation) = geometry(color.width, color.height, shown.steps)
+            val crop = cut ?: intArrayOf(0, 0, color.width, color.height)
+            val channels = if (inputAlpha != null) 4 else 3
+            val rows = maxOf(1, BAND_PIXELS / color.width)
+            val band = ShortArray(minOf(rows, crop[3]) * color.width * channels)
+            for (from in crop[1] until crop[1] + crop[3] step rows) {
+                val to = minOf(from + rows, crop[1] + crop[3])
+                AvifColor.convert(color, cicp, inputAlpha, shown.premultiplied, null, band, from, to)
+                draw(band, channels, color.width, from, to, crop, orientation, canvas, w, h, ov.offsets[index])
+            }
         }
         if (alpha != null) mask(canvas, w, h, alpha, premultiplied)
-        val channels = if (hasAlpha) 4 else 3
-        val samples = if (hasAlpha) canvas else ShortArray(w * h * 3) { canvas[(it / 3) * 4 + it % 3] }
-        val out = wideBitmap(w, h, channels, samples)
-        return Rendered(out.toBitmap(), out)
+        val whole = wideBitmap(w, h, 4, canvas)
+        if (!wide) return Rendered(whole.toBitmap(), null)
+        return Rendered(null, if (hasAlpha) whole else wideBitmap(w, h, 3, ShortArray(w * h * 3) { canvas[(it / 3) * 4 + it % 3] }))
     }
 
     /** Multiplies the opacity of the RGBA pixels of [canvas], [w] by [h] of them, by [alpha], whose colour it divides when [premultiplied]. */
@@ -1353,22 +1367,26 @@ internal object AvifDecoder {
     }
 
     /**
-     * Draws what [crop] leaves of [src], turned by [orientation], on [canvas] of [w] by [h] RGBA pixels, its shown top
-     * left corner at [offset]. What falls outside the canvas is left out.
+     * Draws rows [from] to [to] of what [crop] leaves of a picture of [width] pixels a row, turned by [orientation], on
+     * [canvas] of [w] by [h] RGBA pixels, the shown top left corner of the picture at [offset]. [band] holds those rows,
+     * [channels] samples a pixel. What falls outside the canvas is left out.
      */
-    private fun draw(src: KiteBitmap16, crop: IntArray, orientation: Orientation, canvas: ShortArray, w: Int, h: Int, offset: Pair<Long, Long>) {
+    private fun draw(
+        band: ShortArray, channels: Int, width: Int, from: Int, to: Int,
+        crop: IntArray, orientation: Orientation, canvas: ShortArray, w: Int, h: Int, offset: Pair<Long, Long>,
+    ) {
         val (left, top, cw, ch) = crop.toList()
         val step = HeifGeometry.steps(orientation, cw, ch)
-        for (y in 0 until ch) {
+        for (y in from - top until to - top) {
             for (x in 0 until cw) {
                 val cx = offset.first + step[0] + step[2] * x + step[4] * y
                 val cy = offset.second + step[1] + step[3] * x + step[5] * y
                 if (cx < 0 || cx >= w || cy < 0 || cy >= h) continue
-                val s = ((top + y) * src.width + left + x) * src.channels
+                val s = ((top + y - from) * width + left + x) * channels
                 val d = ((cy * w + cx) * 4).toInt()
-                val sa = if (src.channels == 4) src.samples[s + 3].toInt() and 0xFFFF else 65535
+                val sa = if (channels == 4) band[s + 3].toInt() and 0xFFFF else 65535
                 if (sa == 65535) {
-                    for (k in 0 until 3) canvas[d + k] = src.samples[s + k]
+                    for (k in 0 until 3) canvas[d + k] = band[s + k]
                     canvas[d + 3] = (-1).toShort()
                     continue
                 }
@@ -1377,7 +1395,7 @@ internal object AvifDecoder {
                 val b = (canvas[d + 3].toInt() and 0xFFFF) / 65535.0 * (1 - a)
                 val outA = a + b
                 for (k in 0 until 3) {
-                    val sc = (src.samples[s + k].toInt() and 0xFFFF).toDouble()
+                    val sc = (band[s + k].toInt() and 0xFFFF).toDouble()
                     val dc = (canvas[d + k].toInt() and 0xFFFF).toDouble()
                     val v = if (outA == 0.0) 0.0 else (sc * a + dc * b) / outA
                     canvas[d + k] = (v + 0.5).toInt().coerceIn(0, 65535).toShort()

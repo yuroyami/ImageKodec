@@ -331,7 +331,7 @@ public object ImageKodec {
         require(page >= 0) { "page must not be negative, was $page" }
         val format = detect(data)
         if ((format == ImageFormat.AVIF || format == ImageFormat.HEIC) && page > 0) {
-            val bitmap = inColor(data, page, colorTarget, cancel = cancel) { AvifDecoder.decodePage(data, page, wide = false, cancel).first }
+            val bitmap = inColor(data, page, colorTarget, cancel = cancel) { AvifDecoder.decodePage(data, page, wide = false, cancel).first!! }
             return@cancellable if (applyOrientation) bitmap.oriented(AvifDecoder.probePage(data, page).orientation) else bitmap
         }
         if (format != ImageFormat.TIFF) {

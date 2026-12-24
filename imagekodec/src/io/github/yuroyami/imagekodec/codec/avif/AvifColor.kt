@@ -190,8 +190,8 @@ internal object AvifColor {
     }
 
     /**
-     * Converts [image] to straight-alpha ARGB in [out8] and, when [out16] is given, to 16-bit
-     * samples of [channels16] channels (3, or 4 with [alpha]), of which [out8]'s are the rounding.
+     * Converts [image] to straight-alpha ARGB in [out8], to 16-bit samples in [out16], or to both.
+     * The 16-bit ones have [channels16] channels (3, or 4 with [alpha]), of which [out8]'s are the rounding.
      * [alpha] is a full-range plane the size of [image]; [premultiplied] divides the colour by it.
      *
      * Only luma rows [top] to [bottom] convert, into rows 0 to `bottom - top` of the output, so a
@@ -205,7 +205,7 @@ internal object AvifColor {
         cicp: AvifCicp,
         alpha: AvifPlanes?,
         premultiplied: Boolean,
-        out8: IntArray,
+        out8: IntArray?,
         out16: ShortArray?,
         top: Int = 0,
         bottom: Int = image.height,
@@ -329,7 +329,7 @@ internal object AvifColor {
                 val b16 = (0.5 + b * 65535).toInt()
                 val a16 = (0.5 + a * 65535).toInt()
                 val at = (j - top) * w + i
-                out8[at] = (KiteBitmap16.rounded8(a16) shl 24) or (KiteBitmap16.rounded8(r16) shl 16) or
+                if (out8 != null) out8[at] = (KiteBitmap16.rounded8(a16) shl 24) or (KiteBitmap16.rounded8(r16) shl 16) or
                     (KiteBitmap16.rounded8(g16) shl 8) or KiteBitmap16.rounded8(b16)
                 if (out16 != null) {
                     val o = at * channels16
