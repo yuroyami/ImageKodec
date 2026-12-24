@@ -66,7 +66,7 @@ internal object Jbig2Fixtures {
     }
 
     /** [sharedContexts] for the refinement contexts of two dictionaries that refine a third's symbols. */
-    fun sharedRefinementContexts(): Jbig2Fixture {
+    fun sharedRefinementContexts(huffman: Boolean): Jbig2Fixture {
         val random = Random(214)
         val known = listOf(glyph(random, 13, 12), glyph(random, 16, 12))
         fun refined() = known.map { changed(random, it) }
@@ -76,12 +76,12 @@ internal object Jbig2Fixtures {
         for ((k, set) in sets.withIndex()) {
             val symbols = set.mapIndexed { i, g -> NewSymbol(g.w, g.h, listOf(Instance(i, 0, 0, target = g))) }
             val flags = if (k == 0) Jbig2Writer.CONTEXTS_RETAINED else Jbig2Writer.CONTEXTS_USED
-            stream += Jbig2Writer.refinementDictionary(2 + k, if (k == 0) listOf(1) else listOf(1, 2), known + sets.take(k).flatten(), symbols, set, false, flags, contexts)
+            stream += Jbig2Writer.refinementDictionary(2 + k, if (k == 0) listOf(1) else listOf(1, 2), known + sets.take(k).flatten(), symbols, set, huffman, flags, contexts)
         }
         val symbols = sets.flatten()
         stream += Jbig2Writer.textRegionSegment(4, listOf(2, 3), 100, 40, symbols, grid(4))
         return Jbig2Fixture(
-            "shared refinement contexts", stream, 100, 40, Jbig2Writer.page(100, 40, symbols, grid(4)),
+            "shared refinement contexts${if (huffman) ", Huffman" else ""}", stream, 100, 40, Jbig2Writer.page(100, 40, symbols, grid(4)),
             readers = setOf(Jbig2Reader.PDFium),
         )
     }
@@ -95,7 +95,7 @@ internal object Jbig2Fixtures {
         val symbol = listOf(glyph(random, 11, 14))
         val dictionary = Jbig2Writer.symbolDictionary(1, emptyList(), 0, symbol)
         fun fixture(name: String, instances: List<Instance>, refinement: Boolean = false, global: Boolean = false): Jbig2Fixture {
-            val text = Jbig2Writer.textRegionSegment(2, listOf(1), 100, 100, symbol, instances, refinement)
+            val text = Jbig2Writer.textRegionSegment(2, listOf(1), 100, 100, symbol, instances, Jbig2Writer.TextLayout(refinement = if (refinement) 1 else null))
             val page = Jbig2Writer.pageInfo(100, 100)
             return Jbig2Fixture(
                 "one symbol, $name", if (global) page + text else page + dictionary + text, 100, 100,
@@ -205,8 +205,34 @@ internal object Jbig2Fixtures {
         }
     }
 
+    /**
+     * Huffman dictionaries that refine and aggregate (T.88 6.5.8.2, #321): one of single refinements,
+     * and three with aggregates of several instances. poppler reads them all. PDFium reads the first
+     * kind and few of the second, and jbig2dec 0.20 draws the same symbol whatever its refinement
+     * data holds, and stops at an aggregate with a broken symbol ID table.
+     */
+    fun huffmanRefinement(): List<Jbig2Fixture> {
+        val random = Random(321)
+        val known = listOf(glyph(random, 9, 12), glyph(random, 13, 12), glyph(random, 16, 15))
+        val refined = known.map { changed(random, it) }
+        // The offsets shift the reference, so the coding changes and the symbol does not.
+        val symbols = refined.mapIndexed { i, g -> NewSymbol(g.w, g.h, listOf(Instance(i, 0, 0, target = g, rdx = i - 1, rdy = 2 * i - 3))) }
+        val stream = Jbig2Writer.pageInfo(100, 40) + Jbig2Writer.plainDictionary(1, known) +
+            Jbig2Writer.refinementDictionary(2, listOf(1), known, symbols, refined, huffman = true) +
+            Jbig2Writer.textRegionSegment(3, listOf(2), 100, 40, refined, grid(3))
+        return listOf(
+            Jbig2Fixture(
+                "a Huffman dictionary of refinements", stream, 100, 40, Jbig2Writer.page(100, 40, refined, grid(3)),
+                readers = setOf(Jbig2Reader.PDFium, Jbig2Reader.Poppler),
+            ),
+        ) + (1..3).map { seed ->
+            val f = Jbig2AggregateTest().aggregates(seed, huffman = true)
+            Jbig2Fixture("a Huffman dictionary of aggregates, seed $seed", f.stream, f.width, f.height, f.expected, readers = setOf(Jbig2Reader.Poppler))
+        }
+    }
+
     val all: List<Jbig2Fixture> by lazy {
-        List(4) { sharedContexts(it) } + sharedRefinementContexts() + oneSymbol() + intermediateRegions() + refinementRegions() +
-            extendedTemplate()
+        List(4) { sharedContexts(it) } + sharedRefinementContexts(false) + sharedRefinementContexts(true) + oneSymbol() + intermediateRegions() + refinementRegions() +
+            extendedTemplate() + huffmanRefinement()
     }
 }

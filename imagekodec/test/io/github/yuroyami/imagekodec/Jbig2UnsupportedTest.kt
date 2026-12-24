@@ -33,12 +33,6 @@ class Jbig2UnsupportedTest {
     }
 
     @Test
-    fun huffmanRefinementDeclarationRefusesTheEntirePage() {
-        assertNull(Jbig2Decoder.decode(page() + dictionary(3,0),null,8,2))
-        assertNull(Jbig2Decoder.decode(page(),dictionary(3,0,global = true),8,2))
-    }
-
-    @Test
     fun aMultiInstanceAggregateCutAfterItsCountIsDamage() {
         // jbig2enc's Apache-2.0 arithmetic encoder at d0dfca46216c98f11312a9c9f15615ed490cd7b3:
         // IADH=1, IADW=1, IAAI=2, then finalization. This prefix declares two
@@ -149,8 +143,10 @@ class Jbig2UnsupportedTest {
     fun supportedBlankAndEmptyDictionaryControlsDecode() {
         val white = byteArrayOf(-1,-1)
         assertContentEquals(white,assertNotNull(Jbig2Decoder.decode(page(),null,8,2)))
-        for (flags in listOf(1,0x1002)) {
+        // Plain and refining dictionaries of no symbols, in both codings (#321).
+        for (flags in listOf(1,3,0x1002,0x1003)) {
             assertContentEquals(white,assertNotNull(Jbig2Decoder.decode(page() + dictionary(flags,0),null,8,2)))
+            assertContentEquals(white,assertNotNull(Jbig2Decoder.decode(page(),dictionary(flags,0,global = true),8,2)))
         }
     }
 

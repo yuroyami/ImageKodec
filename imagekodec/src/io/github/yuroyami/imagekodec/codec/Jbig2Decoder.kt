@@ -18,13 +18,11 @@ import io.github.yuroyami.imagekodec.internal.cancellable
  * (Annex A), generic region decoding (6.2, templates 0-3 + TPGDON, and the
  * extended template of Amendment 2), MMR-coded regions via the shared CCITT G4
  * core (6.2.6), generic refinement (6.3, templates 0/1 + TPGRON), symbol
- * dictionary (6.5, arithmetic and Huffman, and arithmetic refinement and
- * aggregation of one or several instances), text region (6.4, arithmetic and
- * Huffman, with symbol refinement), pattern dictionary (6.7), halftone
- * regions (6.6), the standard Huffman tables B.1-B.15 and custom code table
- * segments (7.4.13). NOT handled: Huffman symbol dictionaries that refine or
- * aggregate, which cause decode to return null. Values here follow the T.88
- * reference tables.
+ * dictionary (6.5, arithmetic and Huffman, with the refinement and aggregation
+ * of one or several instances), text region (6.4, arithmetic and Huffman, with
+ * symbol refinement), pattern dictionary (6.7), halftone regions (6.6), the
+ * standard Huffman tables B.1-B.15 and custom code table segments (7.4.13).
+ * Values here follow the T.88 reference tables.
  */
 public object Jbig2Decoder {
 
@@ -799,12 +797,7 @@ public object Jbig2Decoder {
             for (ref in s.refs) symbolsBySegment[ref]?.let { input.addAll(it) }
 
             if (huff == 1) {
-                // A Huffman dictionary that refines (SDREFAGG = 1) is refused: jbig2dec 0.20, the only
-                // other reader here, draws the same symbol whatever its refinement data holds and stops
-                // at its aggregates with a broken symbol ID table, and no encoder writes one, so
-                // nothing could check a reading.
-                if (refAgg == 1) throw UnsupportedImageException("JBIG2: Huffman refinement dictionaries are not supported")
-                return decodeSymbolDictHuffman(s, r, flags, input, numExSyms, numNewSyms)
+                return decodeSymbolDictHuffman(s, r, flags, input, numExSyms, numNewSyms, refAt)
             }
 
             val mq = MqDecoder(s.data, r.pos, s.end)
@@ -971,20 +964,28 @@ public object Jbig2Decoder {
             return a
         }
 
-        /** Huffman symbol dictionary (6.5, SDHUFF=1, SDREFAGG=0): collective bitmaps per height class. */
+        /**
+         * Huffman symbol dictionary (6.5, SDHUFF=1): collective bitmaps per height class or, with
+         * SDREFAGG=1, each symbol refined or aggregated from the ones before it.
+         */
         private fun decodeSymbolDictHuffman(
-            s: Segment, r: R, flags: Int, input: List<Bitmap>, numExSyms: Int, numNewSyms: Int,
+            s: Segment, r: R, flags: Int, input: List<Bitmap>, numExSyms: Int, numNewSyms: Int, refAt: Array<Point>,
         ): List<Bitmap> {
+            val refAgg = (flags shr 1) and 1
+            val rTemplate = (flags shr 12) and 1
             val customTables = customTablesFor(s)
             var ti = 0
             fun custom(): HuffTable = customTables.getOrNull(ti++) ?: throw ImageDecodeException("JBIG2: missing custom table")
             val tDH = when ((flags shr 2) and 3) { 0 -> TABLE_B4; 1 -> TABLE_B5; else -> custom() }
             val tDW = when ((flags shr 4) and 3) { 0 -> TABLE_B2; 1 -> TABLE_B3; else -> custom() }
             val tBM = if ((flags shr 6) and 1 == 0) TABLE_B1 else custom()
-            if ((flags shr 7) and 1 == 1) custom() // AGGINST table: consume to keep custom order
+            val tAggInst = if ((flags shr 7) and 1 == 0) TABLE_B1 else custom()
 
             val hr = HuffReader(s.data, r.pos, s.end)
             val newSyms = ArrayList<Bitmap>(numNewSyms)
+            val refCx = if (refAgg == 1) startingContexts(s, flags, 1, rTemplate) else IntArray(0)
+            // The IDs are plain numbers of this many bits, at least one in the Huffman form (6.5.8.2.3).
+            val symCodeLen = maxOf(1, ceilLog2(input.size + numNewSyms))
             var hcHeight = 0
             var area = 0L
             while (newSyms.size < numNewSyms) {
@@ -998,7 +999,24 @@ public object Jbig2Decoder {
                     if (symWidth !in 1..MAX_SYMBOL_SIDE || newSyms.size + widths.size >= numNewSyms) {
                         throw ImageDecodeException("JBIG2: bad symbol width run")
                     }
-                    widths.add(symWidth)
+                    if (refAgg == 0) {
+                        widths.add(symWidth)
+                        continue
+                    }
+                    area += symbolArea(symWidth, hcHeight, area)
+                    val instances = tAggInst.decode(hr) ?: throw ImageDecodeException("JBIG2: out-of-band REFAGGNINST")
+                    newSyms.add(
+                        if (instances == 1) {
+                            refineOneHuffman(hr, s.end, symCodeLen, symWidth, hcHeight, input, newSyms, refCx, rTemplate, refAt)
+                        } else {
+                            // Table 17 names the tables.
+                            val io = huffmanTextIo(
+                                hr, s.end, 0, { hr.bits(symCodeLen) }, true, TABLE_B6, TABLE_B8, TABLE_B11,
+                                TABLE_B15, TABLE_B15, TABLE_B15, TABLE_B15, TABLE_B1, refCx, rTemplate, refAt,
+                            )
+                            aggregate(io, instances, symWidth, hcHeight, input, newSyms)
+                        },
+                    )
                 }
                 if (widths.isEmpty()) continue
                 val totWidth = widths.sum()
@@ -1032,8 +1050,35 @@ public object Jbig2Decoder {
                 }
             }
 
+            if (refAgg == 1) keepContexts(s, flags, 1, rTemplate, refCx)
             // Export flags use Table B.1 in Huffman mode (6.5.10).
             return exportFlags(input, newSyms, numExSyms) { TABLE_B1.decode(hr) }
+        }
+
+        /** The [w] by [h] symbol that refines one known symbol in a Huffman dictionary (6.5.8.2.2, Table 18). */
+        private fun refineOneHuffman(
+            hr: HuffReader, end: Int, symCodeLen: Int, w: Int, h: Int, input: List<Bitmap>, newSyms: List<Bitmap>,
+            refCx: IntArray, template: Int, refAt: Array<Point>,
+        ): Bitmap {
+            val id = hr.bits(symCodeLen)
+            val rdx = TABLE_B15.decode(hr) ?: 0
+            val rdy = TABLE_B15.decode(hr) ?: 0
+            val sym = (if (id < input.size) input.getOrNull(id) else newSyms.getOrNull(id - input.size))
+                ?: throw ImageDecodeException("JBIG2: a refinement of symbol $id, which is not known yet")
+            return codedInHuffman(hr, end, TABLE_B1) { mq -> decodeRefinement(mq, refCx, w, h, template, sym, rdx, rdy, refAt, false) }
+        }
+
+        /**
+         * A refined bitmap inside Huffman data (6.4.11, 6.5.8.2.2): its size from [sizes], then on a
+         * byte boundary that many bytes with an arithmetic coder of their own, which [decode] reads.
+         */
+        private fun codedInHuffman(hr: HuffReader, end: Int, sizes: HuffTable, decode: (MqDecoder) -> Bitmap): Bitmap {
+            val size = sizes.decode(hr) ?: 0
+            hr.align()
+            if (size < 0 || size > end - hr.pos) throw ImageDecodeException("JBIG2: a refined bitmap of ${size.toUInt()} bytes runs past its segment")
+            val out = decode(MqDecoder(hr.d, hr.pos, if (size > 0) hr.pos + size else end))
+            hr.advance(size)
+            return out
         }
 
         // ---- text region (6.4) --------------------------------------------
@@ -1049,6 +1094,28 @@ public object Jbig2Decoder {
             val symId: () -> Int,
             val ri: () -> Int,
             val refine: (Bitmap) -> Bitmap,
+        )
+
+        /** The Huffman form of [TextIo], over [hr] until [end], with the tables of 7.4.3.1.6 or Table 17. */
+        private fun huffmanTextIo(
+            hr: HuffReader, end: Int, logStrips: Int, symId: () -> Int, refine: Boolean, tFS: HuffTable, tDS: HuffTable, tDT: HuffTable,
+            tRDW: HuffTable, tRDH: HuffTable, tRDX: HuffTable, tRDY: HuffTable, tRSIZE: HuffTable,
+            refCx: IntArray, rTemplate: Int, refAt: Array<Point>,
+        ) = TextIo(
+            exhausted = { false },
+            dt = { tDT.decode(hr) },
+            fs = { tFS.decode(hr) },
+            ds = { tDS.decode(hr) },
+            curt = { hr.bits(logStrips) },
+            symId = symId,
+            ri = { if (refine) hr.bits(1) else 0 },
+            refine = { sym ->
+                val rdw = tRDW.decode(hr) ?: 0
+                val rdh = tRDH.decode(hr) ?: 0
+                val rdx = tRDX.decode(hr) ?: 0
+                val rdy = tRDY.decode(hr) ?: 0
+                codedInHuffman(hr, end, tRSIZE) { mq -> refineSymbol(mq, refCx, sym, rdw, rdh, rdx, rdy, rTemplate, refAt) }
+            },
         )
 
         private fun decodeTextRegionSeg(s: Segment) {
@@ -1098,26 +1165,9 @@ public object Jbig2Decoder {
             if (huff == 1) {
                 val hr = HuffReader(s.data, r.pos, s.end)
                 val symTable = symbolIdTable(hr, maxOf(1, syms.size))
-                io = TextIo(
-                    exhausted = { false },
-                    dt = { tDT!!.decode(hr) },
-                    fs = { tFS!!.decode(hr) },
-                    ds = { tDS!!.decode(hr) },
-                    curt = { hr.bits(logStrips) },
-                    symId = { symTable.decode(hr) ?: 0 },
-                    ri = { if (refine == 1) hr.bits(1) else 0 },
-                    refine = { sym ->
-                        val rdw = tRDW!!.decode(hr) ?: 0
-                        val rdh = tRDH!!.decode(hr) ?: 0
-                        val rdx = tRDX!!.decode(hr) ?: 0
-                        val rdy = tRDY!!.decode(hr) ?: 0
-                        val bmSize = tRSIZE!!.decode(hr) ?: 0
-                        hr.align()
-                        val end = if (bmSize > 0) minOf(s.end, hr.pos + bmSize) else s.end
-                        val out = refineSymbol(MqDecoder(s.data, hr.pos, end), refCx, sym, rdw, rdh, rdx, rdy, rTemplate, refAt)
-                        hr.advance(bmSize)
-                        out
-                    },
+                io = huffmanTextIo(
+                    hr, s.end, logStrips, { symTable.decode(hr) ?: 0 }, refine == 1, tFS!!, tDS!!, tDT!!,
+                    tRDW!!, tRDH!!, tRDX!!, tRDY!!, tRSIZE!!, refCx, rTemplate, refAt,
                 )
             } else {
                 // 0 for one symbol: an arithmetic ID has no minimum length, as a Huffman code has (6.5.8.2.3).

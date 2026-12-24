@@ -224,7 +224,8 @@ being true.
 - cjpeg writes the Huffman tables of a later non-interleaved scan just before that scan, so an old-style JPEG
   TIFF built from a `-scans` stream needs them moved to JPEGInterchangeFormat (#189).
 - jbig2dec 0.20 draws the same symbol whatever the refinement data of a Huffman symbol dictionary holds, and
-  stops at its aggregates with a broken symbol ID table; it reads arithmetic ones right (#189).
+  stops at its aggregates with a broken symbol ID table; it reads arithmetic ones right (#189). poppler reads the
+  Huffman ones, PDFium only those of single refinements (#321).
 - jxrlib's JxrEncApp stops with exit code 150 (WMP_errUnsupportedFormat) on every CMYK TIFF, and JxrDecApp's
   24bppRGB of an RGBE file does not follow from its own RGBE samples (#189).
 - zimg converts constant luminance to light through the curve's OETF and gives the light back through BT.1886's

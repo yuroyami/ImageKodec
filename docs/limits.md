@@ -137,11 +137,11 @@ and fail during the decode.
 - The extended template of generic regions (T.88 Amendment 2, 12 adaptive pixels) is checked against
   pages the tests write. jbig2dec, poppler and PDFium draw noise for it; Apache PDFBox's `jbig2-imageio`
   3.0.4 read the pages right, but no test runs it.
-- A Huffman-coded symbol dictionary that refines or aggregates its symbols (SDHUFF and SDREFAGG
-  both 1) throws `UnsupportedImageException`, and `Jbig2Decoder.decode` returns null for it. No
-  encoder here writes one, and jbig2dec 0.20, the only other reader, draws the same symbol whatever
-  its refinement data holds, and stops at its aggregates with a broken symbol ID table, so nothing
-  could check a reading. The arithmetic form of the same dictionaries decodes, held to jbig2dec.
+- No encoder here writes a Huffman-coded symbol dictionary that refines or aggregates its symbols
+  (SDHUFF and SDREFAGG both 1), so the tests write them and hold the pages to poppler's `pdfimages`.
+  PDFium reads those with single refinements. jbig2dec 0.20 draws the same symbol whatever its
+  refinement data holds, and stops at an aggregate with a broken symbol ID table. The arithmetic form
+  of the same dictionaries is held to jbig2dec.
 - A segment of unknown length is allowed only for an immediate generic region, as T.88 7.2.7 says;
   its end is the first end marker after the region's header, as jbig2dec finds it.
 

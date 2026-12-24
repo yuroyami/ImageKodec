@@ -24,7 +24,7 @@ class Jbig2AggregateTest {
      * dictionary, then single refinements with and without offsets, and aggregates of two and
      * three instances, one of them refined, one of them of a symbol the dictionary made itself.
      */
-    internal fun aggregates(seed: Int = 1): Fixture {
+    internal fun aggregates(seed: Int = 1, huffman: Boolean = false): Fixture {
         val random = Random(seed)
         fun glyph(w: Int, h: Int) = Glyph(w, h, IntArray(w * h) { if (random.nextInt(3) == 0) 1 else 0 })
         fun flipped(g: Glyph) = Glyph(g.w, g.h, g.bits.copyOf().also { b -> repeat(3) { b[random.nextInt(b.size)] = b[random.nextInt(b.size)] xor 1 } })
@@ -46,7 +46,7 @@ class Jbig2AggregateTest {
         val place = decoded.indices.map { k -> Instance(k, (k % 3) * 22, (k / 3) * 18 + k) }
         val dictionaries = Jbig2Writer.pageInfo(width, height) +
             Jbig2Writer.plainDictionary(1, known) +
-            Jbig2Writer.refinementDictionary(2, listOf(1), known, symbols, decoded, huffman = false)
+            Jbig2Writer.refinementDictionary(2, listOf(1), known, symbols, decoded, huffman)
         val stream = dictionaries + Jbig2Writer.textRegionSegment(3, listOf(2), width, height, decoded, place)
         return Fixture(stream, width, height, Jbig2Writer.page(width, height, decoded, place), dictionaries.size)
     }
@@ -70,9 +70,9 @@ class Jbig2AggregateTest {
 
     @Test
     fun refiningAndAggregatingDictionariesDecode() {
-        for (seed in 1..10) {
-            val f = aggregates(seed)
-            assertContentEquals(f.expected, Jbig2Decoder.decodeChecked(f.stream, null, f.width, f.height), "seed $seed")
+        for (seed in 1..10) for (huffman in listOf(false, true)) {
+            val f = aggregates(seed, huffman)
+            assertContentEquals(f.expected, Jbig2Decoder.decodeChecked(f.stream, null, f.width, f.height), "seed $seed, Huffman $huffman")
         }
     }
 
@@ -95,12 +95,17 @@ class Jbig2AggregateTest {
         assertFailsWith<ImageDecodeException> { Jbig2Decoder.decodeChecked(f.stream.copyOf(marker), null, f.width, f.height) }
         val dictionary = Jbig2Writer.segment(1, 0, emptyList(), ByteArray(20), length = 0xFFFFFFFFL)
         assertFailsWith<ImageDecodeException> { Jbig2Decoder.decodeChecked(Jbig2Writer.pageInfo(8, 8) + dictionary, null, 8, 8) }
-        // A Huffman refinement dictionary stays refused, by name.
+        // A refined bitmap in a Huffman dictionary whose size runs past the segment: the dictionary cut
+        // one byte into the data of its only symbol, with a segment length to match.
         val known = listOf(Glyph(3, 3, IntArray(9) { it % 2 }))
         val sym = listOf(NewSymbol(3, 3, listOf(Instance(0, 0, 0))))
-        val refused = Jbig2Writer.pageInfo(8, 8) + Jbig2Writer.plainDictionary(1, known) +
-            Jbig2Writer.refinementDictionary(2, listOf(1), known, sym, known, huffman = true)
-        val e = assertFailsWith<UnsupportedImageException> { Jbig2Decoder.decodeChecked(refused, null, 8, 8) }
-        kotlin.test.assertTrue("Huffman refinement" in e.message.orEmpty())
+        val before = Jbig2Writer.pageInfo(8, 8) + Jbig2Writer.plainDictionary(1, known)
+        val refining = Jbig2Writer.refinementDictionary(2, listOf(1), known, sym, known, huffman = true)
+        assertNotNull(Jbig2Decoder.decodeChecked(before + refining, null, 8, 8))
+        for (cut in 1..refining.size - 23) {
+            // 12 bytes of segment header, whose last four are the length, and 10 of the dictionary's.
+            val short = refining.copyOf(refining.size - cut).also { beBytes(it.size - 12).copyInto(it, 8) }
+            assertFailsWith<ImageDecodeException>("cut $cut") { Jbig2Decoder.decodeChecked(before + short, null, 8, 8) }
+        }
     }
 }

@@ -34,6 +34,8 @@ reviewable in the diff.
 
 - `Jbig2Decoder` reads generic regions of the extended template with 12 adaptive pixels (T.88
   Amendment 2). It drew noise for them before. Undefined flags of a generic region are refused (#320).
+- `Jbig2Decoder` decodes Huffman-coded symbol dictionaries that refine or aggregate their symbols. It
+  returned null for them before (#321).
 
 ### Changed
 

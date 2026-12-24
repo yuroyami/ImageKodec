@@ -228,7 +228,7 @@ going through `decode`. A PDF reader is the usual caller. `encodeCcitt`, `CcittF
 `encodeJbig2` write the same data ([Writing images](encoding.md#fax-and-jbig2-data-for-pdf-and-tiff)).
 
 `Jbig2Decoder` reads generic, refinement, text and halftone regions, pattern dictionaries, custom
-Huffman tables, and symbol dictionaries arithmetic or Huffman coded. An arithmetic dictionary may
+Huffman tables, and symbol dictionaries arithmetic or Huffman coded. A dictionary may
 refine its symbols and aggregate several instances into one (T.88 6.5.8.2), and may start from the
 coding contexts that an earlier one kept (7.4.2.2). An immediate generic region may leave its length
 unknown and end with a row count (7.2.7). A generic region may use the extended template of T.88

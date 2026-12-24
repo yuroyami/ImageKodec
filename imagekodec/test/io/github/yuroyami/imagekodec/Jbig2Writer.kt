@@ -170,25 +170,25 @@ internal object Jbig2Writer {
 
     // ---- Huffman ----------------------------------------------------------------------------------
 
-    /** A standard table as Annex B lists it: prefix length, range length and low end a line, then lower, upper and OOB. */
-    private class Table(val lines: IntArray, val oob: Boolean) {
-        val n = lines.size / 3
-        val codes = IntArray(n)
-
-        init {
-            // B.3: codes assigned in order of length, and in table order within a length.
-            val lens = IntArray(n) { lines[3 * it] }
-            var code = 0
-            for (len in 1..32) {
-                code = code shl 1
-                for (i in 0 until n) if (lens[i] == len) codes[i] = code++
-            }
+    /** The prefix codes of [lens] (B.3): assigned in order of length, and in table order within a length. */
+    private fun canonicalCodes(lens: List<Int>): IntArray {
+        val codes = IntArray(lens.size)
+        var code = 0
+        for (len in 1..32) {
+            code = code shl 1
+            for (i in lens.indices) if (lens[i] == len) codes[i] = code++
         }
+        return codes
+    }
 
+    /** A code table as Annex B lists one: prefix length, range length and low end a line, then lower, upper and OOB. */
+    class Table(val lines: IntArray, val oob: Boolean) {
+        val n = lines.size / 3
+        val codes = canonicalCodes(List(n) { lines[3 * it] })
         val lower = n - if (oob) 3 else 2
         val upper = lower + 1
 
-        fun put(out: Bits, v: Int?) {
+        internal fun put(out: Bits, v: Int?) {
             if (v == null) {
                 check(oob)
                 out.put(codes[n - 1], lines[3 * (n - 1)])
@@ -202,6 +202,7 @@ internal object Jbig2Writer {
                     return
                 }
             }
+            check(lines[3 * (if (v >= lines[3 * upper + 2]) upper else lower)] > 0) { "the table has no code for $v" }
             if (v >= lines[3 * upper + 2]) {
                 out.put(codes[upper], lines[3 * upper]); out.put(v - lines[3 * upper + 2], 32)
             } else {
@@ -210,12 +211,72 @@ internal object Jbig2Writer {
         }
     }
 
-    // The standard tables of T.88 Annex B that the plain dictionary uses.
-    private val B1 = Table(intArrayOf(1, 4, 0, 2, 8, 16, 3, 16, 272, 0, 32, -1, 3, 32, 65808), false)
-    private val B2 = Table(intArrayOf(1, 0, 0, 2, 0, 1, 3, 0, 2, 4, 3, 3, 5, 6, 11, 0, 32, -1, 6, 32, 75, 6, 0, 0), true)
-    private val B4 = Table(intArrayOf(1, 0, 1, 2, 0, 2, 3, 0, 3, 4, 3, 4, 5, 6, 12, 0, 32, -1, 5, 32, 76), false)
+    /** The standard tables B.1 to B.15 of T.88 Annex B, in order. */
+    val STANDARD: List<Table> = listOf(
+        Table(intArrayOf(
+            1, 4, 0, 2, 8, 16, 3, 16, 272, 0, 32, -1, 3, 32, 65808,
+        ), false),
+        Table(intArrayOf(
+            1, 0, 0, 2, 0, 1, 3, 0, 2, 4, 3, 3, 5, 6, 11, 0, 32, -1, 6, 32, 75, 6, 0, 0,
+        ), true),
+        Table(intArrayOf(
+            8, 8, -256, 1, 0, 0, 2, 0, 1, 3, 0, 2, 4, 3, 3, 5, 6, 11, 8, 32, -257, 7, 32, 75, 6, 0, 0,
+        ), true),
+        Table(intArrayOf(
+            1, 0, 1, 2, 0, 2, 3, 0, 3, 4, 3, 4, 5, 6, 12, 0, 32, -1, 5, 32, 76,
+        ), false),
+        Table(intArrayOf(
+            7, 8, -255, 1, 0, 1, 2, 0, 2, 3, 0, 3, 4, 3, 4, 5, 6, 12, 7, 32, -256, 6, 32, 76,
+        ), false),
+        Table(intArrayOf(
+            5, 10, -2048, 4, 9, -1024, 4, 8, -512, 4, 7, -256, 5, 6, -128, 5, 5, -64, 4, 5, -32, 2, 7, 0, 3, 7, 128, 3,
+            8, 256, 4, 9, 512, 4, 10, 1024, 6, 32, -2049, 6, 32, 2048,
+        ), false),
+        Table(intArrayOf(
+            4, 9, -1024, 3, 8, -512, 4, 7, -256, 5, 6, -128, 5, 5, -64, 4, 5, -32, 4, 5, 0, 5, 5, 32, 5, 6, 64, 4, 7,
+            128, 3, 8, 256, 3, 9, 512, 3, 10, 1024, 5, 32, -1025, 5, 32, 2048,
+        ), false),
+        Table(intArrayOf(
+            8, 3, -15, 9, 1, -7, 8, 1, -5, 9, 0, -3, 7, 0, -2, 4, 0, -1, 2, 1, 0, 5, 0, 2, 6, 0, 3, 3, 4, 4, 6, 1, 20, 4,
+            4, 22, 4, 5, 38, 5, 6, 70, 5, 7, 134, 6, 7, 262, 7, 8, 390, 6, 10, 646, 9, 32, -16, 9, 32, 1670, 2, 0, 0,
+        ), true),
+        Table(intArrayOf(
+            8, 4, -31, 9, 2, -15, 8, 2, -11, 9, 1, -7, 7, 1, -5, 4, 1, -3, 3, 1, -1, 3, 1, 1, 5, 1, 3, 6, 1, 5, 3, 5, 7,
+            6, 2, 39, 4, 5, 43, 4, 6, 75, 5, 7, 139, 5, 8, 267, 6, 8, 523, 7, 9, 779, 6, 11, 1291, 9, 32, -32, 9, 32,
+            3339, 2, 0, 0,
+        ), true),
+        Table(intArrayOf(
+            7, 4, -21, 8, 0, -5, 7, 0, -4, 5, 0, -3, 2, 2, -2, 5, 0, 2, 6, 0, 3, 7, 0, 4, 8, 0, 5, 2, 6, 6, 5, 5, 70, 6,
+            5, 102, 6, 6, 134, 6, 7, 198, 6, 8, 326, 6, 9, 582, 6, 10, 1094, 7, 11, 2118, 8, 32, -22, 8, 32, 4166, 2, 0,
+            0,
+        ), true),
+        Table(intArrayOf(
+            1, 0, 1, 2, 1, 2, 4, 0, 4, 4, 1, 5, 5, 1, 7, 5, 2, 9, 6, 2, 13, 7, 2, 17, 7, 3, 21, 7, 4, 29, 7, 5, 45, 7, 6,
+            77, 0, 32, -1, 7, 32, 141,
+        ), false),
+        Table(intArrayOf(
+            1, 0, 1, 2, 0, 2, 3, 1, 3, 5, 0, 5, 5, 1, 6, 6, 1, 8, 7, 0, 10, 7, 1, 11, 7, 2, 13, 7, 3, 17, 7, 4, 25, 8, 5,
+            41, 8, 32, 73, 0, 32, -1, 0, 32, 0,
+        ), false),
+        Table(intArrayOf(
+            1, 0, 1, 3, 0, 2, 4, 0, 3, 5, 0, 4, 4, 1, 5, 3, 3, 7, 6, 1, 15, 6, 2, 17, 6, 3, 21, 6, 4, 29, 6, 5, 45, 7, 6,
+            77, 0, 32, -1, 7, 32, 141,
+        ), false),
+        Table(intArrayOf(
+            3, 0, -2, 3, 0, -1, 1, 0, 0, 3, 0, 1, 3, 0, 2, 0, 32, -1, 0, 32, 3,
+        ), false),
+        Table(intArrayOf(
+            7, 4, -24, 6, 2, -8, 5, 1, -4, 4, 0, -2, 3, 0, -1, 1, 0, 0, 3, 0, 1, 4, 0, 2, 5, 1, 3, 6, 2, 5, 7, 4, 9, 7,
+            32, -25, 7, 32, 25,
+        ), false),
+    )
+    private val B1 = STANDARD[0]
+    private val B2 = STANDARD[1]
+    private val B4 = STANDARD[3]
+    private val B15 = STANDARD[14]
+
     /** An MSB-first bit writer. */
-    private class Bits {
+    internal class Bits {
         val bytes = ArrayList<Byte>()
         private var acc = 0
         private var count = 0
@@ -374,7 +435,9 @@ internal object Jbig2Writer {
             be(symbols.size.toLong(), 4) + be(symbols.size.toLong(), 4)
         val total = known.size + symbols.size
         val all = known + decoded
-        val body = if (huffman) ByteArray(16) else arithmeticBody(symbols, all, ceilLog2(total), known.size, contexts)
+        // The Huffman form names a symbol with at least one bit, the arithmetic one with none when there is one.
+        val body = if (huffman) huffmanBody(symbols, all, maxOf(1, ceilLog2(total)), known.size, contexts)
+            else arithmeticBody(symbols, all, ceilLog2(total), known.size, contexts)
         return segment(number, 0, refs, header + body)
     }
 
@@ -388,9 +451,8 @@ internal object Jbig2Writer {
     private fun arithmeticBody(symbols: List<NewSymbol>, all: List<Glyph>, codeLen: Int, knownCount: Int, refCx: IntArray): ByteArray {
         val c = Coder()
         val iadh = c.ctx(); val iadw = c.ctx(); val iaex = c.ctx(); val iaai = c.ctx()
-        val iardx = c.ctx(); val iardy = c.ctx(); val iadt = c.ctx(); val iafs = c.ctx(); val iads = c.ctx()
-        val iari = c.ctx(); val iardw = c.ctx(); val iardh = c.ctx()
-        val iaid = IntArray(1 shl (codeLen + 1))
+        val cx = TextContexts(c, codeLen, refCx)
+        val fields = arithmeticFields(c, cx, AGGREGATE)
         var height = 0
         for (group in classes(symbols)) {
             c.int(iadh, group[0].h - height)
@@ -402,11 +464,11 @@ internal object Jbig2Writer {
                 c.int(iaai, sym.instances.size)
                 if (sym.instances.size == 1) {
                     val i = sym.instances[0]
-                    c.iaid(iaid, i.id, codeLen)
-                    c.int(iardx, i.rdx); c.int(iardy, i.rdy)
+                    c.iaid(cx.id, i.id, codeLen)
+                    c.int(cx.rdx, i.rdx); c.int(cx.rdy, i.rdy)
                     refine(c.mq, refCx, i.target ?: all[i.id], all[i.id], i.rdx, i.rdy)
                 } else {
-                    textRegion(c, sym.instances, all, codeLen, iadt, iafs, iads, iaid, iari, iardw, iardh, iardx, iardy, refCx, refinement = true)
+                    textRegion(fields, sym.instances, all, AGGREGATE)
                 }
             }
             c.int(iadw, null)
@@ -416,60 +478,218 @@ internal object Jbig2Writer {
         return c.mq.finish()
     }
 
-    /**
-     * The 6.4.5 instance loop inverted, for one strip with the reference corner at the top left and
-     * no offset: the instances in order of T and then S, each placed one pixel past the last.
-     */
-    private fun textRegion(
-        c: Coder, instances: List<Instance>, all: List<Glyph>, codeLen: Int, iadt: IntArray, iafs: IntArray, iads: IntArray,
-        iaid: IntArray, iari: IntArray, iardw: IntArray, iardh: IntArray, iardx: IntArray, iardy: IntArray, refCx: IntArray,
-        refinement: Boolean,
-    ) {
-        c.int(iadt, 0)
-        var stripT = 0
-        val strips = instances.groupBy { it.t }.entries.sortedBy { it.key }.map { it.key to it.value }
-        var firstS = 0
-        for ((t, row) in strips) {
-            c.int(iadt, t - stripT)
-            stripT = t
-            var curS = 0
-            for ((k, i) in row.sortedBy { it.s }.withIndex()) {
-                if (k == 0) { c.int(iafs, i.s - firstS); firstS = i.s } else c.int(iads, i.s - curS)
-                c.iaid(iaid, i.id, codeLen)
-                val glyph = i.target ?: all[i.id]
-                if (refinement) {
-                    c.int(iari, if (i.target != null) 1 else 0)
-                    if (i.target != null) {
-                        val ref = all[i.id]
-                        val rdw = glyph.w - ref.w
-                        val rdh = glyph.h - ref.h
-                        c.int(iardw, rdw); c.int(iardh, rdh); c.int(iardx, i.rdx); c.int(iardy, i.rdy)
-                        refine(c.mq, refCx, glyph, ref, (rdw shr 1) + i.rdx, (rdh shr 1) + i.rdy)
-                    }
+    /** The text region of an aggregate symbol, refining with template 1 (Table 17). */
+    private val AGGREGATE = TextLayout(refinement = 1)
+
+    /** [arithmeticBody] in the Huffman form (6.5.8.2.2, Tables 17 and 18). */
+    private fun huffmanBody(symbols: List<NewSymbol>, all: List<Glyph>, codeLen: Int, knownCount: Int, refCx: IntArray): ByteArray {
+        val out = Bits()
+        val tables = listOf(6, 8, 11, 15, 15, 15, 15, 1).map { STANDARD[it - 1] }
+        val fields = huffmanFields(out, tables, { out.put(it, codeLen) }, refCx, AGGREGATE)
+        var height = 0
+        for (group in classes(symbols)) {
+            B4.put(out, group[0].h - height)
+            height = group[0].h
+            var width = 0
+            for (sym in group) {
+                B2.put(out, sym.w - width)
+                width = sym.w
+                B1.put(out, sym.instances.size)
+                if (sym.instances.size == 1) {
+                    val i = sym.instances[0]
+                    out.put(i.id, codeLen)
+                    B15.put(out, i.rdx); B15.put(out, i.rdy)
+                    refineInHuffman(out, B1, refCx, i.target ?: all[i.id], all[i.id], i.rdx, i.rdy, 1, NOMINAL_REFINEMENT_AT)
+                } else {
+                    textRegion(fields, sym.instances, all, AGGREGATE)
                 }
-                curS = i.s + glyph.w - 1
             }
-            // Every strip ends with an OOB, the last one too (6.4.5).
-            c.int(iads, null)
+            B2.put(out, null)
         }
+        B1.put(out, knownCount); B1.put(out, symbols.size)
+        return out.toByteArray()
+    }
+
+    /** The options of a text region (7.4.4.1.1). [refinement] is the template that instances with a target refine with. */
+    class TextLayout(
+        val corner: Int = TOP_LEFT, val transposed: Boolean = false, val logStrips: Int = 0, val op: Int = OR, val dsOffset: Int = 0,
+        val black: Boolean = false, val refinement: Int? = null, val refinementAt: IntArray = NOMINAL_REFINEMENT_AT,
+    )
+
+    /** The reference corners (7.4.4.1.1). */
+    const val BOTTOM_LEFT = 0
+    const val TOP_LEFT = 1
+    const val BOTTOM_RIGHT = 2
+    const val TOP_RIGHT = 3
+
+    /**
+     * The tables a Huffman text region chooses for each field (7.4.4.1.2), 3 (1 for [rsize]) for the
+     * next of [custom], and the length of the code of each symbol, 0 for one no instance uses.
+     */
+    class HuffmanText(
+        val idLengths: List<Int>, val fs: Int = 0, val ds: Int = 0, val dt: Int = 0, val rdw: Int = 0, val rdh: Int = 0,
+        val rdx: Int = 0, val rdy: Int = 0, val rsize: Int = 0, val custom: List<Table> = emptyList(),
+    )
+
+    /** Where the coding of a text region writes each field, arithmetic or Huffman. */
+    private class TextFields(
+        val dt: (Int) -> Unit, val fs: (Int) -> Unit, val ds: (Int?) -> Unit, val curt: (Int) -> Unit, val id: (Int) -> Unit,
+        val ri: (Int) -> Unit, val refine: (Instance, Glyph, Glyph) -> Unit,
+    )
+
+    /** An instance as 6.4.5 codes it: its span along S, and T of its reference corner. */
+    private class Placed(val instance: Instance, val glyph: Glyph, val start: Int, val length: Int, val t: Int)
+
+    /** [instances] by strip, in the order a region codes and draws them: by T, then as given. */
+    private fun strips(instances: List<Instance>, all: List<Glyph>, layout: TextLayout): List<Pair<Int, List<Placed>>> {
+        val placed = instances.map { i ->
+            val g = i.target ?: all[i.id]
+            val right = layout.corner == BOTTOM_RIGHT || layout.corner == TOP_RIGHT
+            val bottom = layout.corner == BOTTOM_LEFT || layout.corner == BOTTOM_RIGHT
+            if (layout.transposed) Placed(i, g, i.t, g.h, i.s + if (right) g.w - 1 else 0)
+            else Placed(i, g, i.s, g.w, i.t + if (bottom) g.h - 1 else 0)
+        }
+        return placed.groupBy { it.t shr layout.logStrips }.entries.sortedBy { it.key }.map { it.key to it.value }
+    }
+
+    /** [instances] drawn on [region] as a text region with [layout] draws them. */
+    fun drawText(region: Glyph, instances: List<Instance>, all: List<Glyph>, layout: TextLayout) {
+        for ((_, strip) in strips(instances, all, layout)) for (p in strip) compose(region, p.glyph, p.instance.s, p.instance.t, layout.op)
     }
 
     /**
-     * An immediate text region (7.4.4) of [width] by [height] at the page origin, arithmetic coded,
-     * placing [instances] of the [symbols] of the dictionaries [refs], with refinement template 1
-     * when [refinement] is set.
+     * The 6.4.5 instance loop inverted. The first strip delta is 1, the least that the standard
+     * tables hold, so the strips count from -1.
+     */
+    private fun textRegion(out: TextFields, instances: List<Instance>, all: List<Glyph>, layout: TextLayout) {
+        out.dt(1)
+        var strip = -1
+        var firstS = 0
+        for ((index, row) in strips(instances, all, layout)) {
+            out.dt(index - strip)
+            strip = index
+            var curS = 0
+            for ((k, p) in row.withIndex()) {
+                // S counts to the last pixel of an instance, whichever corner its place names.
+                if (k == 0) { out.fs(p.start - firstS); firstS = p.start } else out.ds(p.start - curS - layout.dsOffset)
+                curS = p.start + p.length - 1
+                if (layout.logStrips > 0) out.curt(p.t - (index shl layout.logStrips))
+                out.id(p.instance.id)
+                if (layout.refinement == null) continue
+                out.ri(if (p.instance.target != null) 1 else 0)
+                if (p.instance.target != null) out.refine(p.instance, p.glyph, all[p.instance.id])
+            }
+            // Every strip ends with an OOB, the last one too (6.4.5).
+            out.ds(null)
+        }
+    }
+
+    /** The contexts of the arithmetic fields of a text region, which an aggregating dictionary keeps from symbol to symbol. */
+    private class TextContexts(c: Coder, val codeLen: Int, val refCx: IntArray) {
+        val dt = c.ctx(); val fs = c.ctx(); val ds = c.ctx(); val it = c.ctx(); val ri = c.ctx()
+        val rdw = c.ctx(); val rdh = c.ctx(); val rdx = c.ctx(); val rdy = c.ctx()
+        val id = IntArray(1 shl (codeLen + 1))
+    }
+
+    private fun arithmeticFields(c: Coder, cx: TextContexts, layout: TextLayout) = TextFields(
+        dt = { c.int(cx.dt, it) }, fs = { c.int(cx.fs, it) }, ds = { c.int(cx.ds, it) }, curt = { c.int(cx.it, it) },
+        id = { c.iaid(cx.id, it, cx.codeLen) }, ri = { c.int(cx.ri, it) },
+        refine = { i, glyph, ref ->
+            val rdw = glyph.w - ref.w
+            val rdh = glyph.h - ref.h
+            c.int(cx.rdw, rdw); c.int(cx.rdh, rdh); c.int(cx.rdx, i.rdx); c.int(cx.rdy, i.rdy)
+            refine(c.mq, cx.refCx, glyph, ref, (rdw shr 1) + i.rdx, (rdh shr 1) + i.rdy, layout.refinement!!, layout.refinementAt)
+        },
+    )
+
+    /** A bitmap refined inside Huffman data: its size by [sizes], then its own arithmetic data on a byte boundary. */
+    private fun refineInHuffman(
+        out: Bits, sizes: Table, cx: IntArray, glyph: Glyph, ref: Glyph, dx: Int, dy: Int, template: Int, at: IntArray,
+    ) {
+        val mq = MqEncoder()
+        refine(mq, cx, glyph, ref, dx, dy, template, at)
+        val data = mq.finish()
+        sizes.put(out, data.size)
+        out.raw(data)
+    }
+
+    /** The Huffman fields, with [tables] for FS, DS, DT, RDW, RDH, RDX, RDY and RSIZE, and [id] for a symbol's code. */
+    private fun huffmanFields(out: Bits, tables: List<Table>, id: (Int) -> Unit, refCx: IntArray, layout: TextLayout) = TextFields(
+        dt = { tables[2].put(out, it) }, fs = { tables[0].put(out, it) }, ds = { tables[1].put(out, it) },
+        curt = { out.put(it, layout.logStrips) }, id = id, ri = { out.put(it, 1) },
+        refine = { i, glyph, ref ->
+            val rdw = glyph.w - ref.w
+            val rdh = glyph.h - ref.h
+            tables[3].put(out, rdw); tables[4].put(out, rdh); tables[5].put(out, i.rdx); tables[6].put(out, i.rdy)
+            refineInHuffman(out, tables[7], refCx, glyph, ref, (rdw shr 1) + i.rdx, (rdh shr 1) + i.rdy, layout.refinement!!, layout.refinementAt)
+        },
+    )
+
+    /**
+     * A text region (7.4.4) of [width] by [height] at the page origin, placing [instances] of the
+     * [symbols] of the dictionaries [refs], which also name the segments of custom tables. Arithmetic
+     * coded, or with the tables of [huffman].
      */
     fun textRegionSegment(
-        number: Int, refs: List<Int>, width: Int, height: Int, symbols: List<Glyph>, instances: List<Instance>, refinement: Boolean = false,
+        number: Int, refs: List<Int>, width: Int, height: Int, symbols: List<Glyph>, instances: List<Instance>,
+        layout: TextLayout = TextLayout(), huffman: HuffmanText? = null, type: Int = 6,
     ): ByteArray {
-        val c = Coder()
-        // One symbol needs no bits to name it (6.5.8.2.3).
-        val codeLen = ceilLog2(symbols.size)
-        textRegion(c, instances, symbols, codeLen, c.ctx(), c.ctx(), c.ctx(), IntArray(1 shl (codeLen + 1)), c.ctx(),
-            c.ctx(), c.ctx(), c.ctx(), c.ctx(), IntArray(1 shl 16), refinement)
-        val body = be(width.toLong(), 4) + be(height.toLong(), 4) + ByteArray(8) + byteArrayOf(0) +
-            be(if (refinement) 0x8012 else 0x0010, 2) + be(instances.size.toLong(), 4) + c.mq.finish()
-        return segment(number, 6, refs, body)
+        val flags = (if (huffman != null) 1 else 0) or (if (layout.refinement != null) 2 else 0) or (layout.logStrips shl 2) or
+            (layout.corner shl 4) or (if (layout.transposed) 0x40 else 0) or (layout.op shl 7) or (if (layout.black) 0x200 else 0) or
+            ((layout.dsOffset and 31) shl 10) or ((layout.refinement ?: 0) shl 15)
+        var header = regionInfo(width, height, 0, 0, OR) + be(flags.toLong(), 2)
+        val body: ByteArray
+        if (huffman == null) {
+            val c = Coder()
+            // One symbol needs no bits to name it (6.5.8.2.3).
+            val cx = TextContexts(c, ceilLog2(symbols.size), IntArray(1 shl 16))
+            textRegion(arithmeticFields(c, cx, layout), instances, symbols, layout)
+            body = c.mq.finish()
+        } else {
+            val custom = huffman.custom.iterator()
+            fun pick(choice: Int, vararg standard: Int): Table = if (choice < standard.size) STANDARD[standard[choice] - 1] else custom.next()
+            val tables = listOf(
+                pick(huffman.fs, 6, 7), pick(huffman.ds, 8, 9, 10), pick(huffman.dt, 11, 12, 13), pick(huffman.rdw, 14, 15),
+                pick(huffman.rdh, 14, 15), pick(huffman.rdx, 14, 15), pick(huffman.rdy, 14, 15), pick(huffman.rsize, 1),
+            )
+            header += be(
+                (huffman.fs or (huffman.ds shl 2) or (huffman.dt shl 4) or (huffman.rdw shl 6) or (huffman.rdh shl 8) or
+                    (huffman.rdx shl 10) or (huffman.rdy shl 12) or (huffman.rsize shl 14)).toLong(), 2,
+            )
+            val out = Bits()
+            symbolIdLengths(out, huffman.idLengths)
+            val codes = canonicalCodes(huffman.idLengths)
+            textRegion(huffmanFields(out, tables, { out.put(codes[it], huffman.idLengths[it]) }, IntArray(1 shl 16), layout), instances, symbols, layout)
+            body = out.toByteArray()
+        }
+        if (layout.refinement == 0) header += bytesOf(layout.refinementAt)
+        return segment(number, type, refs, header + be(instances.size.toLong(), 4) + body)
+    }
+
+    /**
+     * The code lengths of the symbol IDs (7.4.3.1.7): 35 run code lengths, then the lengths by run
+     * code, where 32 repeats the last length and 33 and 34 repeat 0.
+     */
+    private fun symbolIdLengths(out: Bits, lengths: List<Int>) {
+        val runs = ArrayList<IntArray>() // code, extra value, extra bits
+        var i = 0
+        while (i < lengths.size) {
+            var n = 1
+            while (i + n < lengths.size && lengths[i + n] == lengths[i]) n++
+            when {
+                lengths[i] == 0 && n >= 11 -> { n = minOf(n, 138); runs += intArrayOf(34, n - 11, 7) }
+                lengths[i] == 0 && n >= 3 -> runs += intArrayOf(33, n - 3, 3)
+                n >= 4 -> { n = minOf(n, 7); runs += intArrayOf(lengths[i], 0, 0); runs += intArrayOf(32, n - 4, 2) }
+                else -> { n = 1; runs += intArrayOf(lengths[i], 0, 0) }
+            }
+            i += n
+        }
+        val used = runs.map { it[0] }.distinct()
+        val runLengths = List(35) { if (it in used) maxOf(1, ceilLog2(used.size)) else 0 }
+        for (l in runLengths) out.put(l, 4)
+        val codes = canonicalCodes(runLengths)
+        for ((code, extra, bits) in runs) { out.put(codes[code], runLengths[code]); out.put(extra, bits) }
+        out.align()
     }
 
     /** [instances] drawn with OR on a [width] by [height] page, as packed rows with a set bit white, as [Jbig2Decoder] gives a page. */
