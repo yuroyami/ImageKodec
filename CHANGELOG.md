@@ -68,6 +68,9 @@ reviewable in the diff.
 
 ### Fixed
 
+- `encodeJpeg` takes the gain map fields out of an XMP packet in one pass. Before, 64 KB of text made to
+  be slow took over a minute. `readMetadata` stops at MPF entries that name more bytes than the file has,
+  which could take half a minute.
 - `repackJpeg` returns a damaged file unchanged where it could stop a WebAssembly program with an index
   out of bounds, or ask for gigabytes for the size a small file claims. `readMetadata` had such an index
   for an empty MPF segment at the end of a file (#295).

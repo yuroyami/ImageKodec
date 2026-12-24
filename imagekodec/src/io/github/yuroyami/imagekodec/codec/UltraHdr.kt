@@ -52,11 +52,15 @@ internal object UltraHdr {
         val iso = segments.firstOrNull { it.marker == 0xE2 && startsWith(data, it.body, it.end, ISO) }
             ?.let { data.copyOfRange(it.body, it.end) }
         val tiff = mpf.body + MPF.size
+        var examined = 0L
         for ((offset, size) in entries(data, tiff, mpf.end).drop(1)) {
             val from = tiff + offset
             val to = from + size
             if (offset <= 0 || size <= 4 || to > data.size) continue
             if ((data[from.toInt()].toInt() and 0xFF) != 0xFF || (data[from.toInt() + 1].toInt() and 0xFF) != 0xD8) continue
+            // Images of a real file do not overlap. A hostile one can name the same bytes thousands of times.
+            examined += size
+            if (examined > data.size) break
             val image = data.copyOfRange(from.toInt(), to.toInt())
             if (!isGainMap(image)) continue
             return runCatching { GainMap(image, iso) }.getOrNull()
@@ -201,28 +205,93 @@ internal object UltraHdr {
         return out.toByteArray()
     }
 
-    private val DIRECTORY = Regex("""<Container:Directory>[\s\S]*?</Container:Directory>""")
-
-    /** [xmp] with a `Container:Directory` that lists the main image and the gain map of [length] bytes, as Ultra HDR 1.0 writes it. */
-    private fun withDirectory(xmp: String, length: Int): String = DIRECTORY.replace(xmp) {
-        if (!it.value.contains("GainMap")) it.value
-        else """<Container:Directory><rdf:Seq><rdf:li rdf:parseType="Resource"><Container:Item Item:Semantic="Primary" Item:Mime="image/jpeg"/></rdf:li>""" +
-            """<rdf:li rdf:parseType="Resource"><Container:Item Item:Semantic="GainMap" Item:Mime="image/jpeg" Item:Length="$length"/></rdf:li></rdf:Seq></Container:Directory>"""
+    /** [xmp] with [change] of each `Container:Directory` that names a gain map. */
+    private fun withDirectories(xmp: String, change: String): String {
+        val edits = TextEdits(xmp)
+        forEachSpan(xmp, "<Container:Directory>", "</Container:Directory>") { start, end ->
+            if (xmp.substring(start, end).contains("GainMap")) edits.replace(start, end, change)
+        }
+        return edits.result()
     }
 
-    private val HDR_FIELD = Regex("""\s+(?:xmlns:)?hdrgm(?::\w+)?="[^"]*"""")
-    private val HDR_ELEMENT = Regex("""<hdrgm:(\w+)\b[^>]*?(?:/>|>[\s\S]*?</hdrgm:\1>)""")
+    /** [xmp] with a `Container:Directory` that lists the main image and the gain map of [length] bytes, as Ultra HDR 1.0 writes it. */
+    internal fun withDirectory(xmp: String, length: Int): String = withDirectories(
+        xmp,
+        """<Container:Directory><rdf:Seq><rdf:li rdf:parseType="Resource"><Container:Item Item:Semantic="Primary" Item:Mime="image/jpeg"/></rdf:li>""" +
+            """<rdf:li rdf:parseType="Resource"><Container:Item Item:Semantic="GainMap" Item:Mime="image/jpeg" Item:Length="$length"/></rdf:li></rdf:Seq></Container:Directory>""",
+    )
 
     /**
      * [xmp] without its `hdrgm` fields and without a `Container:Directory` that names a gain map.
      * The packet of a gain map itself, which gives `hdrgm:GainMapMax`, stays as it is: encoding
      * a gain map writes its parameters.
      */
-    private fun withoutHdr(xmp: String): String {
+    internal fun withoutHdr(xmp: String): String {
         if (!xmp.contains("hdrgm") && !xmp.contains("GainMap")) return xmp
         if (xmp.contains("hdrgm:GainMapMax")) return xmp
-        return DIRECTORY.replace(HDR_ELEMENT.replace(HDR_FIELD.replace(xmp, ""), "")) { if (it.value.contains("GainMap")) "" else it.value }
+        return withDirectories(withoutHdrElements(withoutHdrFields(xmp)), "")
     }
+
+    private fun wordEnd(s: String, from: Int): Int {
+        var at = from
+        while (at < s.length && (s[at] in 'a'..'z' || s[at] in 'A'..'Z' || s[at] in '0'..'9' || s[at] == '_')) at++
+        return at
+    }
+
+    /** [xmp] without its `hdrgm` attributes and the declaration of that prefix, each with the blanks before it. */
+    private fun withoutHdrFields(xmp: String): String {
+        val edits = TextEdits(xmp)
+        var at = xmp.indexOf(HDRGM)
+        while (at >= 0) {
+            var next = at + HDRGM.length
+            val name = if (xmp.startsWith("xmlns:", at - 6)) at - 6 else at
+            var start = name
+            while (start > edits.end && xmp[start - 1] in " \t\n\u000B\u000C\r") start--
+            val local = if (xmp.getOrNull(next) == ':') wordEnd(xmp, next + 1).takeIf { it > next + 1 } else next
+            if (start < name && local != null && xmp.startsWith("=\"", local)) {
+                val quote = xmp.indexOf('"', local + 2)
+                if (quote < 0) break
+                next = quote + 1
+                edits.replace(start, next)
+            }
+            at = xmp.indexOf(HDRGM, next)
+        }
+        return edits.result()
+    }
+
+    /** [xmp] without its `hdrgm` elements. */
+    private fun withoutHdrElements(xmp: String): String {
+        // Where each name closes, found once: a search from every element would read a packet with none closed again and again.
+        val closes = HashMap<String, ArrayDeque<Int>>()
+        forEachSpan(xmp, "</$HDRGM:", ">", opens = { xmp.getOrNull(wordEnd(xmp, it)) == '>' }) { start, end ->
+            closes.getOrPut(xmp.substring(start + 2 + HDRGM.length + 1, end - 1)) { ArrayDeque() }.addLast(end)
+        }
+        val open = "<$HDRGM:"
+        val edits = TextEdits(xmp)
+        var tagEnd = -1
+        var at = xmp.indexOf(open)
+        while (at >= 0) {
+            var next = at + open.length
+            val nameEnd = wordEnd(xmp, next)
+            if (nameEnd > next) {
+                if (tagEnd < nameEnd) tagEnd = xmp.indexOf('>', nameEnd)
+                if (tagEnd < 0) break
+                val name = xmp.substring(next, nameEnd)
+                val end = if (tagEnd > nameEnd && xmp[tagEnd - 1] == '/') tagEnd + 1 else closes[name]?.let { ends ->
+                    while (ends.isNotEmpty() && ends.first() - name.length - 4 - HDRGM.length <= tagEnd) ends.removeFirst()
+                    ends.firstOrNull()
+                }
+                if (end != null) {
+                    edits.replace(at, end)
+                    next = end
+                }
+            }
+            at = xmp.indexOf(open, next)
+        }
+        return edits.result()
+    }
+
+    private const val HDRGM = "hdrgm"
 
     /**
      * [gainMap] turned by [orientation], as the main image is turned, with its own XMP and ISO

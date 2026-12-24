@@ -1,7 +1,9 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.codec.TextEdits
 import io.github.yuroyami.imagekodec.codec.UltraHdr
 import io.github.yuroyami.imagekodec.codec.avif.AvifContainer
+import io.github.yuroyami.imagekodec.codec.forEachSpan
 
 /**
  * Where the video of a Motion Photo sits in its file (#131): [videoOffset] bytes from the start,
@@ -234,22 +236,8 @@ internal object MotionPhoto {
     }
 
     /** Hands [action] the start and end of each `rdf:li` element of [xmp], in order. */
-    private inline fun forEachListItem(xmp: String, action: (start: Int, end: Int) -> Unit) {
-        var at = xmp.indexOf(ITEM_OPEN)
-        while (at >= 0) {
-            var next = at + ITEM_OPEN.length
-            if (nameEnd(xmp, next) == next) {
-                val close = xmp.indexOf(ITEM_CLOSE, next)
-                if (close < 0) return
-                next = close + ITEM_CLOSE.length
-                action(at, next)
-            }
-            at = xmp.indexOf(ITEM_OPEN, next)
-        }
-    }
-
-    private const val ITEM_OPEN = "<rdf:li"
-    private const val ITEM_CLOSE = "</rdf:li>"
+    private inline fun forEachListItem(xmp: String, action: (start: Int, end: Int) -> Unit) =
+        forEachSpan(xmp, "<rdf:li", "</rdf:li>", opens = { nameEnd(xmp, it) == it }, action)
 
     /** The `rdf:li` items of the `Container:Directory`, each as its text. */
     private fun directoryItems(xmp: String): List<String> {
@@ -293,31 +281,24 @@ internal object MotionPhoto {
      */
     fun stillXmp(xmp: String): String {
         if ("MotionPhoto" !in xmp && "MicroVideo" !in xmp) return xmp
-        val fields = StringBuilder(xmp.length)
-        var copied = 0
+        val fields = TextEdits(xmp)
         forEachProperty(xmp, camera(xmp)) { p ->
             // An attribute goes with the blank before it.
             val start = if (p.element) p.start else p.start - 1
-            if (p.local == "MotionPhoto" && p.valueStart >= copied && xmp.substring(p.valueStart, p.valueEnd).trim() == "1") {
-                fields.append(xmp, copied, p.valueStart).append('0')
-                copied = p.valueEnd
-            } else if (p.local in VIDEO_FIELDS && start >= copied && (p.element || skipBlanks(xmp, start) > start)) {
-                fields.append(xmp, copied, start)
-                copied = p.end
+            if (p.local == "MotionPhoto" && p.valueStart >= fields.end && xmp.substring(p.valueStart, p.valueEnd).trim() == "1") {
+                fields.replace(p.valueStart, p.valueEnd, "0")
+            } else if (p.local in VIDEO_FIELDS && start >= fields.end && (p.element || skipBlanks(xmp, start) > start)) {
+                fields.replace(start, p.end)
             }
         }
-        val still = fields.append(xmp, copied, xmp.length).toString()
+        val still = fields.result()
 
         val item = prefixes(xmp, ITEM_NS, listOf("Item"))
-        val out = StringBuilder(still.length)
-        copied = 0
+        val items = TextEdits(still)
         forEachListItem(still) { start, end ->
-            if (flag(still.substring(start, end), item, "Semantic") == "MotionPhoto") {
-                out.append(still, copied, start)
-                copied = end
-            }
+            if (flag(still.substring(start, end), item, "Semantic") == "MotionPhoto") items.replace(start, end)
         }
-        return out.append(still, copied, still.length).toString()
+        return items.result()
     }
 
     /** [jpeg] with its XMP packet replaced by [change] of it; the bytes before and after stay. */
