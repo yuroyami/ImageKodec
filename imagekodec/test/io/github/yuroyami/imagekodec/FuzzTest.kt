@@ -1,6 +1,7 @@
 package io.github.yuroyami.imagekodec
 
 import io.github.yuroyami.imagekodec.codec.Jbig2Decoder
+import io.github.yuroyami.imagekodec.codec.JpegRepack
 import io.github.yuroyami.imagekodec.codec.JpxDecoder
 import io.github.yuroyami.imagekodec.internal.flate.Zlib
 import kotlin.io.encoding.Base64
@@ -119,6 +120,10 @@ class FuzzTest {
         "jpeg-restart" to restartIntervalJpeg(),
         "jpeg-no-dht" to withoutSegments(ImageKodec.encodeJpeg(sample(10, 6), quality = 85), 0xC4),
         "jpeg-restart-lost" to restartIntervalJpeg(lost = true),
+        // A gain map found through MPF, and videos named by XMP and by a trailer (#295).
+        "jpeg-ultra-hdr" to ultraHdrJpeg(),
+        "jpeg-motion-google" to (withXmp(ultraHdrJpeg(), motionPhotoXmp(40)) + motionVideo(40)),
+        "jpeg-motion-samsung" to (ultraHdrJpeg() + samsungTrailer(motionVideo(40))),
         "tiff-ccitt-g4" to faxTiff(faxBits("001000111010".repeat(4) + "11111111"), 4),
         "tiff-ccitt-g4-vertical" to faxTiff(faxBits("0011011011" + "0000010" + "1"), 4),
         "tiff-ccitt-g3" to faxTiff(group3EolStream(true), 3, width = 7, t4Options = 4),
@@ -412,6 +417,18 @@ class FuzzTest {
             if (format == ImageFormat.PNG || format == ImageFormat.TIFF || format == ImageFormat.JPEG) {
                 mustFailCleanly("$label decode16 to sRGB") { ImageKodec.decode16(bytes, colorTarget = ColorTarget.Srgb()) }
             }
+        }
+        // The repack has a JPEG reader of its own. Its facade answers any exception with the file as it
+        // is, so its checked entry point runs too, where a fault shows (#295).
+        if (format == ImageFormat.JPEG) {
+            val progressive = variant == 1
+            mustFailCleanly("$label repackJpeg") { ImageKodec.repackJpeg(bytes, progressive) }
+            mustFailCleanly("$label JpegRepack") { JpegRepack.rewriteChecked(bytes, progressive) }
+            mustFailCleanly("$label decodeJpegComponents 1/$reduction") { ImageKodec.decodeJpegComponents(bytes, reduction) }
+        }
+        if (format == ImageFormat.JPEG || format == ImageFormat.AVIF || format == ImageFormat.HEIC) {
+            mustFailCleanly("$label motionPhoto") { ImageKodec.motionPhoto(bytes) }
+            mustFailCleanly("$label removeMotion") { ImageKodec.removeMotion(bytes) }
         }
         // The auxiliary images and the gain map of a HEIF file read their own items (#153, #154).
         if (format == ImageFormat.AVIF || format == ImageFormat.HEIC) {

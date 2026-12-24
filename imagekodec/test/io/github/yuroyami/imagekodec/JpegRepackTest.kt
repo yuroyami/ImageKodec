@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -129,6 +130,30 @@ class JpegRepackTest {
         assertEquals(0xC2, frameMarker(progressive))
         assertEquals(0xC1, frameMarker(assertNotNull(JpegRepack.rewrite(progressive, progressive = false))))
         for (out in listOf(wide, sequential, progressive)) assertContentEquals(pixels, ImageKodec.decode(out).argb)
+    }
+
+    @Test
+    fun a_damaged_file_is_refused_without_a_fault() {
+        val soi = byteArrayOf(0xFF.toByte(), 0xD8.toByte())
+        val whole = ImageKodec.encodeJpeg(photo(16, 16, 11), 90)
+        // A short segment at the end of the file, where a read past its body is out of bounds.
+        val scan = (0 until whole.size).first { whole[it] == 0xFF.toByte() && whole[it + 1] == 0xDA.toByte() }
+        for (start in listOf(soi, whole.copyOf(scan))) for (marker in listOf(0xC0, 0xC1, 0xC2, 0xC4, 0xDA, 0xDB, 0xDD)) {
+            for (size in 0..20) for (fill in listOf(0, 1, 8, 0x11, 0xFF)) {
+                val file = start + jpegSegment(marker, ByteArray(size) { fill.toByte() })
+                assertNull(JpegRepack.rewriteChecked(file, false), "${marker.toString(16)}, $size bytes of $fill")
+            }
+        }
+        // A whole Huffman table, then a second one cut short.
+        for (size in 1..16) assertNull(JpegRepack.rewriteChecked(soi + jpegSegment(0xC4, ByteArray(17 + size)), false), "$size bytes")
+        // A frame header that claims 65535 by 65535 pixels asks for gigabytes of coefficients.
+        val frame = (0 until whole.size).first { whole[it] == 0xFF.toByte() && whole[it + 1] == 0xC0.toByte() }
+        val vast = whole.copyOf().also { for (i in 5..8) it[frame + i] = 0xFF.toByte() }
+        assertNull(JpegRepack.rewriteChecked(vast, true))
+        // An MPF segment that ends with its signature at the end of the file.
+        val mpf = soi + jpegSegment(0xE2, byteArrayOf(0x4D, 0x50, 0x46, 0))
+        assertNull(ImageKodec.readMetadata(mpf).gainMap)
+        assertNull(ImageKodec.motionPhoto(mpf + byteArrayOf(0xFF.toByte(), 0xD9.toByte())))
     }
 
     @Test

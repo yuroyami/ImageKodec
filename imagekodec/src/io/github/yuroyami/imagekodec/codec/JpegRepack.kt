@@ -35,6 +35,9 @@ internal object JpegRepack {
         val mcusHigh = (height + 8 * vMax - 1) / (8 * vMax)
     }
 
+    /** As many scans as [JpegDecoder] reads: each walks the whole image, and a header of ten bytes is enough for one. */
+    private const val MAX_SCANS = 512
+
     private class Unsupported : Exception()
 
     fun repack(data: ByteArray, progressive: Boolean): ByteArray {
@@ -44,12 +47,20 @@ internal object JpegRepack {
 
     /** The rewritten file, whatever its size, or null for a file this cannot read. */
     fun rewrite(data: ByteArray, progressive: Boolean): ByteArray? = try {
-        repackOrNull(data, progressive)
-    } catch (_: Unsupported) {
-        null
+        rewriteChecked(data, progressive)
     } catch (_: IndexOutOfBoundsException) {
         null
     } catch (_: IllegalStateException) {
+        null
+    }
+
+    /**
+     * [rewrite] with a fault left to escape, for the fuzz test (#295): on WebAssembly an index out
+     * of bounds is a trap, which no catch turns into an answer.
+     */
+    internal fun rewriteChecked(data: ByteArray, progressive: Boolean): ByteArray? = try {
+        repackOrNull(data, progressive)
+    } catch (_: Unsupported) {
         null
     }
 
@@ -86,15 +97,18 @@ internal object JpegRepack {
                     kept += intArrayOf(at, next)
                 }
                 0xC4 -> readTables(data, body, next, dc, ac)
-                0xDD -> restart = u16(data, body)
+                0xDD -> {
+                    if (length < 4) throw Unsupported()
+                    restart = u16(data, body)
+                }
                 0xDB -> {
                     readQuantization(data, body, next, quantization)
                     kept += intArrayOf(at, next)
                 }
                 0xDA -> {
                     val f = frame ?: throw Unsupported()
+                    if (++scans > MAX_SCANS) throw Unsupported()
                     at = decodeScan(data, body, next, f, dc, ac, quantization, restart)
-                    scans++
                     continue
                 }
                 0xDC, 0xDE, 0xDF -> throw Unsupported() // DNL, DHP and EXP: hierarchical or a height set late
@@ -130,6 +144,7 @@ internal object JpegRepack {
     }
 
     private fun readFrame(d: ByteArray, at: Int, end: Int, progressive: Boolean): Frame {
+        if (end - at < 6) throw Unsupported()
         val precision = d[at].toInt() and 0xFF
         if (precision != 8 && precision != 12) throw Unsupported()
         val height = u16(d, at + 1)
@@ -152,6 +167,8 @@ internal object JpegRepack {
             c.blocksHigh = frame.mcusHigh * c.v
             c.scanWide = ((width.toLong() * c.h + frame.hMax - 1) / frame.hMax + 7).toInt() / 8
             c.scanHigh = ((height.toLong() * c.v + frame.vMax - 1) / frame.vMax + 7).toInt() / 8
+            // Every block has a DC code of a bit or more, so a small file cannot ask for a large allocation.
+            if (c.scanWide.toLong() * c.scanHigh > d.size * 8L) throw Unsupported()
             val blocks = c.blocksWide.toLong() * c.blocksHigh
             if (blocks * 64 > Int.MAX_VALUE / 2) throw Unsupported()
             c.coefficients = ShortArray((blocks * 64).toInt())
@@ -183,6 +200,7 @@ internal object JpegRepack {
     private fun readTables(d: ByteArray, from: Int, end: Int, dc: Array<Huffman?>, ac: Array<Huffman?>) {
         var at = from
         while (at < end) {
+            if (at + 17 > end) throw Unsupported()
             val info = d[at].toInt() and 0xFF
             val counts = IntArray(17)
             var total = 0
@@ -283,6 +301,7 @@ internal object JpegRepack {
 
     /** Decodes the scan whose header sits at [header]..[headerEnd], and returns where the next marker starts. */
     private fun decodeScan(d: ByteArray, header: Int, headerEnd: Int, f: Frame, dc: Array<Huffman?>, ac: Array<Huffman?>, quantization: Array<IntArray?>, restart: Int): Int {
+        if (header >= headerEnd) throw Unsupported()
         val count = d[header].toInt() and 0xFF
         if (count !in 1..4 || header + 1 + count * 2 + 3 > headerEnd) throw Unsupported()
         val comps = ArrayList<Component>()
@@ -472,6 +491,8 @@ internal object JpegRepack {
 
     private fun magnitude(coder: Coder, table: Int, value: Int, run: Int = 0) {
         val n = bitLength(value)
+        // No table codes a category above 15 (T.81, F.1.2.1): the symbol would run into the next run length.
+        if (n > 15) throw Unsupported()
         coder.symbol(table, (run shl 4) or n)
         coder.put(if (value < 0) value - 1 else value, n)
     }

@@ -371,7 +371,7 @@ val progressive = ImageKodec.repackJpeg(photo, progressive = true) // often smal
 - The output decodes to the same pixels as the input, byte for byte, and is never larger: a file the repack would not shrink comes back as it is.
 - Every segment outside the entropy coding stays in its order: `APPn` and `COM`, the quantization tables and the frame header. Bytes after the image, such as an Ultra HDR gain map, stay after it, with the MPF offsets moved. The restart interval goes.
 - The progressive form sends the DC coefficients first, then two bands of AC coefficients for each component, each band with its own table.
-- Arithmetic-coded, lossless and hierarchical files come back unchanged.
+- Arithmetic-coded, lossless and hierarchical files come back unchanged, and so does a file that replaces a quantization table between two scans that need it.
 - `ImageKodec.repackJpeg(ImageKodec.encodeJpeg(bitmap))` gives the encoder's output with optimal tables.
 
 ## HEIC

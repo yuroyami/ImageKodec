@@ -129,6 +129,7 @@ internal object UltraHdr {
 
     /** The offset and size of each image the MP Entry of the TIFF structure at [tiff] lists. */
     private fun entries(data: ByteArray, tiff: Int, end: Int): List<Pair<Long, Long>> {
+        if (tiff >= end) return emptyList()
         val little = data[tiff].toInt() == 0x49
         fun long(at: Int): Long = if (little) (0..3).fold(0L) { v, k -> v or ((data[at + k].toLong() and 0xFF) shl (8 * k)) }
             else (0..3).fold(0L) { v, k -> (v shl 8) or (data[at + k].toLong() and 0xFF) }

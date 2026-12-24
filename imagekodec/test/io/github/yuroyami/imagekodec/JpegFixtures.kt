@@ -55,6 +55,34 @@ internal fun withXmp(jpeg: ByteArray, xmp: String): ByteArray {
         jpeg.copyOfRange(2, jpeg.size)
 }
 
+/** Bytes that stand for an MP4 video of [n] bytes: an ftyp box, then filler. */
+internal fun motionVideo(n: Int) = ByteArray(n) { (it * 31).toByte() }.also {
+    byteArrayOf(0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70).copyInto(it)
+}
+
+/** The XMP of a Motion Photo 1.0 whose video, and gain map if any, take these many bytes. */
+internal fun motionPhotoXmp(videoLength: Int, gainMapLength: Int? = null): String =
+    """<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">""" +
+        """<rdf:Description xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" xmlns:Container="http://ns.google.com/photos/1.0/container/" """ +
+        """xmlns:Item="http://ns.google.com/photos/1.0/container/item/" GCamera:MotionPhoto="1" GCamera:MotionPhotoVersion="1" """ +
+        """GCamera:MotionPhotoPresentationTimestampUs="500000"><Container:Directory><rdf:Seq>""" +
+        """<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary" Item:Length="0" Item:Padding="0"/></rdf:li>""" +
+        (gainMapLength?.let { """<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="image/jpeg" Item:Semantic="GainMap" Item:Length="$it"/></rdf:li>""" } ?: "") +
+        """<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="video/mp4" Item:Semantic="MotionPhoto" Item:Length="$videoLength" Item:Padding="0"/></rdf:li>""" +
+        """</rdf:Seq></Container:Directory></rdf:Description></rdf:RDF></x:xmpmeta>"""
+
+/** An Ultra HDR photo as [ImageKodec.encodeJpeg] writes it: the MPF segment first, then the gain map after the image. */
+internal fun ultraHdrJpeg(): ByteArray {
+    val gray = KiteBitmap(8, 8, IntArray(64) { 0xFF808080.toInt() })
+    val gainMap = ImageKodec.encodeJpeg(gray, 90, ImageMetadata(xmp = """<x hdrgm:Version="1.0" hdrgm:GainMapMax="2"/>"""))
+    val main = KiteBitmap(16, 16, IntArray(256) { 0xFF000000.toInt() or (it * 40503 and 0xFFFFFF) })
+    return ImageKodec.encodeJpeg(main, 90, ImageMetadata(gainMap = GainMap(gainMap)))
+}
+
+/** A Samsung trailer with [video] in it: the marker, the video, an `SEFH` index and the `SEFT` footer with its size. */
+internal fun samsungTrailer(video: ByteArray): ByteArray = "MotionPhoto_Data".encodeToByteArray() + video +
+    "SEFH".encodeToByteArray() + ByteArray(20) + byteArrayOf(24, 0, 0, 0) + "SEFT".encodeToByteArray()
+
 /** [jpeg] without its segments of type [marker] before the first scan: 0xC4 gives a Motion JPEG frame (#210). */
 internal fun withoutSegments(jpeg: ByteArray, marker: Int): ByteArray {
     var out = jpeg.copyOf(2)

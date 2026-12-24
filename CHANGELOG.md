@@ -68,6 +68,9 @@ reviewable in the diff.
 
 ### Fixed
 
+- `repackJpeg` returns a damaged file unchanged where it could stop a WebAssembly program with an index
+  out of bounds, or ask for gigabytes for the size a small file claims. `readMetadata` had such an index
+  for an empty MPF segment at the end of a file (#295).
 - `probe` and `readMetadata` join the ICC segments of a JPEG with one copy, and `probe` reads only the
   EXIF block to find the thumbnail. With 255 segments, `probe` allocated 4 GB for a 16 MB file; now it
   allocates the size of the file (#298).
