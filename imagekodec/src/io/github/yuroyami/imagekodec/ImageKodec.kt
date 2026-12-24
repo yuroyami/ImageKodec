@@ -367,7 +367,7 @@ public object ImageKodec {
      * stays one sample a pixel. Narrower samples
      * replicate up (an 8-bit `v` becomes `v * 257`, a 12-bit one `v shl 4 or (v shr 8)`, a
      * 1-bit one 0 or 65535), and every other format decodes as [decode] does and widens
-     * the same way, as RGB, or RGBA when the file declares transparency.
+     * the same way, as RGB, or RGBA when the file declares transparency or a pixel is not opaque.
      * [KiteBitmap16.toBitmap] then gives exactly what [decode] returns. An AVIF or HEIC sample
      * of `n` bits becomes `v * 65535 / (2^n - 1)`, rounded, through its conversion to RGB.
      *
@@ -428,10 +428,13 @@ public object ImageKodec {
         return wide.oriented(orientation)
     }
 
-    /** [decode], widened to 16 bits a sample, with alpha when the file declares it. */
+    /**
+     * [decode], widened to 16 bits a sample, with alpha when the file declares it or a pixel needs it:
+     * a header can leave clear pixels undeclared, as a GIF's does around a small first frame (#202).
+     */
     private fun widened(data: ByteArray, applyOrientation: Boolean, colorTarget: ColorTarget, cancel: (() -> Unit)?): KiteBitmap16 {
         val bitmap = decodeWith(data, applyOrientation, colorTarget, cancel)
-        val alpha = probeOrNull(data)?.hasAlpha ?: bitmap.hasTransparency()
+        val alpha = probeOrNull(data)?.hasAlpha == true || bitmap.hasTransparency()
         return KiteBitmap16.widened(bitmap, alpha)
     }
 

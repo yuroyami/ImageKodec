@@ -156,6 +156,8 @@ reviewable in the diff.
   larger than the image means a single tile. Before, `probe` called it decodable and `decode` gave a black
   picture. An image that ends past 2^31 - 1 on the reference grid, which was misread too, throws
   `UnsupportedImageException`, and `probe` gives the same reason (#256).
+- `decode16` keeps the clear pixels around a GIF frame that is smaller than the screen. Before, they
+  became opaque black (#202).
 - `repackJpeg` marks a file with 16-bit quantization tables as extended sequential (SOF1), not as
   baseline (#277).
 - `repackJpeg` gives each component its own scan when the sampling factors add up to more than 10 blocks.

@@ -293,6 +293,17 @@ class Decode16Test {
     }
 
     @Test
+    fun aGifFrameSmallerThanTheScreenKeepsTheClearPixelsAroundIt() {
+        // The header declares no transparent colour, but the first frame leaves 300 of the 400 pixels clear (#202).
+        val gif = GifFiles.gif(20, 20, listOf(GifFiles.Frame(5, 3, 10, 10, IntArray(100) { it % 4 })))
+        val narrow = ImageKodec.decode(gif)
+        assertEquals(300, narrow.argb.count { it == 0 })
+        val wide = ImageKodec.decode16(gif)
+        assertEquals(4, wide.channels)
+        assertContentEquals(narrow.argb, wide.toBitmap().argb)
+    }
+
+    @Test
     fun theTypeChecksItsShape() {
         assertFailsWith<IllegalArgumentException> { KiteBitmap16(2, 2, 5, ShortArray(20)) }
         assertFailsWith<IllegalArgumentException> { KiteBitmap16(2, 2, 3, ShortArray(11)) }
