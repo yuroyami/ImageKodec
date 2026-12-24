@@ -1803,7 +1803,8 @@ public object ImageKodec {
      * an RGB one (#305), and alpha is kept only when some pixel is not opaque. [metadata]'s ICC
      * profile goes into the codestream and describes the samples: a lossy file, which holds
      * absolute colour, reads them through it (#304). A profile that is neither gray nor RGB does
-     * not describe the bitmap and is left out. Its EXIF block and XMP packet go into `Exif` and `xml `
+     * not describe the bitmap and is left out. The image header takes the orientation of the EXIF
+     * block, unless [options] gives one (#214). The EXIF block and XMP packet go into `Exif` and `xml `
      * boxes, which put the codestream in the ISO BMFF container. [cancellationCheck] runs
      * between the steps of the encode and may throw to stop it (#179).
      *

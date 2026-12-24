@@ -104,6 +104,32 @@ class JxlEncodeOracleTest {
         }
     }
 
+    /** djxl turns the picture by the orientation of the image header, which is the EXIF tag's (#214). */
+    @Test
+    fun djxlShowsEveryOrientationUpright() {
+        assumeTrue("djxl is not installed", Tools.hasAll("djxl"))
+        val stored = synthetic(40, 20, alpha = false, gray = false, seed = 4)
+        val other = synthetic(40, 20, alpha = false, gray = false, seed = 5)
+        val options = JxlEncodeOptions(lossless = true)
+        for (o in Orientation.entries) {
+            val exif = byteArrayOf(0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, o.exifValue.toByte(), 0, 0, 0, 0, 0, 0, 0)
+            val metadata = ImageMetadata(exif = exif)
+            val upright = stored.oriented(o)
+            val got = djxl(ImageKodec.encodeJxl(stored, options, metadata))
+            assertEquals(upright.width to upright.height, got.width to got.height, "$o")
+            assertContentEquals(channelsOf(upright, gray = false, alpha = false), got.samples, "$o")
+
+            val animation = KiteAnimation(40, 20, listOf(KiteFrame(stored, 40, 0), KiteFrame(other, 40, 0)), 0)
+            val input = temp(".jxl").apply { writeBytes(ImageKodec.encodeJxl(animation, options, metadata)) }
+            val out = temp(".apng")
+            val (code, text) = run(Tools.require("djxl").path, input.path, out.path)
+            assertEquals(0, code, "$o: djxl could not read the animation: $text")
+            val frames = ImageKodec.decodeAnimation(out.readBytes()).frames
+            assertContentEquals(upright.argb, frames[0].bitmap.argb, "$o, frame 1")
+            assertContentEquals(other.oriented(o).argb, frames[1].bitmap.argb, "$o, frame 2")
+        }
+    }
+
     @Test
     fun sixteenBitLosslessFilesReadExactlyInDjxl() {
         assumeTrue("djxl is not installed", Tools.hasAll("djxl"))

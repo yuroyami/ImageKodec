@@ -5,6 +5,8 @@ import io.github.yuroyami.imagekodec.JxlEncodeOptions
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
+import io.github.yuroyami.imagekodec.Orientation
+import io.github.yuroyami.imagekodec.codec.MetadataIo
 import io.github.yuroyami.imagekodec.internal.color.IccForward
 
 /**
@@ -151,6 +153,7 @@ internal object JxlEncoder {
         val icc = metadata.icc
         val grayProfile = isGray(icc)
         require(!grayProfile || first.colors == 1) { "JPEG XL: a gray ICC profile cannot describe a picture with colour" }
+        val tag = metadata.exif?.let(MetadataIo::orientation)
         val image = JxlEncImage(
             width = first.w,
             height = first.h,
@@ -167,6 +170,7 @@ internal object JxlEncoder {
             toLinear = if (lossless || icc == null) null else requireNotNull(IccForward.of(icc, JxlEncMath::pow)) {
                 "JPEG XL: a lossy file holds absolute colour, and the ICC profile that gives it cannot be read"
             },
+            orientation = options.orientation ?: tag?.let(Orientation::fromExif) ?: Orientation.Normal,
         )
         val bw = JxlBitWriter(1 shl 16)
         JxlEncHeaders.writeImageHeader(bw, image)
@@ -197,7 +201,8 @@ internal object JxlEncoder {
             previous = picture
         }
         val codestream = bw.toByteArray()
-        val exif = metadata.exif
+        // Readers of the EXIF block alone must not turn the picture another way than the header does.
+        val exif = metadata.exif?.let { if (tag == null) it else MetadataIo.withOrientation(it, image.orientation.exifValue) }
         val xmp = metadata.xmp?.encodeToByteArray()
         if (exif == null && xmp == null && !options.container) return codestream
         return JxlEncHeaders.container(codestream, exif, xmp)

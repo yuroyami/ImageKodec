@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec.codec.jxl
 
+import io.github.yuroyami.imagekodec.Orientation
 import io.github.yuroyami.imagekodec.internal.color.IccForward
 
 /** What the image header of an encoded file says (18181-1 A.6 ImageMetadata). */
@@ -18,6 +19,7 @@ internal class JxlEncImage(
     val black: Boolean = false,
     /** The way from the samples of [icc] to linear sRGB, for a picture coded in XYB. */
     val toLinear: IccForward? = null,
+    val orientation: Orientation = Orientation.Normal,
 ) {
     val extraChannels: Int get() = (if (black) 1 else 0) + (if (alpha) 1 else 0)
 }
@@ -80,21 +82,24 @@ internal object JxlEncHeaders {
         bw.write(8, 0xFF)
         bw.write(8, 0x0A)
         writeSize(bw, im.width, im.height)
-        val allDefault = im.bits == 8 && im.extraChannels == 0 && im.xyb && !im.gray && im.animation == null && im.icc == null
+        val allDefault = im.bits == 8 && im.extraChannels == 0 && im.xyb && !im.gray && im.animation == null && im.icc == null &&
+            im.orientation == Orientation.Normal
         bw.bool(allDefault)
         if (!allDefault) {
-            val extraFields = im.animation != null
+            val extraFields = im.animation != null || im.orientation != Orientation.Normal
             bw.bool(extraFields)
             if (extraFields) {
-                bw.write(3, 0) // orientation 1
+                bw.write(3, im.orientation.exifValue - 1)
                 bw.bool(false) // no intrinsic size
                 bw.bool(false) // no preview
-                bw.bool(true)
                 val a = im.animation
-                bw.u32(a[0], fv(100), fv(1000), fo(10, 1), fo(30, 1))
-                bw.u32(a[1], fv(1), fv(1001), fo(8, 1), fo(10, 1))
-                bw.u32(im.loops.toInt(), fv(0), fb(3), fb(16), fb(32))
-                bw.bool(false) // no timecodes
+                bw.bool(a != null)
+                if (a != null) {
+                    bw.u32(a[0], fv(100), fv(1000), fo(10, 1), fo(30, 1))
+                    bw.u32(a[1], fv(1), fv(1001), fo(8, 1), fo(10, 1))
+                    bw.u32(im.loops.toInt(), fv(0), fb(3), fb(16), fb(32))
+                    bw.bool(false) // no timecodes
+                }
             }
             writeBitDepth(bw, im.bits)
             bw.bool(im.bits <= 12)

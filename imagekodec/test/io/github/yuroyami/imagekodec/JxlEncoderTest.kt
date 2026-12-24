@@ -279,6 +279,45 @@ class JxlEncoderTest {
         for (i in 0 until 2) assertContentEquals(moving.frames[i].bitmap.argb, frames[i].bitmap.argb)
     }
 
+    /** An EXIF block of the orientation tag alone. */
+    private fun exif(orientation: Int) = "II".encodeToByteArray() +
+        byteArrayOf(42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, orientation.toByte(), 0, 0, 0, 0, 0, 0, 0)
+
+    /** A JPEG XL reader turns the picture by the header and does not look at the EXIF tag (#214). */
+    @Test
+    fun theHeaderHoldsTheOrientation() {
+        val stored = photo(40, 24, alpha = false)
+        val deep = KiteBitmap16(24, 8, 1, ShortArray(192) { (it * 321).toShort() })
+        val animation = KiteAnimation(40, 24, listOf(KiteFrame(stored, 40, 0), KiteFrame(photo(40, 24, alpha = true), 60, 0)), 3)
+        for (o in Orientation.entries) for (lossless in listOf(true, false)) {
+            val name = "$o, lossless $lossless"
+            val options = JxlEncodeOptions(lossless = lossless, effort = 1)
+            val tagged = ImageMetadata(exif = exif(o.exifValue))
+            val data = ImageKodec.encodeJxl(stored, options, tagged)
+            assertEquals(o, ImageKodec.probe(data).orientation, name)
+            assertContentEquals(tagged.exif, ImageKodec.readMetadata(data).exif, name)
+            if (lossless) {
+                assertContentEquals(stored.argb, ImageKodec.decode(data).argb, name)
+                assertContentEquals(stored.oriented(o).argb, ImageKodec.decode(data, applyOrientation = true).argb, name)
+            }
+            assertEquals(o, ImageKodec.probe(ImageKodec.encodeJxl16(deep, options, tagged)).orientation, name)
+            val moving = ImageKodec.encodeJxl(animation, options, tagged)
+            assertEquals(o, ImageKodec.probe(moving).orientation, name)
+            assertEquals(listOf(40, 60), ImageKodec.decodeAnimation(moving).frames.map { it.delayMillis }, name)
+
+            // The option serves a caller without EXIF, and leads where there is some.
+            val given = JxlEncodeOptions(lossless = lossless, effort = 1, orientation = o)
+            val bare = ImageKodec.encodeJxl(stored, given)
+            assertEquals(o, ImageKodec.probe(bare).orientation, name)
+            assertEquals(null, ImageKodec.readMetadata(bare).exif, name)
+            val both = ImageKodec.encodeJxl(stored, given, ImageMetadata(exif = exif(6)))
+            assertEquals(o, ImageKodec.probe(both).orientation, name)
+            assertContentEquals(exif(o.exifValue), ImageKodec.readMetadata(both).exif, name)
+        }
+        // A tag outside 1 to 8 names no orientation.
+        assertEquals(Orientation.Normal, ImageKodec.probe(ImageKodec.encodeJxl(stored, JxlEncodeOptions(), ImageMetadata(exif = exif(9)))).orientation)
+    }
+
     @Test
     fun cancellationStopsTheEncode() {
         class Stop : RuntimeException()

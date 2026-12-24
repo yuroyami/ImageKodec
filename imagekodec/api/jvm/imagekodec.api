@@ -603,13 +603,14 @@ public final class io/github/yuroyami/imagekodec/JpxComponents {
 
 public final class io/github/yuroyami/imagekodec/JxlEncodeOptions {
 	public fun <init> ()V
-	public fun <init> (ILjava/lang/Double;ZIZ)V
-	public synthetic fun <init> (ILjava/lang/Double;ZIZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (ILjava/lang/Double;ZIZLio/github/yuroyami/imagekodec/Orientation;)V
+	public synthetic fun <init> (ILjava/lang/Double;ZIZLio/github/yuroyami/imagekodec/Orientation;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getContainer ()Z
 	public final fun getDistance ()Ljava/lang/Double;
 	public final fun getEffectiveDistance ()D
 	public final fun getEffort ()I
 	public final fun getLossless ()Z
+	public final fun getOrientation ()Lio/github/yuroyami/imagekodec/Orientation;
 	public final fun getQuality ()I
 	public fun toString ()Ljava/lang/String;
 }

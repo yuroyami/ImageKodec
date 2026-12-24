@@ -31,6 +31,7 @@ reviewable in the diff.
   `KiteImageDecoder` for the decoded pixels of an animation (#198).
 - `KiteImageDecoder.Factory(maxParallelism = ...)` sets how many images one factory decodes at the
   same time. Code compiled against an earlier version must be recompiled (#221).
+- `JxlEncodeOptions.orientation` sets the orientation of a JPEG XL file without EXIF (#214).
 
 - `Jbig2Decoder` reads generic regions of the extended template with 12 adaptive pixels (T.88
   Amendment 2). It drew noise for them before. Undefined flags of a generic region are refused (#320).
@@ -169,6 +170,8 @@ reviewable in the diff.
 - A lossless `encodeJxl` coded gray pixels as one channel beside an RGB ICC profile, which no colour engine
   can apply. The file now has as many channels as the profile's colour space, and a gray profile on pixels
   with colour is refused (#305).
+- `encodeJxl` kept the EXIF orientation in the `Exif` box alone, where no JPEG XL reader looks for it, so a
+  photo stored turned was shown turned. The image header now holds it (#214).
 
 ## [0.5.0] - 2026-12-14
 

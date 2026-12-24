@@ -335,7 +335,7 @@ val bmp = ImageKodec.encodeBmp(upright, BmpEncodeOptions(), kept)    // ICC only
 - JPEG writes an EXIF block or an XMP packet only when it fits one segment, about 64 KB. A profile of any size up to 255 segments goes in.
 - JPEG XL reads `Exif` and `xml ` boxes also when a `brob` box holds them compressed with Brotli, as `exiftool -api Compress=1` and libjxl write them; the Brotli decoder carries the 122 KB dictionary of RFC 7932, compressed to 58 KB.
 - GIF and BMP have no place for EXIF, and BMP none for XMP: those blocks are left out. A GIF's pixels and a BMP's pixels are those the calls without metadata write, and with empty metadata the bytes are the same.
-- HEIC and AVIF set the EXIF orientation to the orientation the options write as `irot` and `imir`, and JPEG XR writes it as its Transformation tag.
+- HEIC and AVIF set the EXIF orientation to the orientation the options write as `irot` and `imir`, and JPEG XR writes it as its Transformation tag. JPEG XL writes the EXIF orientation into the image header, which is what its readers go by; `JxlEncodeOptions.orientation` gives another, and the EXIF tag then takes it too (#214).
 - `upright()` sets the EXIF orientation to 1. Keep the original orientation only when you write the pixels as they were stored.
 - ExifTool reads every block every encoder writes, and `readMetadata` reads every block ExifTool writes into a file of each format, ImageMagick's BMP and libjxl's codestream profile (`MetadataExifToolOracleTest`).
 

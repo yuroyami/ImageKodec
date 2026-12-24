@@ -22,6 +22,9 @@ package io.github.yuroyami.imagekodec
  *   16 by 16, 16 by 8 and 8 by 16, and 3 also the 32 by 32 transforms.
  * @property container wrap the codestream in the ISO BMFF container of ISO/IEC 18181-2 even when
  *   there is no metadata to carry; with metadata the container is always written.
+ * @property orientation how to show the stored pixels, in the image header (#214), or null to take
+ *   it from the EXIF block of the metadata. A JPEG XL reader goes by the header and not by the EXIF
+ *   tag, so an EXIF block written with an orientation given here takes the same one.
  */
 public class JxlEncodeOptions @Throws(IllegalArgumentException::class) public constructor(
     public val quality: Int = 90,
@@ -29,6 +32,7 @@ public class JxlEncodeOptions @Throws(IllegalArgumentException::class) public co
     public val lossless: Boolean = false,
     public val effort: Int = 2,
     public val container: Boolean = false,
+    public val orientation: Orientation? = null,
 ) {
     init {
         require(quality in 0..100) { "JPEG XL quality must be 0 to 100, was $quality" }
@@ -41,5 +45,5 @@ public class JxlEncodeOptions @Throws(IllegalArgumentException::class) public co
         get() = distance ?: if (quality >= 30) 0.1 + (100 - quality) * 0.09 else 53.0 / 3000.0 * quality * quality - 23.0 / 20.0 * quality + 25.0
 
     override fun toString(): String =
-        "JxlEncodeOptions(quality=$quality, distance=$distance, lossless=$lossless, effort=$effort, container=$container)"
+        "JxlEncodeOptions(quality=$quality, distance=$distance, lossless=$lossless, effort=$effort, container=$container, orientation=$orientation)"
 }

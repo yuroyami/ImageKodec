@@ -778,7 +778,7 @@ final class io.github.yuroyami.imagekodec/JpxComponents { // io.github.yuroyami.
 }
 
 final class io.github.yuroyami.imagekodec/JxlEncodeOptions { // io.github.yuroyami.imagekodec/JxlEncodeOptions|null[0]
-    constructor <init>(kotlin/Int = ..., kotlin/Double? = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ...) // io.github.yuroyami.imagekodec/JxlEncodeOptions.<init>|<init>(kotlin.Int;kotlin.Double?;kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Double? = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., io.github.yuroyami.imagekodec/Orientation? = ...) // io.github.yuroyami.imagekodec/JxlEncodeOptions.<init>|<init>(kotlin.Int;kotlin.Double?;kotlin.Boolean;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.Orientation?){}[0]
 
     final val container // io.github.yuroyami.imagekodec/JxlEncodeOptions.container|{}container[0]
         final fun <get-container>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JxlEncodeOptions.container.<get-container>|<get-container>(){}[0]
@@ -790,6 +790,8 @@ final class io.github.yuroyami.imagekodec/JxlEncodeOptions { // io.github.yuroya
         final fun <get-effort>(): kotlin/Int // io.github.yuroyami.imagekodec/JxlEncodeOptions.effort.<get-effort>|<get-effort>(){}[0]
     final val lossless // io.github.yuroyami.imagekodec/JxlEncodeOptions.lossless|{}lossless[0]
         final fun <get-lossless>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JxlEncodeOptions.lossless.<get-lossless>|<get-lossless>(){}[0]
+    final val orientation // io.github.yuroyami.imagekodec/JxlEncodeOptions.orientation|{}orientation[0]
+        final fun <get-orientation>(): io.github.yuroyami.imagekodec/Orientation? // io.github.yuroyami.imagekodec/JxlEncodeOptions.orientation.<get-orientation>|<get-orientation>(){}[0]
     final val quality // io.github.yuroyami.imagekodec/JxlEncodeOptions.quality|{}quality[0]
         final fun <get-quality>(): kotlin/Int // io.github.yuroyami.imagekodec/JxlEncodeOptions.quality.<get-quality>|<get-quality>(){}[0]
 
