@@ -11,7 +11,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * The strips of [TiffBlocksTest]read as libtiff's
+ * The strips of [TiffBlocksTest] and BigTIFFs from libtiff's `tiffcp -8`, each read as libtiff's
  * RGBA interface (`tiff2rgba`) reads it. Skips cleanly when the tools are absent.
  */
 class TiffBlocksOracleTest {
@@ -86,5 +86,29 @@ class TiffBlocksOracleTest {
         assumeTrue("tiff2rgba not installed", Tools.hasAll("tiff2rgba"))
         val page = TiffBlocksTest().wholePage(1)
         assertAsLibtiff(tiffFile(TiffPage(page.tags + (339 to listOf(1)), page.strips)), "SampleFormat 1")
+    }
+
+    @Test
+    fun bigTiffsOfTiffcpMatchLibtiff() {
+        assumeTrue("libtiff tools not installed", Tools.hasAll("tiffcp", "tiff2rgba", "tiffinfo"))
+        val w = 83
+        val h = 47
+        val bitmap = KiteBitmap(w, h, IntArray(w * h) { i -> argb(0xFF, i % w * 3, i / w * 5, (i % w) xor (i / w)) })
+        val gray = KiteBitmap(20, 30, IntArray(600) { gray(it % 251) })
+        val source = temp(".tif").apply { writeBytes(ImageKodec.encodeTiff(listOf(bitmap, gray))) }
+        for (codec in listOf("none", "lzw:2", "zip:2", "packbits", "lzma", "zstd")) for (order in listOf("-L", "-B")) {
+            for (layout in listOf(listOf("-s", "-r", "7"), listOf("-t", "-w", "32", "-l", "16"), listOf("-s", "-p", "separate"))) {
+                val label = "$codec $order ${layout.joinToString(" ")}"
+                val big = temp(".tif")
+                run(Tools.require("tiffcp").path, "-8", order, "-c", codec, *layout.toTypedArray(), source.path, big.path)
+                val bytes = big.readBytes()
+                assertEquals(43, bytes[if (order == "-L") 2 else 3].toInt(), label)
+                assertEquals(2, ImageKodec.probe(bytes).pageCount, label)
+                assertAsLibtiff(bytes, label)
+                val second = ImageKodec.decodePage(bytes, 1)
+                assertEquals(gray.argb.toList(), second.argb.toList(), label)
+                big.delete()
+            }
+        }
     }
 }

@@ -260,4 +260,77 @@ class TiffBlocksTest {
         }
         assertTrue("block 1 is empty" in e.message.orEmpty(), e.message)
     }
+
+    // --- BigTIFF --------------------------------------------------------------------------
+
+    internal fun bigPages(le: Boolean) = tiffFile(
+        page(8, 4, listOf(rows(0, 4), rows(4, 8), rows(8, 10))), page(1, 10, listOf(rows(0, 10))), le = le, big = true,
+    )
+
+    @Test
+    fun bigTiffDecodesAsTiffDoes() {
+        for (le in listOf(true, false)) {
+            val file = bigPages(le)
+            assertEquals(ImageFormat.TIFF, ImageKodec.detect(file))
+            assertRows(file, "le=$le")
+            val info = ImageKodec.probe(file)
+            assertEquals(listOf(16, 10, 8, 2), listOf(info.width, info.height, info.bitDepth, info.pageCount))
+            assertContentEquals(ImageKodec.decode(file).argb, ImageKodec.decodePage(file, 1).argb)
+            assertTrue(ImageKodec.readMetadata(file).exif == null)
+            for (compression in listOf(5, 32773)) {
+                assertRows(tiffFile(page(compression, 8, listOf(rows(0, 8), rows(8, 10)), counts = false), le = le, big = true), "$compression, le=$le")
+            }
+        }
+    }
+
+    @Test
+    fun theBigTiffOfTheIssueDecodes() {
+        // #271's 2 x 2 gray picture, every tag a LONG.
+        val tags = listOf(256 to 2, 257 to 2, 258 to 8, 259 to 1, 262 to 1, 273 to 212, 277 to 1, 278 to 2, 279 to 4)
+        val file = hex("49492b00080000001000000000000000" + "0900000000000000") +
+            tags.fold(ByteArray(0)) { a, (tag, v) -> a + le(tag, 2) + le(4, 2) + le(1, 8) + le(v, 8) } + le(0, 8) + hex("0055aaff")
+        assertEquals(216, file.size)
+        assertContentEquals(intArrayOf(gray(0), gray(85), gray(170), gray(255)), ImageKodec.decode(file).argb)
+    }
+
+    private fun le(v: Int, n: Int) = ByteArray(n) { if (it < 4) (v ushr (8 * it)).toByte() else 0 }
+
+    @Test
+    fun aDamagedBigTiffIsADecodeError() {
+        val good = bigPages(le = true)
+        // An offset size other than 8, the reserved word, and first directories and entry counts far past an Int.
+        val damage = listOf(4 to 4, 6 to 1, 12 to 1, 15 to 0x80, 20 to 1, 23 to 0xFF)
+        for ((at, value) in damage) {
+            val file = good.copyOf().also { it[at] = value.toByte() }
+            assertFailsWith<ImageDecodeException>("byte $at") { ImageKodec.decode(file) }
+            // The probe reads the entries that are there, as it does those of a TIFF.
+            if (at < 16) assertFailsWith<ImageDecodeException>("probe, byte $at") { ImageKodec.probe(file) }
+        }
+        // Every byte of the first directory with its high bit set, and every cut: a decode or a decode error, nothing else.
+        for (at in 16 until 16 + 8 + 9 * 20 + 8) try {
+            ImageKodec.decode(good.copyOf().also { it[at] = (it[at].toInt() xor 0x80).toByte() })
+        } catch (_: ImageDecodeException) {
+        }
+        for (size in 4 until good.size) try {
+            ImageKodec.decodePage(good.copyOf(size), 0)
+        } catch (_: ImageDecodeException) {
+        }
+    }
+
+    @Test
+    fun aTileFarLargerThanTheFileIsRefused() {
+        val bitmap = KiteBitmap(64, 64, IntArray(64 * 64) { gray(if (it % 3 == 0) 0 else 255) })
+        for (compression in listOf(TiffCompression.CcittG4, TiffCompression.Deflate, TiffCompression.Lzw)) {
+            val file = ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(compression, tileWidth = 64, tileLength = 64))
+            val directory = (0..3).sumOf { (file[4 + it].toInt() and 0xFF) shl (8 * it) }
+            for (i in 0 until (file[directory].toInt() and 0xFF)) {
+                val at = directory + 2 + i * 12
+                val tag = (file[at].toInt() and 0xFF) or ((file[at + 1].toInt() and 0xFF) shl 8)
+                // 32768 in the little-endian LONG of TileWidth and TileLength.
+                if (tag == 322 || tag == 323) for (k in 0..3) file[at + 8 + k] = if (k == 1) 0x80.toByte() else 0
+            }
+            val error = assertFailsWith<ImageDecodeException>("$compression") { ImageKodec.decode(file) }
+            assertTrue("32768x32768 tile" in error.message.orEmpty(), error.message)
+        }
+    }
 }

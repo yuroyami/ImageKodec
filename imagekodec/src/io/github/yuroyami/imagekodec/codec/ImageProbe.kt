@@ -357,7 +357,8 @@ internal object ImageProbe {
     fun tiff(data: ByteArray, page: Int = 0): ImageInfo {
         val chain = TiffDecoder.pages(data)
         require(page in chain.indices) { "TIFF: page $page asked of a file with ${chain.size} page(s)" }
-        val le = data[0] == 'I'.code.toByte()
+        val r = TiffDecoder.reader(data)
+        val le = r.le
         fun u16(at: Int): Int {
             if (at < 0 || at > data.size - 2) throw ImageDecodeException("TIFF: truncated at $at")
             val a = data[at].toInt() and 0xFF
@@ -372,9 +373,16 @@ internal object ImageProbe {
             if (v > Int.MAX_VALUE) throw ImageDecodeException("TIFF: offset $v out of range")
             return v.toInt()
         }
+        // An offset or a count of values, which take 8 bytes in a BigTIFF, as LONG8 values do.
+        fun u64(at: Int): Int {
+            val v = r.u64(at)
+            if (v > Int.MAX_VALUE) throw ImageDecodeException("TIFF: offset out of range at $at")
+            return v.toInt()
+        }
+        fun offset(at: Int): Int = if (r.big) u64(at) else u32(at)
 
         val ifd = chain[page]
-        val count = u16(ifd)
+        val count = r.entryCount(ifd).coerceAtMost(data.size.toLong()).toInt()
         var width = 0
         var height = 0
         var bits = 1
@@ -400,34 +408,37 @@ internal object ImageProbe {
         var icc: ByteArray? = null
 
         for (i in 0 until count) {
-            val at = ifd + 2 + i * 12
-            if (at > data.size - 12) break
+            val at = ifd + r.countBytes + i * r.entryBytes
+            if (at > data.size - r.entryBytes) break
             val tag = u16(at)
             val type = u16(at + 2)
-            val n = u32(at + 4)
+            val n = offset(at + 4)
+            val slot = at + 4 + r.slot
             // BYTE, SHORT and LONG scalars sit inline; arrays point elsewhere. We
             // only read scalars plus the first element of BitsPerSample.
             fun scalar(): Int = when (type) {
-                1 -> data[at + 8].toInt() and 0xFF
-                3 -> u16(at + 8)
-                4 -> u32(at + 8)
+                1 -> data[slot].toInt() and 0xFF
+                3 -> u16(slot)
+                4 -> u32(slot)
+                16 -> if (r.big) u64(slot) else 0
                 else -> 0
             }
             // A count of exactly one is the only shape where the value is both
             // certainly inline and certainly the one TiffDecoder reads, so the
             // feature checks below never guess.
-            fun single(): Int? = if (n == 1 && (type == 1 || type == 3 || type == 4)) scalar() else null
-            // The first element of a BYTE/SHORT/LONG field, inline when the whole
-            // array fits the 4-byte slot and behind the pointer otherwise. Same
+            fun single(): Int? = if (n == 1 && (type == 1 || type == 3 || type == 4 || (type == 16 && r.big))) scalar() else null
+            // The first element of a BYTE/SHORT/LONG/LONG8 field, inline when the whole
+            // array fits the entry's slot and behind the pointer otherwise. Same
             // rule TiffDecoder.values() applies, so the two agree on arrays.
             fun first(): Int? {
-                val unit = when (type) { 1 -> 1; 3 -> 2; 4 -> 4; else -> return null }
+                val unit = when (type) { 1 -> 1; 3 -> 2; 4 -> 4; 16 -> if (r.big) 8 else return null; else -> return null }
                 if (n < 1) return null
-                val base = if (unit.toLong() * n <= 4) at + 8 else u32(at + 8)
+                val base = if (unit.toLong() * n <= r.slot) slot else offset(slot)
                 return when (unit) {
                     1 -> if (base >= 0 && base < data.size) data[base].toInt() and 0xFF else null
                     2 -> u16(base)
-                    else -> u32(base)
+                    4 -> u32(base)
+                    else -> u64(base)
                 }
             }
             when (tag) {
@@ -440,7 +451,7 @@ internal object ImageProbe {
                     if (type != 3 || n != 1) {
                         throw ImageDecodeException("TIFF: FillOrder (266) requires one SHORT value")
                     }
-                    val fillOrder = u16(at + 8)
+                    val fillOrder = u16(slot)
                     if (fillOrder != 1 && fillOrder != 2) {
                         throw ImageDecodeException("TIFF: unknown FillOrder $fillOrder")
                     }
@@ -448,7 +459,7 @@ internal object ImageProbe {
                 274 -> orientation = Orientation.fromExif(scalar())
                 277 -> spp = scalar()
                 284 -> planar = single() ?: planar
-                530 -> subsampled = n == 2 && type == 3 && (u16(at + 8) != 1 || u16(at + 10) != 1)
+                530 -> subsampled = n == 2 && type == 3 && (u16(slot) != 1 || u16(slot + 2) != 1)
                 512 -> jpegProc = single() ?: jpegProc
                 317 -> predictor = single() ?: predictor
                 332 -> inkSet = single() ?: inkSet
@@ -457,7 +468,7 @@ internal object ImageProbe {
                     if (type != 3 || n !in 0..15) {
                         throw ImageDecodeException("TIFF: ExtraSamples requires up to 15 SHORT values")
                     }
-                    val base = if (n <= 2) at + 8 else u32(at + 8)
+                    val base = if (n * 2 <= r.slot) slot else offset(slot)
                     if (base < 0 || base > data.size - n * 2) {
                         throw ImageDecodeException("TIFF: truncated ExtraSamples values")
                     }
@@ -467,20 +478,20 @@ internal object ImageProbe {
                     if (type != 3 || n !in 1..16) {
                         throw ImageDecodeException("TIFF: SampleFormat requires SHORT values for 1 to 16 samples")
                     }
-                    val base = if (n <= 2) at + 8 else u32(at + 8)
+                    val base = if (n * 2 <= r.slot) slot else offset(slot)
                     if (base < 0 || base > data.size - n * 2) {
                         throw ImageDecodeException("TIFF: truncated SampleFormat values")
                     }
                     sampleFormats = IntArray(n) { u16(base + it * 2) }
                 }
                 532 -> {
-                    referenceOffset = at + 8
+                    referenceOffset = slot
                     referenceType = type
                     referenceCount = n.toLong()
                 }
                 34675 -> if (type == 7 || type == 1) {
-                    // InterColorProfile: the ICC profile, inline when it fits four bytes.
-                    val base = if (n <= 4) at + 8 else try { u32(at + 8) } catch (_: ImageDecodeException) { -1 }
+                    // InterColorProfile: the ICC profile, inline when it fits the entry.
+                    val base = if (n <= r.slot) slot else try { offset(slot) } catch (_: ImageDecodeException) { -1 }
                     if (n > 0 && base >= 0 && base <= data.size - n) icc = data.copyOfRange(base, base + n)
                 }
             }
@@ -488,7 +499,7 @@ internal object ImageProbe {
 
         val alpha = TiffAlpha(spp, photometric, extraSamples).sample >= 0
         if (referenceOffset >= 0 && (photometric == 2 || photometric == 6)) {
-            TiffReferenceBlackWhite.read(data, le, referenceType, referenceCount, referenceOffset)
+            TiffReferenceBlackWhite.read(data, le, referenceType, referenceCount, referenceOffset, r.big)
         }
         if (sampleFormats != null && sampleFormats.size != 1 && sampleFormats.size != spp) {
             throw ImageDecodeException("TIFF: SampleFormat requires 1 or $spp values, got ${sampleFormats.size}")

@@ -147,6 +147,8 @@ class FuzzTest {
         "tiff-lzma-padded" to TiffBlocksTest().paddedStrips(34925),
         "tiff-zstd-padded" to TiffBlocksTest().paddedStrips(50000),
         "tiff-no-counts" to TiffBlocksTest().withoutCounts(),
+        "tiff-big" to TiffBlocksTest().bigPages(le = true),
+        "tiff-big-be" to TiffBlocksTest().bigPages(le = false),
         "jp2-small-irreversible" to Jp2SingletonTest().encoded("corner"),
         "jp2-partial-reversible" to Jp2ReconstructionTest().encoded(),
         "jp2-derived-quantization" to Jp2DerivedQuantTest().encoded(),

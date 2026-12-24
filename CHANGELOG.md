@@ -14,6 +14,9 @@ reviewable in the diff.
 
 ### Added
 
+- BigTIFF decodes: `detect`, `probe`, `decode`, `decode16` and `decodePage` read it as they read a
+  TIFF, with the same compressions, layouts and pages. Before, it was an unrecognised image format.
+  `readMetadata` still gives nothing for one (#271).
 - `ImageTooLargeException`, a subtype of `ImageDecodeException`. An animation decode throws it when
   its frames pass the memory limit or the work limit, so that an app can tell a file that is too
   large from a damaged file (#199).
@@ -46,6 +49,8 @@ reviewable in the diff.
   files still refuse it (#203).
 - `Jbig2Decoder` takes about a third of the time for generic and refinement regions, and half the
   memory for a page that is one region (#265).
+- A TIFF whose tiles are far larger than the file could fill is refused before a tile is unpacked, by the
+  bounds that hold for the image. Before, a damaged file could ask for a buffer of 1 GiB (#271).
 - An animation decode now runs two checks instead of one: the frames it keeps must fit the memory
   limit, and the pixels it decodes must fit a work limit of the input size, at most 2^30 pixels.
   `decodeAnimationDownscaledTo` counts its scaled frames against the memory limit, so it accepts

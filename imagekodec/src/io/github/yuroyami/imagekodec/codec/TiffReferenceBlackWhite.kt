@@ -5,7 +5,7 @@ import io.github.yuroyami.imagekodec.ImageDecodeException
 /** TIFF 6.0 section 20: expand codes using the declared reference black and white. */
 internal class TiffReferenceBlackWhite private constructor(private val pairs: LongArray) {
     companion object {
-        fun read(data: ByteArray, le: Boolean, type: Int, count: Long, valueOffset: Int): TiffReferenceBlackWhite {
+        fun read(data: ByteArray, le: Boolean, type: Int, count: Long, valueOffset: Int, big: Boolean = false): TiffReferenceBlackWhite {
             fun err(message: String): Nothing = throw ImageDecodeException("TIFF: ReferenceBlackWhite $message")
             // RATIONAL is what TIFF 6.0 names, and libtiff reads SHORT and LONG values too, as
             // fractions over 1: old-style JPEG writers stored the studio range that way.
@@ -19,8 +19,8 @@ internal class TiffReferenceBlackWhite private constructor(private val pairs: Lo
                 return value
             }
             val size = when (type) { 3 -> 2; 4 -> 4; else -> 8 }
-            val offset = unsigned(valueOffset, 4)
-            if (offset > data.size.toLong() - 6 * size) err("values are truncated")
+            val offset = unsigned(valueOffset, if (big) 8 else 4)
+            if (offset < 0 || offset > data.size.toLong() - 6 * size) err("values are truncated")
             val pairs = if (type == 5) {
                 LongArray(12) { unsigned(offset.toInt() + it * 4, 4) }
             } else {

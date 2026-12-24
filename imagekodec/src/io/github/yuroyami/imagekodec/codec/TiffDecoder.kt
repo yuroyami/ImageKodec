@@ -24,6 +24,7 @@ import io.github.yuroyami.imagekodec.internal.flate.Zlib
  * Baseline TIFF decoder (commons-imaging as the semantic reference). Scope:
  * the strip-based baseline that covers the files people actually have:
  *
+ *  - TIFF and BigTIFF, whose offsets and counts take 8 bytes ([Reader])
  *  - both byte orders (II/MM), and every page: each image file directory in the
  *    main chain is one, as libtiff, ImageIO and libvips count them
  *  - **strips and tiles**: tiled files assemble edge-padded tiles back into full
@@ -129,7 +130,19 @@ internal object TiffDecoder {
      */
     private fun rowBytes(width: Int, samples: Int, bits: Int): Long = (width.toLong() * samples * bits + 7) / 8
 
-    private class Reader(val d: ByteArray, val le: Boolean) {
+    /**
+     * The fields of a file in its byte order. A [big] file is a BigTIFF (version 43), which differs
+     * from TIFF 6.0 in its structure alone: the offsets, the counts of values and the entry counts of
+     * its directories take 8 bytes, and LONG8 (type 16) joins the field types.
+     */
+    internal class Reader(val d: ByteArray, val le: Boolean, val big: Boolean) {
+        /** Bytes of an offset, of a count of values, and of the values an entry holds itself. */
+        val slot = if (big) 8 else 4
+
+        /** Bytes of a directory's entry count, and of one entry. */
+        val countBytes = if (big) 8 else 2
+        val entryBytes = 4 + 2 * slot
+
         fun u8(at: Int): Int {
             if (at < 0 || at >= d.size) err("truncated at offset $at")
             return d[at].toInt() and 0xFF
@@ -144,17 +157,32 @@ internal object TiffDecoder {
             } else {
                 (u16(at).toLong() shl 16) or u16(at + 2).toLong()
             }
+
+        /** An unsigned 64-bit value, or 2^32 - 1 for a larger one: nothing in a ByteArray lies that far. */
+        fun u64(at: Int): Long {
+            val high = u32(if (le) at + 4 else at)
+            val low = u32(if (le) at else at + 4)
+            return if (high == 0L) low else 0xFFFFFFFFL
+        }
+
+        /** An offset or a count of values. */
+        fun offset(at: Int): Long = if (big) u64(at) else u32(at)
+
+        /** The entry count of the directory at [ifd]. */
+        fun entryCount(ifd: Int): Long = if (big) u64(ifd) else u16(ifd).toLong()
     }
 
     private class Entry(val tag: Int, val type: Int, val count: Long, val valueOfs: Int)
 
-    private fun reader(data: ByteArray): Reader {
+    internal fun reader(data: ByteArray): Reader {
         if (data.size < 8) err("too short")
         val le = data[0].toInt() == 'I'.code && data[1].toInt() == 'I'.code
         val be = data[0].toInt() == 'M'.code && data[1].toInt() == 'M'.code
         if (!le && !be) err("bad byte-order mark")
-        val r = Reader(data, le)
-        if (r.u16(2) != 42) err("bad magic")
+        val version = Reader(data, le, big = false).u16(2)
+        if (version != 42 && version != 43) err("bad magic")
+        val r = Reader(data, le, big = version == 43)
+        if (r.big && (r.u16(4) != 8 || r.u16(6) != 0)) err("BigTIFF with offsets of ${r.u16(4)} bytes (8 only)")
         return r
     }
 
@@ -169,7 +197,7 @@ internal object TiffDecoder {
      */
     fun pages(data: ByteArray, limit: Int = Int.MAX_VALUE): IntArray {
         val r = reader(data)
-        val first = r.u32(4)
+        val first = r.offset(if (r.big) 8 else 4)
         if (first < 8 || first >= data.size) err("bad IFD offset $first")
         val out = ArrayList<Int>()
         val seen = HashSet<Int>()
@@ -177,11 +205,11 @@ internal object TiffDecoder {
         while (out.size < limit) {
             out += ifd
             seen += ifd
-            if (ifd > data.size - 2) break   // the entry count itself is missing: decoding that page says so
-            val link = ifd + 2 + 12L * r.u16(ifd)
-            if (link > data.size - 4) break
-            val next = r.u32(link.toInt())
-            if (next < 8 || next > data.size - 2 || next.toInt() in seen) break
+            if (ifd > data.size - r.countBytes) break   // the entry count itself is missing: decoding that page says so
+            val link = ifd + r.countBytes + r.entryBytes * r.entryCount(ifd)
+            if (link > data.size - r.slot) break
+            val next = r.offset(link.toInt())
+            if (next < 8 || next > data.size - r.countBytes || next.toInt() in seen) break
             ifd = next.toInt()
         }
         return out.toIntArray()
@@ -216,32 +244,35 @@ internal object TiffDecoder {
 
         // --- IFD walk -----------------------------------------------------------
         val entries = HashMap<Int, Entry>()
-        val count = r.u16(ifdOfs)
-        for (i in 0 until count) {
-            val at = ifdOfs + 2 + i * 12
-            entries[r.u16(at)] = Entry(r.u16(at), r.u16(at + 2), r.u32(at + 4), at + 8)
+        val count = r.entryCount(ifdOfs)
+        if (count > data.size / r.entryBytes) err("a directory of $count entries is more than the file holds")
+        for (i in 0 until count.toInt()) {
+            val at = ifdOfs + r.countBytes + i * r.entryBytes
+            entries[r.u16(at)] = Entry(r.u16(at), r.u16(at + 2), r.offset(at + 4), at + 4 + r.slot)
         }
 
         fun typeSize(type: Int) = when (type) {
             1, 2 -> 1; 3 -> 2; 4 -> 4; 5 -> 8
+            16 -> if (r.big) 8 else err("unsupported field type $type")
             else -> err("unsupported field type $type")
         }
 
-        /** All values of an entry as Longs (SHORT/LONG/BYTE). */
+        /** All values of an entry as Longs (SHORT/LONG/LONG8/BYTE). */
         fun values(e: Entry): LongArray {
             val size = typeSize(e.type) * e.count
-            // The count is a 32-bit field straight off the wire: a corrupt one
+            // The count is a field straight off the wire: a corrupt one
             // would otherwise size an array before anyone checks the values exist.
             // They have to physically fit in the file, which is the honest bound.
             if (e.count < 0 || size > data.size) {
                 err("field ${e.tag} declares ${e.count} values, more than the file holds")
             }
-            val base = if (size <= 4) e.valueOfs else r.u32(e.valueOfs).toInt()
+            val base = if (size <= r.slot) e.valueOfs else r.offset(e.valueOfs).toInt()
             return LongArray(e.count.toInt()) { i ->
                 when (e.type) {
                     1 -> r.u8(base + i).toLong()
                     3 -> r.u16(base + i * 2).toLong()
                     4 -> r.u32(base + i * 4)
+                    16 -> r.u64(base + i * 8)
                     else -> err("unexpected type ${e.type} for tag ${e.tag}")
                 }
             }
@@ -252,7 +283,7 @@ internal object TiffDecoder {
             if (e.type != 1 && e.type != 2 && e.type != 7) err("field ${e.tag} requires bytes, got type ${e.type}")
             if (e.count < 0 || e.count > data.size) err("field ${e.tag} declares ${e.count} bytes, more than the file holds")
             val n = e.count.toInt()
-            val base = if (n <= 4) e.valueOfs.toLong() else r.u32(e.valueOfs)
+            val base = if (n <= r.slot) e.valueOfs.toLong() else r.offset(e.valueOfs)
             if (base > data.size - n) err("field ${e.tag} runs past the end of the file")
             return data.copyOfRange(base.toInt(), base.toInt() + n)
         }
@@ -363,7 +394,7 @@ internal object TiffDecoder {
         val planar = if (oldJpeg != null) 1 else planarTag
 
         val references = if (pixels == 2 || pixels == 6) entries[532]?.takeUnless { jpegRgb }?.let {
-            TiffReferenceBlackWhite.read(data, le, it.type, it.count, it.valueOfs)
+            TiffReferenceBlackWhite.read(data, le, it.type, it.count, it.valueOfs, r.big)
         } else null
 
         // Chroma subsampling only exists for YCbCr; everything else is 1:1. An old-style JPEG
@@ -434,6 +465,10 @@ internal object TiffDecoder {
                 (tileWidth / subH).toLong() * (tileLength / subV) * unitBytes
             } else rowBytes(tileWidth, samplesPerPlane, layoutBits) * tileLength
             if (tileBytes > MAX_BUFFER_BYTES) err("tile of $tileBytes bytes exceeds safety limits")
+            // A tile is unpacked whole, so one far larger than the image has to fit the bounds of an image.
+            val tileFits = if (compression in 2..4) Budget.fitsAbsolute(tileWidth, tileLength)
+                else Budget.fits(tileWidth, tileLength, data.size, bits * spp, expansion)
+            if (!tileFits) err("a ${tileWidth}x$tileLength tile cannot come from ${data.size} bytes at ${bits * spp} bits per pixel")
         }
 
         // Fits an Int: the whole tile passed the buffer ceiling above.

@@ -69,9 +69,9 @@ public enum class ImageFormat {
                 at(0) == 'R'.code && at(1) == 'I'.code && at(2) == 'F'.code && at(3) == 'F'.code &&
                     at(8) == 'W'.code && at(9) == 'E'.code && at(10) == 'B'.code && at(11) == 'P'.code -> WEBP
 
-                // "II*\0" (little-endian) or "MM\0*" (big-endian)
-                at(0) == 'I'.code && at(1) == 'I'.code && at(2) == 0x2A && at(3) == 0x00 -> TIFF
-                at(0) == 'M'.code && at(1) == 'M'.code && at(2) == 0x00 && at(3) == 0x2A -> TIFF
+                // "II*\0" (little-endian) or "MM\0*" (big-endian), with '+' (43) for '*' (42) in a BigTIFF
+                at(0) == 'I'.code && at(1) == 'I'.code && (at(2) == 0x2A || at(2) == 0x2B) && at(3) == 0x00 -> TIFF
+                at(0) == 'M'.code && at(1) == 'M'.code && at(2) == 0x00 && (at(3) == 0x2A || at(3) == 0x2B) -> TIFF
 
                 // JPEG XR: "II", the identifier BC and a version of 0 or 1 (T.832 A.6).
                 at(0) == 'I'.code && at(1) == 'I'.code && at(2) == 0xBC && (at(3) == 0x00 || at(3) == 0x01) -> JXR

@@ -36,6 +36,9 @@ class ImageFormatTest {
     fun sniffsTiffBothEndians() {
         assertEquals(ImageFormat.TIFF, ImageFormat.sniff(byteArrayOf(0x49, 0x49, 0x2A, 0x00)))
         assertEquals(ImageFormat.TIFF, ImageFormat.sniff(byteArrayOf(0x4D, 0x4D, 0x00, 0x2A)))
+        // BigTIFF, version 43.
+        assertEquals(ImageFormat.TIFF, ImageFormat.sniff(byteArrayOf(0x49, 0x49, 0x2B, 0x00)))
+        assertEquals(ImageFormat.TIFF, ImageFormat.sniff(byteArrayOf(0x4D, 0x4D, 0x00, 0x2B)))
     }
 
     @Test
