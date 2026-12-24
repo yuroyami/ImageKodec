@@ -249,3 +249,8 @@ being true.
 - jbig2dec 0.20 codes the typical prediction of refinement template 1 in the context 0x40 where T.88 Figure 15 has the
   centre pixel, 0x80, and refines the top left of the page wherever the region is; poppler 24.02 draws typical
   prediction wrong in both templates. The wrong context shows only when pixels use it too, so a page needs dots (#207).
+- PDFium shifts the reference of a refined symbol in a Huffman text region by a quarter of its size step where
+  T.88 6.4.11 has half, so the steps of `Jbig2Fixtures` stop at 1 there. jbig2dec 0.20 reads no such symbol, no
+  code table segment, and fills a black halftone region with the byte 1 (#273).
+- poppler 24.02 draws JBIG2 halftone cells that cross the left edge of their region wrong, and symbols that a
+  text region puts together with AND (#273).

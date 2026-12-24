@@ -474,8 +474,10 @@ public object Jbig2Decoder {
             r.u32(); r.u32() // x/y resolution
             val flags = r.u8()
             pageDefault = (flags shr 2) and 1
-            val h = if (h0 == -1 || h0 == 0xFFFFFFFF.toInt()) 1 else h0
-            page = Bitmap(minOf(w, outWidth), minOf(if (h in 1..100000) h else 1, outHeight)).also {
+            // A height of -1 is unknown until the last stripe ends. The caller names the height, so the
+            // page has every row of it from the start, and rows that no region reaches get the default pixel.
+            val h = if (h0 < 0) outHeight else maxOf(1, h0)
+            page = Bitmap(minOf(w, outWidth), minOf(h, outHeight)).also {
                 if (pageDefault == 1) it.bits.fill(1)
             }
         }
@@ -762,12 +764,13 @@ public object Jbig2Decoder {
             var high = 0
             repeat(4) { high = (high shl 8) or hr.bits(8) }
             val lines = ArrayList<HuffLine>()
-            var cur = low
+            var cur = low.toLong()
             while (cur < high) {
                 val prefLen = hr.bits(htps)
                 val rangeLen = hr.bits(htrs)
-                lines.add(HuffLine(prefLen, rangeLen, cur))
-                cur += 1 shl rangeLen
+                if (rangeLen > 32) throw ImageDecodeException("JBIG2: a code table line of $rangeLen range bits")
+                lines.add(HuffLine(prefLen, rangeLen, cur.toInt()))
+                cur += 1L shl rangeLen
             }
             lines.add(HuffLine(hr.bits(htps), 32, low - 1)) // lower range
             lines.add(HuffLine(hr.bits(htps), 32, high))    // upper range

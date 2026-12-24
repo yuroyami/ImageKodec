@@ -138,6 +138,8 @@ reviewable in the diff.
 - `Jbig2Decoder.decode` returned a page without the segments it could not decode, often a blank one.
   It now returns null for a damaged MMR region, halftone region, dictionary, code table or character,
   as it did for other damage (#264).
+- `Jbig2Decoder` left the rows of a JBIG2 page of unknown height that no region reaches white, also
+  when the page starts black (#273).
 
 ## [0.5.0] - 2026-12-14
 

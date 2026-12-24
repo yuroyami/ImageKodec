@@ -231,8 +231,160 @@ internal object Jbig2Fixtures {
         }
     }
 
+    /**
+     * Generic regions in every template, with and without typical prediction, with their adaptive
+     * pixels at the nominal places and at far ones, on a white page and, for the operators other than
+     * OR, over a first region on a black one.
+     */
+    fun genericRegions(): List<Jbig2Fixture> = buildList {
+        for (template in 0..3) for (typical in listOf(false, true)) for (moved in listOf(false, true)) {
+            val random = Random(273 + template)
+            val first = boxes(random, 100, 80)
+            // Runs of equal rows, for typical prediction.
+            val second = glyph(random, 83, 61).let { g -> Glyph(g.w, g.h, IntArray(g.w * g.h) { g[it % g.w, it / g.w / 3 * 3] }) }
+            val far = intArrayOf(-20, -9, 13, -4, -5, 0, 30, -1).copyOf(if (template == 0) 8 else 2)
+            val at = if (moved) far else Jbig2Writer.nominalAt(template)
+            val op = 1 + (template + (if (typical) 1 else 0) + (if (moved) 2 else 0)) % 4
+            val expected = Glyph(100, 80, IntArray(8000) { 1 })
+            Jbig2Writer.compose(expected, first, 0, 0, Jbig2Writer.XOR)
+            Jbig2Writer.compose(expected, second, 9, 11, op)
+            val stream = Jbig2Writer.pageInfo(100, 80, black = true) +
+                Jbig2Writer.genericRegion(1, Jbig2Writer.GENERIC_REGION, first, 0, 0, Jbig2Writer.XOR, template, at, typical) +
+                Jbig2Writer.genericRegion(2, Jbig2Writer.GENERIC_REGION, second, 9, 11, op, template, at, typical)
+            val name = "generic template $template${if (typical) ", typical" else ""}${if (moved) ", moved pixels" else ""}"
+            add(Jbig2Fixture(name, stream, 100, 80, Jbig2Writer.packed(expected)))
+        }
+    }
+
+    // Three code tables of a segment of type 53, each unlike every standard one.
+    private val SIGNED = Jbig2Writer.Table(intArrayOf(3, 8, -256, 2, 5, 0, 3, 7, 32, 4, 9, 160, 5, 32, -257, 5, 32, 672), false)
+    private val SIGNED_OOB = Jbig2Writer.Table(intArrayOf(4, 6, -64, 2, 4, 0, 3, 6, 16, 4, 10, 80, 6, 32, -65, 6, 32, 1104, 2, 0, 0), true)
+    private val SIZES = Jbig2Writer.Table(intArrayOf(2, 4, 0, 2, 8, 16, 3, 12, 272, 0, 32, -1, 4, 32, 4368), false)
+
+    /**
+     * Text regions with every reference corner, upright and transposed, with every operator, strips of
+     * 1 to 8 rows, an offset between symbols and symbols refined to another size. Arithmetic, or
+     * Huffman with every standard table and, [custom], tables of their own for each field.
+     */
+    fun textRegion(corner: Int, transposed: Boolean, huffman: Boolean, custom: Boolean = false): Jbig2Fixture {
+        val n = corner + if (transposed) 4 else 0
+        val random = Random(1000 + n)
+        // By height, as the dictionary writer takes them.
+        val symbols = List(18) { glyph(random, 6 + it % 5, 8 + it % 7) }.sortedBy { it.h }
+        // Five symbols of 3 bits, a long run of unused ones and a last one of 2 bits; or short runs of unused
+        // ones. Together they take every run code (7.4.3.1.7).
+        val lengths = if (n % 2 == 0) List(18) { if (it < 5) 3 else if (it == 17) 2 else 0 } else List(18) { if (it % 6 == 0) 1 + it / 6 else if (it == 5) 5 else 0 }
+        val used = lengths.indices.filter { lengths[it] > 0 }
+        val refine = n % 4 >= 2 || custom
+        val instances = List(40) { k ->
+            val id = used[random.nextInt(used.size)]
+            val g = symbols[id]
+            // B.14 holds steps of -2 to 2 alone, and PDFium reads a Huffman step of 2 as a shift of 0 where 6.4.11 has 1.
+            val most = if (huffman) 1 else 2
+            val target = if (refine && k % 3 == 0) glyph(random, g.w + random.nextInt(-2, most + 1), g.h + random.nextInt(-2, most + 1)) else null
+            val x = random.nextInt(100 - 14)
+            val y = random.nextInt(90 - 18)
+            Instance(id, x, y, target, random.nextInt(-2, 3), random.nextInt(-2, 3))
+        }
+        val op = n % 4
+        val layout = Jbig2Writer.TextLayout(
+            corner, transposed, logStrips = (n + 1) % 4, op = op, dsOffset = listOf(0, 7, -9)[n % 3], black = op == Jbig2Writer.AND || n == 7,
+            refinement = if (refine) n / 4 else null, refinementAt = intArrayOf(-2, -1, 1, -1),
+        )
+        val pick = if (custom) 3 else 1
+        val tables = when {
+            !huffman -> null
+            custom -> Jbig2Writer.HuffmanText(
+                lengths, 3, 3, 3, 3, 3, 3, 3, 1, listOf(SIGNED, SIGNED_OOB, SIZES, SIGNED, SIGNED, SIGNED, SIGNED, SIZES),
+            )
+            else -> Jbig2Writer.HuffmanText(lengths, n % 2, n % 3, (n + 1) % 3, n / 2 % 2, n / 4 % 2, (n / 2 + n / 4) % 2, pick - n / 2 % 2)
+        }
+        var stream = Jbig2Writer.pageInfo(100, 90) + Jbig2Writer.symbolDictionary(1, emptyList(), 0, symbols)
+        for ((k, table) in tables?.custom.orEmpty().withIndex()) stream += Jbig2Writer.tableSegment(2 + k, table)
+        val refs = listOf(1) + List(tables?.custom?.size ?: 0) { 2 + it }
+        stream += Jbig2Writer.textRegionSegment(20, refs, 100, 90, symbols, instances, layout, tables)
+        val expected = Glyph(100, 90, IntArray(9000) { if (layout.black) 1 else 0 })
+        Jbig2Writer.drawText(expected, instances, symbols, layout)
+        val name = "${if (custom) "custom " else ""}${if (huffman) "Huffman" else "arithmetic"} text, corner $corner${if (transposed) ", transposed" else ""}"
+        // poppler 24.02 draws other pixels for symbols put together with AND. jbig2dec 0.20 reads neither
+        // a refined symbol in a Huffman region nor these code tables.
+        val readers = Jbig2Reader.entries - setOfNotNull(
+            Jbig2Reader.Poppler.takeIf { op == Jbig2Writer.AND }, Jbig2Reader.Jbig2dec.takeIf { huffman && refine },
+        )
+        return Jbig2Fixture(name, stream, 100, 90, Jbig2Writer.packed(expected), readers = readers.toSet())
+    }
+
+    /** Huffman symbol dictionaries: uncompressed and MMR bitmaps, the standard tables, and custom ones. */
+    fun huffmanDictionaries(): List<Jbig2Fixture> = buildList {
+        for (kind in 0..3) {
+            val random = Random(2000 + kind)
+            val sorted = listOf(glyph(random, 5, 9), glyph(random, 9, 9), glyph(random, 8, 13), glyph(random, 17, 13), glyph(random, 19, 13))
+            // Tables B.3 and B.5, and the custom ones, take steps down too.
+            val symbols = if (kind == 0) sorted else listOf(sorted[4], sorted[2], sorted[3], sorted[1], sorted[0])
+            val tables = when (kind) {
+                0 -> Jbig2Writer.DictionaryTables()
+                1 -> Jbig2Writer.DictionaryTables(1, 1)
+                2 -> Jbig2Writer.DictionaryTables(1, 0)
+                else -> Jbig2Writer.DictionaryTables(3, 3, 1, listOf(SIGNED, SIGNED_OOB, SIZES))
+            }
+            val inOrder = if (kind == 2) symbols.sortedWith(compareBy({ -it.h }, { it.w })) else symbols
+            var stream = Jbig2Writer.pageInfo(100, 40)
+            for ((k, table) in tables.custom.withIndex()) stream += Jbig2Writer.tableSegment(1 + k, table)
+            stream += Jbig2Writer.plainDictionary(5, inOrder, tables, mmr = kind != 1, refs = tables.custom.indices.map { 1 + it }) +
+                Jbig2Writer.textRegionSegment(6, listOf(5), 100, 40, inOrder, grid(5))
+            // jbig2dec 0.20 refuses these code tables.
+            val readers = Jbig2Reader.entries.toSet() - setOfNotNull(Jbig2Reader.Jbig2dec.takeIf { kind == 3 })
+            add(Jbig2Fixture("Huffman dictionary ${listOf("B.4, B.2, MMR", "B.5, B.3", "B.5, B.2, MMR", "custom tables, MMR")[kind]}", stream, 100, 40, Jbig2Writer.page(100, 40, inOrder, grid(5)), readers = readers))
+        }
+    }
+
+    /** Pattern dictionaries and halftone regions: every template and MMR, upright and turned grids, skipped cells, every operator. */
+    fun halftones(): List<Jbig2Fixture> = List(6) { n ->
+        val random = Random(3000 + n)
+        val mmr = n >= 4
+        val template = n % 4
+        val patterns = List(if (n == 1) 16 else 10) { glyph(random, 6, 5) }
+        val turned = n % 2 == 1
+        // A turned grid starts below the region's top and runs up to the right. All but the third cross every edge.
+        val grid = when {
+            turned -> Jbig2Writer.Grid(15, 14, -2100, 3000, 1400, 450)
+            n == 2 -> Jbig2Writer.Grid(14, 13, 0, 300, 6 * 256, 0)
+            else -> Jbig2Writer.Grid(14, 13, -700, -300, 6 * 256, 128)
+        }
+        val values = IntArray(grid.w * grid.h) { (it % grid.w * 2 / 3 + random.nextInt(2)) % patterns.size }
+        val op = listOf(Jbig2Writer.OR, Jbig2Writer.XOR, Jbig2Writer.REPLACE, Jbig2Writer.XNOR, Jbig2Writer.AND, Jbig2Writer.XOR)[n]
+        val black = op == Jbig2Writer.AND || n == 3
+        val stream = Jbig2Writer.pageInfo(90, 75) + Jbig2Writer.patternDictionary(1, patterns, template, mmr) +
+            Jbig2Writer.halftoneRegion(2, listOf(1), 77, 61, 8, 6, grid, values, patterns, template, mmr, skip = !mmr && turned, op, black)
+        val expected = Glyph(90, 75, IntArray(90 * 75))
+        Jbig2Writer.compose(expected, Jbig2Writer.drawHalftone(77, 61, grid, values, patterns, op, black), 8, 6, Jbig2Writer.OR)
+        // jbig2dec 0.20 fills a black halftone region with the byte 1. poppler 24.02 draws the cells that
+        // cross the left edge of the region wrong.
+        val readers = Jbig2Reader.entries - setOfNotNull(Jbig2Reader.Jbig2dec.takeIf { black }, Jbig2Reader.Poppler.takeIf { n != 2 })
+        Jbig2Fixture("halftone $n, ${if (mmr) "MMR" else "template $template"}", stream, 90, 75, Jbig2Writer.packed(expected), readers = readers.toSet())
+    }
+
+    /** Pages of unknown height, whose stripes say how far they reach: white, and black with a last stripe that nothing is drawn on. */
+    fun stripedPages(): List<Jbig2Fixture> = listOf(false, true).map { black ->
+        val random = Random(4000)
+        var stream = Jbig2Writer.pageInfo(90, -1, black, stripe = 30)
+        val height = if (black) 100 else 90
+        val expected = Glyph(90, height, IntArray(90 * height) { if (black) 1 else 0 })
+        for (k in 0 until 3) {
+            val stripe = boxes(random, 90, 30)
+            stream += Jbig2Writer.genericRegion(2 * k + 1, Jbig2Writer.GENERIC_REGION, stripe, 0, 30 * k, Jbig2Writer.XOR) + Jbig2Writer.endOfStripe(2 * k + 2, 30 * k + 29)
+            Jbig2Writer.compose(expected, stripe, 0, 30 * k, Jbig2Writer.XOR)
+        }
+        if (black) stream += Jbig2Writer.endOfStripe(7, 99)
+        // poppler 24.02 leaves the rows of the empty stripe white, and jbig2dec 0.20 leaves them out.
+        val readers = if (black) setOf(Jbig2Reader.PDFium) else Jbig2Reader.entries.toSet()
+        Jbig2Fixture("a ${if (black) "black" else "white"} page of unknown height", stream, 90, height, Jbig2Writer.packed(expected), readers = readers)
+    }
+
     val all: List<Jbig2Fixture> by lazy {
         List(4) { sharedContexts(it) } + sharedRefinementContexts(false) + sharedRefinementContexts(true) + oneSymbol() + intermediateRegions() + refinementRegions() +
-            extendedTemplate() + huffmanRefinement()
+            extendedTemplate() + huffmanRefinement() + genericRegions() +
+            listOf(false, true).flatMap { huffman -> List(8) { textRegion(it % 4, it >= 4, huffman) } } +
+            textRegion(Jbig2Writer.BOTTOM_LEFT, false, huffman = true, custom = true) + huffmanDictionaries() + halftones() + stripedPages()
     }
 }

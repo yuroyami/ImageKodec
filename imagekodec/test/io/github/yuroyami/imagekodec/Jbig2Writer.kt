@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.codec.CcittFax
+import io.github.yuroyami.imagekodec.codec.CcittOptions
 import io.github.yuroyami.imagekodec.codec.MqEncoder
 
 /**
@@ -161,7 +163,12 @@ internal object Jbig2Writer {
             }
             if (ltp == 1 || skip != null && skip[x, y] == 1) continue
             var context = 0
-            for (k in 0 until layout.size / 2) context = context or (g[x + layout[2 * k], y + layout[2 * k + 1]] shl k)
+            for (k in 0 until layout.size / 2) {
+                val dx = layout[2 * k]
+                val dy = layout[2 * k + 1]
+                // A decoder has 0 where it has not come yet, which only a damaged adaptive pixel names.
+                if (dy < 0 || dy == 0 && dx < 0) context = context or (g[x + dx, y + dy] shl k)
+            }
             mq.encode(cx, context, g[x, y])
         }
     }
@@ -348,41 +355,168 @@ internal object Jbig2Writer {
 
     /** A segment header (7.2) with one-byte numbers, then [body]; [length] overrides the data length. */
     fun segment(number: Int, type: Int, refs: List<Int>, body: ByteArray, page: Int = 1, length: Long = body.size.toLong()): ByteArray =
-        be(number.toLong(), 4) + byteArrayOf(type.toByte(), (refs.size shl 5).toByte()) +
+        be(number.toLong(), 4) + type.toByte() +
+            // More than four references take the long form (7.2.4), with a retention bit for each and for the segment.
+            (if (refs.size <= 4) byteArrayOf((refs.size shl 5).toByte()) else be(0xE0000000L or refs.size.toLong(), 4) + ByteArray(refs.size / 8 + 1)) +
             refs.map { it.toByte() }.toByteArray() + byteArrayOf(page.toByte()) + be(length, 4) + body
 
-    fun pageInfo(width: Int, height: Int): ByteArray =
-        segment(0, 48, emptyList(), be(width.toLong(), 4) + be(height.toLong(), 4) + ByteArray(8) + byteArrayOf(0, 0, 0))
+    /**
+     * The page information (7.4.8), white or [black] before anything is drawn. A [height] of -1 is
+     * unknown until the last [endOfStripe], and [stripe] is the height of the tallest stripe.
+     */
+    fun pageInfo(width: Int, height: Int, black: Boolean = false, stripe: Int = 0): ByteArray = segment(
+        0, 48, emptyList(),
+        be(width.toLong(), 4) + be(height.toLong(), 4) + ByteArray(8) + byteArrayOf(if (black) 4 else 0) +
+            be(if (stripe > 0) 0x8000L or stripe.toLong() else 0L, 2),
+    )
+
+    /** The end of a stripe whose last row is [y] (7.4.10). */
+    fun endOfStripe(number: Int, y: Int): ByteArray = segment(number, 50, emptyList(), be(y.toLong(), 4))
+
+    /** [g] in the T.6 coding that MMR bitmaps have (6.2.6), with an EOFB when [endOfBlock]. */
+    private fun mmr(g: Glyph, endOfBlock: Boolean): ByteArray {
+        val rows = ByteArray((g.w + 7) / 8 * g.h)
+        for (y in 0 until g.h) for (x in 0 until g.w) {
+            val at = y * ((g.w + 7) / 8) + x / 8
+            if (g[x, y] == 1) rows[at] = (rows[at].toInt() or (0x80 ushr (x % 8))).toByte()
+        }
+        return CcittFax.encode(rows, -1, CcittOptions(g.w, g.h, endOfBlock, blackIs1 = true, encodedByteAlign = false, endOfLine = false))
+    }
+
+    /** The code table segment [number] (7.4.13, B.2) of [table], whose ranges must follow each other. */
+    fun tableSegment(number: Int, table: Table): ByteArray {
+        val low = table.lines[2]
+        val last = table.lower - 1
+        val high = table.lines[3 * last + 2] + (1 shl table.lines[3 * last + 1])
+        val out = Bits()
+        // Prefix lengths of 4 bits (HTPS) and range lengths of 4 (HTRS).
+        out.put((if (table.oob) 1 else 0) or (3 shl 1) or (3 shl 4), 8)
+        out.put(low, 32)
+        out.put(high, 32)
+        var next = low
+        for (i in 0..last) {
+            check(table.lines[3 * i + 2] == next) { "a gap before line $i" }
+            next += 1 shl table.lines[3 * i + 1]
+            out.put(table.lines[3 * i], 4)
+            out.put(table.lines[3 * i + 1], 4)
+        }
+        for (i in table.lower until table.n) out.put(table.lines[3 * i], 4)
+        return segment(number, 53, emptyList(), out.toByteArray())
+    }
+
+    /**
+     * The tables a Huffman symbol dictionary chooses for its heights, widths and bitmap sizes
+     * (7.4.2.1.6): 0 and 1 are the standard ones, 3 (1 for [size]) the next of [custom].
+     */
+    class DictionaryTables(val height: Int = 0, val width: Int = 0, val size: Int = 0, val custom: List<Table> = emptyList())
 
     /**
      * Symbol dictionary [number] (7.4.2) of [glyphs], Huffman coded without refinement: a height class
-     * for each height, its widths in increasing order, each class a collective bitmap stored
-     * uncompressed (BMSIZE 0), and every glyph exported unless [exportRuns] and the count [exported] say
-     * otherwise. The glyphs must come in that order.
+     * for each run of glyphs of one height, each class a collective bitmap, stored uncompressed
+     * (BMSIZE 0) or with [mmr], and every glyph exported unless [exportRuns] and the count [exported] say
+     * otherwise. Tables B.2 and B.4 have no codes for a
+     * negative step, so with them the glyphs must come by height, then width.
      */
     fun plainDictionary(
-        number: Int, glyphs: List<Glyph>, exportRuns: List<Int> = listOf(0, glyphs.size), exported: Int = glyphs.size,
+        number: Int, glyphs: List<Glyph>, tables: DictionaryTables = DictionaryTables(), mmr: Boolean = false, refs: List<Int> = emptyList(),
+        exportRuns: List<Int> = listOf(0, glyphs.size), exported: Int = glyphs.size,
     ): ByteArray {
-        check(glyphs == glyphs.sortedWith(compareBy({ it.h }, { it.w }))) { "glyphs must come by height, then width" }
+        val custom = tables.custom.iterator()
+        val heights = when (tables.height) { 0 -> B4; 1 -> STANDARD[4]; else -> custom.next() }
+        val widths = when (tables.width) { 0 -> B2; 1 -> STANDARD[2]; else -> custom.next() }
+        val sizes = if (tables.size == 0) B1 else custom.next()
         val out = Bits()
         var height = 0
-        for (h in glyphs.map { it.h }.distinct()) {
-            val group = glyphs.filter { it.h == h }
-            B4.put(out, h - height)
+        var from = 0
+        while (from < glyphs.size) {
+            val h = glyphs[from].h
+            val group = glyphs.drop(from).takeWhile { it.h == h }
+            from += group.size
+            heights.put(out, h - height)
             height = h
             var width = 0
-            for (g in group) { B2.put(out, g.w - width); width = g.w }
-            B2.put(out, null)
-            B1.put(out, 0)
-            out.align()
-            for (y in 0 until h) {
-                val row = Bits()
-                for (g in group) for (x in 0 until g.w) row.put(g[x, y], 1)
-                out.raw(row.toByteArray())
+            for (g in group) { widths.put(out, g.w - width); width = g.w }
+            widths.put(out, null)
+            val total = group.sumOf { it.w }
+            val collective = Glyph(total, h, IntArray(total * h))
+            var x = 0
+            for (g in group) { compose(collective, g, x, 0, REPLACE); x += g.w }
+            if (mmr) {
+                val data = mmr(collective, endOfBlock = false)
+                sizes.put(out, data.size)
+                out.raw(data)
+            } else {
+                sizes.put(out, 0)
+                out.align()
+                for (y in 0 until h) {
+                    for (i in 0 until total) out.put(collective[i, y], 1)
+                    out.align()
+                }
             }
         }
         for (run in exportRuns) B1.put(out, run)
-        return segment(number, 0, emptyList(), be(0x0001, 2) + be(exported.toLong(), 4) + be(glyphs.size.toLong(), 4) + out.toByteArray())
+        val flags = 1 or (tables.height shl 2) or (tables.width shl 4) or (tables.size shl 6)
+        return segment(number, 0, refs, be(flags.toLong(), 2) + be(exported.toLong(), 4) + be(glyphs.size.toLong(), 4) + out.toByteArray())
+    }
+
+    /** Pattern dictionary [number] (7.4.5) of [patterns], all of one size, coded with [template] or MMR. */
+    fun patternDictionary(number: Int, patterns: List<Glyph>, template: Int, mmr: Boolean): ByteArray {
+        val w = patterns[0].w
+        val h = patterns[0].h
+        val collective = Glyph(w * patterns.size, h, IntArray(w * patterns.size * h))
+        for ((i, p) in patterns.withIndex()) compose(collective, p, i * w, 0, REPLACE)
+        val body = if (mmr) mmr(collective, endOfBlock = false) else {
+            // Table 27: the first adaptive pixel is the one a pattern to the left, the rest are nominal.
+            val at = nominalAt(template).also { it[0] = -w; it[1] = 0 }
+            MqEncoder().also { generic(it, IntArray(1 shl 16), collective, template, at) }.finish()
+        }
+        val flags = (if (mmr) 1 else 0) or (template shl 1)
+        return segment(number, 16, emptyList(), byteArrayOf(flags.toByte(), w.toByte(), h.toByte()) + be(patterns.size - 1L, 4) + body)
+    }
+
+    /** The grid of a halftone region (7.4.5.1.2 and 7.4.5.1.3): [w] by [h] cells from ([x], [y]) along ([rx], [ry]), in 256ths of a pixel. */
+    class Grid(val w: Int, val h: Int, val x: Int, val y: Int, val rx: Int, val ry: Int) {
+        fun left(m: Int, n: Int): Int = (x + m * ry + n * rx) shr 8
+        fun top(m: Int, n: Int): Int = (y + m * rx - n * ry) shr 8
+    }
+
+    /**
+     * An immediate halftone region (7.4.5) of [width] by [height] at ([x], [y]), with pattern
+     * [values] of [patterns] on its [grid], drawn with [op] on a [black] or white region, which goes on
+     * the page with OR. With [skip], cells that miss the region are not coded (6.6.5.1).
+     */
+    fun halftoneRegion(
+        number: Int, refs: List<Int>, width: Int, height: Int, x: Int, y: Int, grid: Grid, values: IntArray, patterns: List<Glyph>,
+        template: Int, mmr: Boolean, skip: Boolean, op: Int, black: Boolean,
+    ): ByteArray {
+        val skipped = Glyph(grid.w, grid.h, IntArray(grid.w * grid.h) { i ->
+            val left = grid.left(i / grid.w, i % grid.w)
+            val top = grid.top(i / grid.w, i % grid.w)
+            if (skip && (left + patterns[0].w <= 0 || left >= width || top + patterns[0].h <= 0 || top >= height)) 1 else 0
+        })
+        val bits = ceilLog2(patterns.size)
+        val mq = MqEncoder()
+        val cx = IntArray(1 shl 16)
+        var body = ByteArray(0)
+        for (j in bits - 1 downTo 0) {
+            // Annex C.5: each plane is coded as its difference from the one above it.
+            val plane = Glyph(grid.w, grid.h, IntArray(values.size) { i -> if (skipped.bits[i] == 1) 0 else ((values[i] shr j) xor (values[i] shr (j + 1))) and 1 })
+            if (mmr) body += mmr(plane, endOfBlock = true) else generic(mq, cx, plane, template, nominalAt(template), skip = skipped)
+        }
+        if (!mmr) body = mq.finish()
+        val flags = (if (mmr) 1 else 0) or (template shl 1) or (if (skip) 8 else 0) or (op shl 4) or (if (black) 0x80 else 0)
+        return segment(
+            number, 22, refs,
+            regionInfo(width, height, x, y, OR) + byteArrayOf(flags.toByte()) + be(grid.w.toLong(), 4) + be(grid.h.toLong(), 4) +
+                be(grid.x.toLong(), 4) + be(grid.y.toLong(), 4) + be(grid.rx.toLong(), 2) + be(grid.ry.toLong(), 2) + body,
+        )
+    }
+
+    /** The region that [halftoneRegion] codes, as its cells draw it. */
+    fun drawHalftone(width: Int, height: Int, grid: Grid, values: IntArray, patterns: List<Glyph>, op: Int, black: Boolean): Glyph {
+        val region = Glyph(width, height, IntArray(width * height) { if (black) 1 else 0 })
+        for (i in values.indices) compose(region, patterns[values[i]], grid.left(i / grid.w, i % grid.w), grid.top(i / grid.w, i % grid.w), op)
+        return region
     }
 
     /** Flags of a symbol dictionary that starts with, or keeps, its bitmap coding contexts (7.4.2.1.1). */

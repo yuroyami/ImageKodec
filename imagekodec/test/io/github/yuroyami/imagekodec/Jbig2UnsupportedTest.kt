@@ -81,6 +81,8 @@ class Jbig2UnsupportedTest {
             "more symbols than the data holds" to dictionary(0, 1000, ByteArray(8)),
             "a symbol that refines itself" to symbols + refinesItself,
             "a code table cut off" to Jbig2Writer.segment(2, 53, emptyList(), byteArrayOf(0x42) + beBytes(0) + beBytes(100)),
+            "a code table with lines of 2^64 values" to
+                Jbig2Writer.segment(2, 53, emptyList(), byteArrayOf(0x7E) + beBytes(0) + beBytes(100) + ByteArray(204) { if (it % 2 == 0) 8 else 64 }),
         )) {
             assertFailsWith<ImageDecodeException>(name) { Jbig2Decoder.decodeChecked(page() + segments, null, 8, 2) }
             assertNull(Jbig2Decoder.decode(page() + segments, null, 8, 2), name)
