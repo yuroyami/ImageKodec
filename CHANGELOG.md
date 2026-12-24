@@ -56,6 +56,8 @@ reviewable in the diff.
   rows above the damage. Group 3 with EOL codes goes on at the next EOL and repeats the last good row
   in place of a lost one. `CcittFax.decodeStrict`, which is new, refuses such data as before. TIFF
   files still refuse it (#203).
+- `encodeGif` takes a seventh of the CPU time for a photo of 2000 by 1500 pixels, and 81 MiB of memory
+  where it took 3.3 GiB. The palette is the same (#289).
 - `Jbig2Decoder` takes about a third of the time for generic and refinement regions, and half the
   memory for a page that is one region (#265).
 - A TIFF whose tiles are far larger than the file could fill is refused before a tile is unpacked, by the

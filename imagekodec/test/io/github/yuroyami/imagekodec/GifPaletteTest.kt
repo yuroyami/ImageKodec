@@ -63,6 +63,29 @@ class GifPaletteTest {
         }
     }
 
+    /** The palettes of the median cut that sorted a list of the colours, which the faster one has to give (#289). */
+    @Test
+    fun theMedianCutOfPhotosIsUnchanged() {
+        val expected = mapOf(
+            "landscape" to 0x45bb7d0bL, "portrait" to 0xd7febe64L, "foliage" to 0x274e18ffL,
+            "city" to 0x61df198dL, "night" to 0x86bc5658L, "bokeh" to 0x7234975aL,
+        )
+        assertEquals(expected.keys, PhotoScenes.all().map { it.name }.toSet())
+        for (scene in PhotoScenes.all()) {
+            val gif = ImageKodec.encodeGif(scene.bitmap, dither = false)
+            assertEquals(expected[scene.name], crc32(gif, 13, 768), scene.name)
+        }
+    }
+
+    private fun crc32(data: ByteArray, from: Int, length: Int): Long {
+        var crc = -1
+        for (i in from until from + length) {
+            crc = crc xor (data[i].toInt() and 0xFF)
+            repeat(8) { crc = (crc ushr 1) xor (0xEDB88320.toInt() and -(crc and 1)) }
+        }
+        return crc.inv().toLong() and 0xFFFFFFFFL
+    }
+
     @Test
     fun aRampWithOneClearPixelLosesOneShadeAtMost() {
         // 256 grays and the transparent index are one entry too many, so two grays share one.

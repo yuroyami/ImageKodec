@@ -199,35 +199,30 @@ internal object GifEncoder {
         val transparentIndex: Int,      // -1 when no frame needs transparency
         val tableBits: Int,             // log2 of the padded table size, 1..8
         val exact: Boolean,             // true when no colour was approximated
-        val exactLookup: HashMap<Int, Int>?,
     ) {
-        val nearest: NearestEntry by lazy(LazyThreadSafetyMode.NONE) { NearestEntry(palette) }
+        val nearest = NearestEntry(palette)
     }
 
     private fun quantise(frames: List<KiteBitmap>): Quantised {
         var needsTransparent = false
-        val histogram = HashMap<Int, Int>()
+        val histogram = ColourCounts()
         for (frame in frames) {
             for (p in frame.argb) {
-                if ((p ushr 24) < TRANSPARENT_CUTOFF) {
-                    needsTransparent = true
-                } else {
-                    val rgb = p and 0x00FFFFFF
-                    histogram[rgb] = (histogram[rgb] ?: 0) + 1
-                }
+                if ((p ushr 24) < TRANSPARENT_CUTOFF) needsTransparent = true else histogram.add(p and 0x00FFFFFF)
             }
         }
         // An all-transparent image still needs one colour so the table is legal.
-        if (histogram.isEmpty()) histogram[0] = 1
+        if (histogram.size == 0) histogram.add(0)
 
         val budget = if (needsTransparent) 255 else 256
         val exact = histogram.size <= budget
+        histogram.pack()
 
         val palette: IntArray = if (exact) {
             // Sorted so the same input always produces the same file.
-            histogram.keys.sorted().toIntArray()
+            histogram.colours.copyOf(histogram.size).apply { sort() }
         } else {
-            medianCut(histogram, budget)
+            medianCut(histogram.colours, histogram.counts, histogram.size, budget)
         }
 
         val transparentIndex = if (needsTransparent) palette.size else -1
@@ -238,25 +233,72 @@ internal object GifEncoder {
         while ((1 shl bits) < used) bits++
         if (bits > 8) bits = 8
 
-        val lookup = if (exact) {
-            HashMap<Int, Int>(palette.size * 2).apply {
-                for (i in palette.indices) put(palette[i], i)
-            }
-        } else null
-
-        return Quantised(palette, transparentIndex, bits, exact, lookup)
+        return Quantised(palette, transparentIndex, bits, exact)
     }
 
     /**
-     * Heckbert median cut. Boxes hold a slice of the distinct-colour list; the box
-     * with the longest channel range is split at the median of that channel until
-     * the budget is met or no box can be split further. Each surviving box
-     * contributes its pixel-count-weighted mean colour.
+     * How many pixels have each colour, in an open-addressing table of two arrays: a photo has a
+     * colour of its own for most pixels, and a map would box every one of them (#289).
      */
-    private fun medianCut(histogram: HashMap<Int, Int>, budget: Int): IntArray {
-        val colors = histogram.keys.sorted().toIntArray()
-        val counts = IntArray(colors.size) { histogram[colors[it]]!! }
+    private class ColourCounts {
+        var colours = IntArray(1 shl 10)
+            private set
+        var counts = IntArray(1 shl 10)             // 0 marks a free slot
+            private set
+        var size = 0
+            private set
 
+        fun add(rgb: Int) {
+            val slot = slotOf(rgb)
+            if (counts[slot] > 0) {
+                if (counts[slot] < Int.MAX_VALUE) counts[slot]++
+                return
+            }
+            colours[slot] = rgb
+            counts[slot] = 1
+            size++
+            if (size > colours.size / 4 * 3) grow()
+        }
+
+        private fun slotOf(rgb: Int): Int {
+            // Fibonacci hashing: the top bits of the product depend on every bit of the colour.
+            var slot = (rgb * -0x61C88647) ushr (32 - colours.size.countTrailingZeroBits())
+            while (counts[slot] != 0 && colours[slot] != rgb) slot = (slot + 1) and (colours.size - 1)
+            return slot
+        }
+
+        private fun grow() {
+            val oldColours = colours
+            val oldCounts = counts
+            colours = IntArray(oldColours.size * 2)
+            counts = IntArray(oldColours.size * 2)
+            for (i in oldColours.indices) {
+                if (oldCounts[i] == 0) continue
+                val slot = slotOf(oldColours[i])
+                colours[slot] = oldColours[i]
+                counts[slot] = oldCounts[i]
+            }
+        }
+
+        /** Moves the [size] entries to the front of both arrays. Nothing can be added after that. */
+        fun pack() {
+            var to = 0
+            for (i in counts.indices) {
+                if (counts[i] == 0) continue
+                colours[to] = colours[i]
+                counts[to] = counts[i]
+                to++
+            }
+        }
+    }
+
+    /**
+     * Heckbert median cut of the first [size] of [colors], which are distinct and [counts] pixels
+     * each; it reorders both arrays. Boxes hold a slice of the list; the box with the longest channel
+     * range is split at the median of that channel until the budget is met or no box can be split
+     * further. Each surviving box contributes its pixel-count-weighted mean colour.
+     */
+    private fun medianCut(colors: IntArray, counts: IntArray, size: Int, budget: Int): IntArray {
         class Box(var from: Int, var to: Int) {          // [from, to)
             var rMin = 0; var rMax = 0
             var gMin = 0; var gMax = 0
@@ -290,7 +332,7 @@ internal object GifEncoder {
         }
 
         val boxes = ArrayList<Box>(budget)
-        boxes.add(Box(0, colors.size).also { it.measure() })
+        boxes.add(Box(0, size).also { it.measure() })
 
         while (boxes.size < budget) {
             // Split the box that is both splittable and widest; ties go to the one
@@ -306,27 +348,7 @@ internal object GifEncoder {
             }
             val box = best ?: break
 
-            // Sort this slice by the longest axis, then cut at the pixel median.
-            val axis = box.axis()
-            val slice = colors.copyOfRange(box.from, box.to)
-            val sliceCounts = IntArray(slice.size) { counts[box.from + it] }
-            val order = slice.indices.sortedWith(
-                compareBy({ channel(slice[it], axis) }, { slice[it] }),
-            )
-            for (i in order.indices) {
-                colors[box.from + i] = slice[order[i]]
-                counts[box.from + i] = sliceCounts[order[i]]
-            }
-
-            // Cut where the running pixel count crosses half the box: the median by
-            // pixels, not by distinct colours, so a big flat area keeps its own box.
-            var acc = 0L
-            var cut = box.to - 1
-            for (i in box.from until box.to - 1) {
-                acc += counts[i]
-                if (acc * 2 >= box.pixels) { cut = i + 1; break }
-            }
-
+            val cut = split(colors, counts, box.from, box.to, box.axis(), box.pixels)
             val right = Box(cut, box.to)
             box.to = cut
             box.measure()
@@ -353,10 +375,49 @@ internal object GifEncoder {
         }
     }
 
-    private fun channel(color: Int, axis: Int): Int = when (axis) {
-        0 -> (color ushr 16) and 0xFF
-        1 -> (color ushr 8) and 0xFF
-        else -> color and 0xFF
+    /**
+     * Parts a slice of [colors] at the pixel median of channel [axis] and gives the start of the upper
+     * part: the median by pixels, not by distinct colours, so a big flat area keeps its own box.
+     * Colours of equal channel value part by the rest of the colour, so the parts do not depend on the
+     * order of the slice. The median is found a byte at a time from counts of 256 values, which costs
+     * three passes where a sort takes the logarithm of the slice.
+     */
+    private fun split(colors: IntArray, counts: IntArray, from: Int, to: Int, axis: Int, pixels: Long): Int {
+        val weights = LongArray(256)
+        var median = 0                              // its leading bytes, one more after each pass
+        var below = 0L                              // the pixels of every key under it
+        for (shift in 16 downTo 0 step 8) {
+            weights.fill(0)
+            for (i in from until to) {
+                val k = key(colors[i], axis)
+                if (k ushr (shift + 8) == median) weights[(k ushr shift) and 0xFF] += counts[i].toLong()
+            }
+            var v = 0
+            while ((below + weights[v]) * 2 < pixels) below += weights[v++]
+            median = (median shl 8) or v
+        }
+
+        var low = from
+        var high = to - 1
+        while (low <= high) {
+            if (key(colors[low], axis) <= median) low++ else swap(colors, counts, low, high--)
+        }
+        if (low < to) return low
+        // The median is the last colour. The upper part cannot be empty, so it gets that one alone.
+        for (i in from until to) if (key(colors[i], axis) == median) swap(colors, counts, i, to - 1)
+        return to - 1
+    }
+
+    private fun swap(colors: IntArray, counts: IntArray, i: Int, j: Int) {
+        val color = colors[i]; colors[i] = colors[j]; colors[j] = color
+        val count = counts[i]; counts[i] = counts[j]; counts[j] = count
+    }
+
+    /** [color] with its channel [axis] moved to the top byte, the other two behind it in their order. */
+    private fun key(color: Int, axis: Int): Int = when (axis) {
+        0 -> color
+        1 -> ((color and 0xFF00) shl 8) or ((color ushr 8) and 0xFF00) or (color and 0xFF)
+        else -> ((color and 0xFF) shl 16) or (color ushr 8)
     }
 
     // --- pixel → index mapping ---------------------------------------------------
@@ -366,22 +427,9 @@ internal object GifEncoder {
         val h = frame.height
         val out = ByteArray(w * h)
 
-        if (quant.exact) {
-            // Every colour is in the table, so this is a lookup, not a search.
-            val lookup = quant.exactLookup!!
-            for (i in out.indices) {
-                val p = frame.argb[i]
-                out[i] = if ((p ushr 24) < TRANSPARENT_CUTOFF && quant.transparentIndex >= 0) {
-                    quant.transparentIndex.toByte()
-                } else {
-                    (lookup[p and 0x00FFFFFF] ?: 0).toByte()
-                }
-            }
-            return out
-        }
-
         val nearest = quant.nearest
-        if (!dither) {
+        // An exact table has no error to spread, and each colour finds itself in it.
+        if (!dither || quant.exact) {
             for (i in out.indices) {
                 val p = frame.argb[i]
                 out[i] = if ((p ushr 24) < TRANSPARENT_CUTOFF && quant.transparentIndex >= 0) {
