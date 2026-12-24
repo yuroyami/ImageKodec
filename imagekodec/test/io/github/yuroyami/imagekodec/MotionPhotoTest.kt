@@ -137,6 +137,26 @@ class MotionPhotoTest {
         assertNull(ImageKodec.motionPhoto(lying))
     }
 
+    /** An Ultra HDR photo as [ImageKodec.encodeJpeg] writes it: the MPF segment first, then the gain map after the image. */
+    private fun ultraHdr(): ByteArray {
+        val gray = KiteBitmap(16, 16, IntArray(256) { 0xFF808080.toInt() })
+        val gainMap = ImageKodec.encodeJpeg(gray, 90, ImageMetadata(xmp = """<x hdrgm:Version="1.0" hdrgm:GainMapMax="2"/>"""))
+        val main = KiteBitmap(64, 64, IntArray(4096) { 0xFF000000.toInt() or (it * 40503 and 0xFFFFFF) })
+        return ImageKodec.encodeJpeg(main, 90, ImageMetadata(gainMap = GainMap(gainMap)))
+    }
+
+    @Test
+    fun the_gain_map_of_a_samsung_photo_stays() {
+        val photo = ultraHdr()
+        val index = "SEFH".encodeToByteArray() + ByteArray(20) + byteArrayOf(24, 0, 0, 0) + "SEFT".encodeToByteArray()
+        val file = photo + "MotionPhoto_Data".encodeToByteArray() + ByteArray(500) { 7 } + index
+        val info = assertNotNull(ImageKodec.motionPhoto(file))
+        assertEquals(MotionPhotoInfo.Format.SAMSUNG, info.format)
+        assertEquals(photo.size + 16, info.videoOffset)
+        assertEquals(500, info.videoLength)
+        assertContentEquals(photo, ImageKodec.removeMotion(file))
+    }
+
     @Test
     fun a_photo_without_a_video_comes_back_as_it_is() {
         val still = ImageKodec.encodeJpeg(bitmap, 90)

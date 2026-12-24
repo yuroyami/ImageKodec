@@ -357,7 +357,7 @@ val info = ImageKodec.motionPhoto(photo)          // null for a photo with no vi
 val still = ImageKodec.removeMotion(photo)        // the photo, the video and its XMP item gone
 ```
 
-The still keeps every byte of the photo up to the video. In its XMP, `GCamera:MotionPhoto` becomes 0, and the video's directory item and the older MicroVideo fields go. A gain map item and its bytes stay. A Samsung file is cut at the end of its JPEG, with its trailer. The still decodes to the same pixels.
+The still keeps every byte of the photo up to the video. In its XMP, `GCamera:MotionPhoto` becomes 0, and the video's directory item and the older MicroVideo fields go. A gain map item and its bytes stay. A Samsung file is cut after its JPEG and any gain map, with its trailer. The still decodes to the same pixels.
 
 ## Making a JPEG smaller without touching its pixels
 

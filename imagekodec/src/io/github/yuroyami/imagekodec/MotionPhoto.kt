@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.codec.UltraHdr
 import io.github.yuroyami.imagekodec.codec.avif.AvifContainer
 
 /**
@@ -152,11 +153,12 @@ internal object MotionPhoto {
                 }
             }
         }
-        // A Samsung file: the video follows the marker, after the end of the JPEG.
-        val marker = indexOf(data, SAMSUNG_MARKER, end)
+        // A Samsung file: the video follows the marker, in a trailer after the photo.
+        val photoEnd = maxOf(end, UltraHdr.imagesEnd(data))
+        val marker = indexOf(data, SAMSUNG_MARKER, photoEnd)
         if (marker < 0) return null
         val start = marker + SAMSUNG_MARKER.size
-        val trailer = samsungIndexStart(data, end)
+        val trailer = samsungIndexStart(data, photoEnd)
         val stop = if (trailer in start..data.size) trailer else data.size
         if (stop <= start) return null
         return MotionPhotoInfo(start, stop - start, MotionPhotoInfo.Format.SAMSUNG)
@@ -213,7 +215,8 @@ internal object MotionPhoto {
             return data.copyOfRange(0, box[0])
         }
         return when (info.format) {
-            MotionPhotoInfo.Format.SAMSUNG -> data.copyOfRange(0, jpegEnd(data) ?: info.videoOffset)
+            // The images of the MPF segment, a gain map for one, belong to the photo and not to the trailer (#278).
+            MotionPhotoInfo.Format.SAMSUNG -> data.copyOfRange(0, maxOf(jpegEnd(data) ?: info.videoOffset, UltraHdr.imagesEnd(data)))
             else -> {
                 val still = data.copyOfRange(0, info.videoOffset)
                 rewriteXmp(still) { xmp -> stillXmp(xmp) }

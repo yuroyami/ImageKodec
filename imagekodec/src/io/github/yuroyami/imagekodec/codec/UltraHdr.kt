@@ -94,6 +94,17 @@ internal object UltraHdr {
         return out
     }
 
+    /** Where the last image that the MPF segment of [data] lists ends, or 0 when it lists none after the first. */
+    fun imagesEnd(data: ByteArray): Int {
+        val mpf = segments(data).firstOrNull { it.marker == 0xE2 && startsWith(data, it.body, it.end, MPF) } ?: return 0
+        val tiff = mpf.body + MPF.size
+        return entries(data, tiff, mpf.end).drop(1).maxOfOrNull { (offset, size) ->
+            val from = tiff + offset
+            val fits = offset > 0 && size > 4 && from + size <= data.size
+            if (fits && u16(data, from.toInt()) == 0xFFD8) (from + size).toInt() else 0
+        } ?: 0
+    }
+
     /** Where each 16-byte MP Entry of the TIFF structure at [tiff] starts. */
     private fun entryPositions(data: ByteArray, tiff: Int, end: Int): List<Int> {
         if (tiff + 8 > end) return emptyList()
