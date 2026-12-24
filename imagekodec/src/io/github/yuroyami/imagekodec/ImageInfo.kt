@@ -76,6 +76,8 @@ public enum class Orientation(public val exifValue: Int) {
  * @property hasAlpha the file declares an alpha channel or transparency. This is
  *   what the container says, not a pixel scan: an RGBA PNG whose pixels are all
  *   opaque still reports true. Use [KiteBitmap.hasTransparency] for the truth.
+ *   A GIF counts as transparent when a frame can leave a part of the screen clear:
+ *   by a transparent index, by covering less than the screen, or by a disposal.
  * @property frameCount number of animation frames; 1 for stills, and 1 for every
  *   page of a TIFF, whose pages are separate images rather than frames
  * @property loopCount total animation plays, normalized across formats: 0 = forever,

@@ -61,6 +61,7 @@ class ProbeTest {
         "static gif" to hex(GIF_STATIC_3X2),
         "animated gif" to hex(GIF_ANIM_2F),
         "transparent gif" to hex(GIF_TRANSPARENT),
+        "gif frame smaller than its screen" to GifFiles.gif(5, 4, listOf(GifFiles.Frame(1, 1, 2, 2, IntArray(4) { it }))),
         "jpeg" to ImageKodec.encodeJpeg(sampleBitmap(9, 5), quality = 80),
         "png roundtrip" to ImageKodec.encodePng(sampleBitmap(7, 3)),
         "bmp" to ImageKodec.encodeBmp(sampleBitmap(5, 4)),
@@ -116,7 +117,9 @@ class ProbeTest {
     fun anImageWithoutDeclaredAlphaDecodesOpaque() {
         // The decoder never invents transparency the header does not declare.
         for ((name, bytes) in allVectors()) {
-            if (!ImageKodec.probe(bytes).hasAlpha) assertFalse(ImageKodec.decode(bytes).hasTransparency(), "$name")
+            if (ImageKodec.probe(bytes).hasAlpha) continue
+            assertFalse(ImageKodec.decode(bytes).hasTransparency(), "$name")
+            for (frame in ImageKodec.decodeAnimation(bytes).frames) assertFalse(frame.bitmap.hasTransparency(), "$name, a frame")
         }
     }
 

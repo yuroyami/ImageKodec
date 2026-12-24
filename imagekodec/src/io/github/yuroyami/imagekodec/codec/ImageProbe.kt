@@ -221,12 +221,31 @@ internal object ImageProbe {
 
         var frames = 0
         var loops = 1L
-        var transparency = false
+        var alpha = false
+
+        // The part of the screen that is clear before the next frame: all of it at first, later what a
+        // disposal cleared. A frame that leaves some of it uncovered, or draws
+        // over it with a transparent index, shows clear pixels (#239). A transparent index over an
+        // opaque screen shows the frame before, so it declares nothing.
+        val screen = GifArea(0, 0, width, height)
+        var clear = screen
+        var disposal = 0
+        var transparentIndex = false
 
         walk@ while (r.remaining > 0) {
             when (r.u8()) {
                 0x2C -> {                                    // image descriptor
-                    r.skip(8)                                // left, top, width, height
+                    val left = r.u16le()
+                    val top = r.u16le()
+                    val frame = GifArea(left, top, left + r.u16le(), top + r.u16le()).within(screen)
+                    if (!clear.isEmpty && (transparentIndex || !frame.covers(clear))) alpha = true
+                    clear = when (disposal) {
+                        2 -> frame
+                        3 -> clear
+                        else -> GifArea(0, 0, 0, 0)
+                    }
+                    disposal = 0
+                    transparentIndex = false
                     val fPacked = r.u8()
                     if (fPacked and 0x80 != 0) r.skip(3 shl ((fPacked and 0x07) + 1))
                     r.skip(1)                                // LZW minimum code size
@@ -239,7 +258,8 @@ internal object ImageProbe {
                         val size = r.u8()
                         if (size >= 1) {
                             val flags = r.u8()
-                            if (flags and 0x01 != 0) transparency = true
+                            transparentIndex = flags and 0x01 != 0
+                            disposal = (flags ushr 2) and 0x07
                             r.skip(size - 1)
                         }
                         skipSubBlocks(r)
@@ -259,7 +279,7 @@ internal object ImageProbe {
             width = width,
             height = height,
             bitDepth = 8,
-            hasAlpha = transparency,
+            hasAlpha = alpha,
             frameCount = maxOf(1, frames),
             loopCount = loops,
             orientation = Orientation.Normal,
@@ -269,6 +289,17 @@ internal object ImageProbe {
             isDecodable = true,
             colorProfile = ColorChunks.profile(icc),
         ).also { it.colorChannels = 3 }
+    }
+
+    /** A rectangle of a GIF's screen, [right] and [bottom] outside it. */
+    private class GifArea(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        val isEmpty: Boolean get() = left >= right || top >= bottom
+
+        fun within(other: GifArea): GifArea =
+            GifArea(maxOf(left, other.left), maxOf(top, other.top), minOf(right, other.right), minOf(bottom, other.bottom))
+
+        fun covers(other: GifArea): Boolean =
+            left <= other.left && top <= other.top && right >= other.right && bottom >= other.bottom
     }
 
     private fun skipSubBlocks(r: ByteReader) {

@@ -158,6 +158,9 @@ reviewable in the diff.
   `UnsupportedImageException`, and `probe` gives the same reason (#256).
 - `decode16` keeps the clear pixels around a GIF frame that is smaller than the screen. Before, they
   became opaque black (#202).
+- `probe` reports `hasAlpha` for a GIF whose frames leave a part of the screen clear, because the first
+  frame is smaller than the screen or a disposal clears more than the next frame covers. A transparent
+  index that only shows an opaque frame before it no longer counts (#239).
 - `encodeGif` keeps the length of an animation. It rounds the running total of the delays, not each
   delay, and writes no delay below 20 ms, which players show as 100 ms. Before, a 75 fps animation
   played seven times too slow. `KiteFrame.delayMillis` now decides the delay, as in every other
