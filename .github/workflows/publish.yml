@@ -31,7 +31,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # The signing key goes to this toolchain, so nothing comes from the shared Actions cache:
+      # the wrapper downloads the toolchain and checks its hash (#228).
       - uses: ./.github/actions/setup
+        with:
+          cache: 'false'
 
       # settings.publishing.version of library.module-template.yaml, the version of every module.
       - name: Read the version

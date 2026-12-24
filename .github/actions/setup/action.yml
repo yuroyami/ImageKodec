@@ -3,6 +3,13 @@ description: >
   Restores the Kotlin Toolchain cache: the toolchain itself, its JDKs, Kotlin/Native, Node and the
   libraries the build downloads. Run actions/checkout first.
 
+inputs:
+  cache:
+    description: >
+      Set to false to restore nothing, so that the kotlin wrapper downloads the toolchain and checks
+      its hash. The release does this, because any job on main can write to the cache (#228).
+    default: 'true'
+
 outputs:
   cache-key:
     description: The key of the toolchain cache.
@@ -20,6 +27,7 @@ runs:
     # it, with actions/cache/save as its last step. The key has no commit in it, so the cache stays
     # until a version or the build changes.
     - id: toolchain
+      if: ${{ inputs.cache == 'true' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.os == 'macOS' && '~/Library/Caches/JetBrains/Kotlin' || '~/.cache/JetBrains/Kotlin' }}
