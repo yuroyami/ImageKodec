@@ -5,9 +5,18 @@ import io.github.yuroyami.imagekodec.codec.CcittOptions
 import io.github.yuroyami.imagekodec.codec.Jbig2Decoder
 import io.github.yuroyami.imagekodec.codec.JpegRepack
 import io.github.yuroyami.imagekodec.codec.JpxDecoder
+import io.github.yuroyami.imagekodec.codec.avif.Av1BitReader
+import io.github.yuroyami.imagekodec.codec.avif.Av1Decoder
+import io.github.yuroyami.imagekodec.codec.avif.Av1FrameHeader
+import io.github.yuroyami.imagekodec.codec.avif.Av1RefSlots
+import io.github.yuroyami.imagekodec.codec.avif.Av1SequenceHeader
+import io.github.yuroyami.imagekodec.codec.avif.AvifContainer
+import io.github.yuroyami.imagekodec.codec.avif.fourcc
+import io.github.yuroyami.imagekodec.codec.avif.fourccName
 import io.github.yuroyami.imagekodec.internal.flate.Zlib
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.test.fail
@@ -203,6 +212,8 @@ class FuzzTest {
         ),
         // AVIF from libavif: alpha, premultiplied 10-bit, a grid, a crop with orientation, 12-bit gray and a sequence (#41).
         *AvifFixtures.all.map { (name, data) -> "avif-$name" to data }.toTypedArray(),
+        // Overlay, identity and sample transform items, of inputs with transforms and alpha of their own (#255).
+        *HeifDerivedFiles.all.map { (name, data) -> "avif-$name" to data }.toTypedArray(),
         // Constant luminance and ICtCp, which convert through light (#189).
         "avif-constant-luminance" to AvifMatrixFixtures.m10t14,
         "avif-ictcp-hlg" to AvifMatrixFixtures.m14t18,
@@ -244,6 +255,56 @@ class FuzzTest {
         // JPEG XR's 32bppRGBE (#189).
         "jxr-rgbe" to JxrFixtures.rgbe,
     )
+
+    /** The features of the AV1 stream [data] that a decoder turns on from several fields that agree. */
+    private fun av1Features(data: ByteArray): Set<String> {
+        val out = HashSet<String>()
+        var seq: Av1SequenceHeader? = null
+        var pos = 0
+        while (pos < data.size) {
+            val r = Av1BitReader(data, pos, data.size)
+            r.bit()
+            val type = r.f(4)
+            val extension = r.flag()
+            r.flag()
+            r.bit()
+            if (extension) r.f(8)
+            val size = r.leb128().toInt()
+            val payload = r.bytePosition
+            val body = Av1BitReader(data, payload, payload + size)
+            when (type) {
+                Av1Decoder.OBU_SEQUENCE_HEADER -> seq = Av1SequenceHeader.parse(body)
+                Av1Decoder.OBU_TILE_GROUP -> out += "tile group OBU"
+                Av1Decoder.OBU_FRAME, Av1Decoder.OBU_FRAME_HEADER -> {
+                    val fh = Av1FrameHeader.parse(body, seq!!, Av1RefSlots(), 0, 0)
+                    if (fh.filmGrain.applyGrain) out += "film grain"
+                    if (fh.tileCols * fh.tileRows > 1) out += "tiles"
+                    if (fh.useSuperres) out += "superres"
+                    if (fh.segmentationEnabled) out += "segmentation"
+                }
+            }
+            pos = payload + size
+        }
+        return out
+    }
+
+    /** What a mutation cannot turn on by itself has to be in a seed (#255). */
+    @Test
+    fun theAvifSeedsUseEveryPartThatNeedsASeed() {
+        val used = HashSet<String>()
+        for ((name, data) in validCorpus()) {
+            if (!name.startsWith("avif-")) continue
+            val c = AvifContainer.parse(data)
+            for (item in c.items.values) {
+                used += fourccName(item.type)
+                if (item.type == fourcc("av01")) used += av1Features(c.itemData(item))
+            }
+            assertTrue(ImageKodec.probe(data).isDecodable, name)
+            ImageKodec.decode(data)
+        }
+        val needed = setOf("grid", "iovl", "sato", "iden", "film grain", "tiles", "tile group OBU", "superres", "segmentation")
+        assertEquals(emptySet(), needed - used)
+    }
 
     private fun malformedCorpus(): List<Pair<String, ByteArray>> = listOf(
         "jp2-short-cod" to jp2ShortCodSeed(),

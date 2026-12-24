@@ -286,6 +286,8 @@ reviewable in the diff.
   file could be 49 levels off (#326).
 - An AVIF or HEIC in limited-range YCgCo (matrix coefficients 8) decodes with its full colour. It was up
   to 5 levels off (#327).
+- An AVIF whose film grain has two points of one value throws `ImageDecodeException`. It threw
+  `ArithmeticException`, outside the promise of `decode` (#255).
 
 ## [0.5.0] - 2026-12-14
 

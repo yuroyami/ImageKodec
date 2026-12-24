@@ -1015,6 +1015,11 @@ internal class Av1FrameHeader(val seq: Av1SequenceHeader) {
         }
     }
 
+    /** The points of a grain curve rise (specification 6.8.20): between two of one value it has no slope. */
+    private fun grainPoint(values: IntArray, i: Int) {
+        if (i > 0 && values[i] <= values[i - 1]) throw ImageDecodeException("AV1: film grain points out of order")
+    }
+
     private fun inverseRecenter(r: Int, v: Int): Int = when {
         v > 2 * r -> v
         v and 1 != 0 -> r - ((v + 1) shr 1)
@@ -1045,6 +1050,7 @@ internal class Av1FrameHeader(val seq: Av1SequenceHeader) {
         if (g.numYPoints > 14) throw ImageDecodeException("AV1: film grain with ${g.numYPoints} luma points")
         for (i in 0 until g.numYPoints) {
             g.pointYValue[i] = r.f(8)
+            grainPoint(g.pointYValue, i)
             g.pointYScaling[i] = r.f(8)
         }
         g.chromaScalingFromLuma = if (seq.monochrome) false else r.flag()
@@ -1056,12 +1062,14 @@ internal class Av1FrameHeader(val seq: Av1SequenceHeader) {
             if (g.numCbPoints > 10) throw ImageDecodeException("AV1: film grain with ${g.numCbPoints} Cb points")
             for (i in 0 until g.numCbPoints) {
                 g.pointCbValue[i] = r.f(8)
+                grainPoint(g.pointCbValue, i)
                 g.pointCbScaling[i] = r.f(8)
             }
             g.numCrPoints = r.f(4)
             if (g.numCrPoints > 10) throw ImageDecodeException("AV1: film grain with ${g.numCrPoints} Cr points")
             for (i in 0 until g.numCrPoints) {
                 g.pointCrValue[i] = r.f(8)
+                grainPoint(g.pointCrValue, i)
                 g.pointCrScaling[i] = r.f(8)
             }
         }

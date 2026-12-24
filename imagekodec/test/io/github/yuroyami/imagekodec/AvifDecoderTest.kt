@@ -39,6 +39,10 @@ class AvifDecoderTest {
             "mono12" to Expect(0xb66ade456f86807L, 24, 16, 12, false, Orientation.Normal, 1),
             "seq" to Expect(0xb1227882e34c209buL.toLong(), 24, 16, 8, false, Orientation.Normal, 2),
             "moving" to Expect(AvifFixtures.movingFrames[0], 96, 64, 8, false, Orientation.Normal, 8),
+            "grain" to Expect(0x17c791fc6693503cL, 8, 8, 8, false, Orientation.Normal, 1),
+            "tileGroups" to Expect(0xbd5b64a1b699210euL.toLong(), 136, 8, 8, false, Orientation.Normal, 1),
+            "segments" to Expect(0xeef2546eda6911f7uL.toLong(), 64, 64, 8, false, Orientation.Normal, 1),
+            "superres" to Expect(0x17cd58077ea6596bL, 64, 64, 8, false, Orientation.Normal, 1),
         )
         for ((name, data) in AvifFixtures.all) {
             val e = expected.getValue(name)

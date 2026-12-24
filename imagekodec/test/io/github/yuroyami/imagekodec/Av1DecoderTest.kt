@@ -324,4 +324,16 @@ class Av1DecoderTest {
             assertTrue("past the end" in e.message!!, e.message)
         }
     }
+
+    /** Two points of one value have no slope between them: the seeds of #255 found a division by zero there. */
+    @Test
+    fun filmGrainPointsOutOfOrderAreRefused() {
+        val same = AvifFixtures.grain.copyOf()
+        // Two bytes a point, the value and its scaling.
+        same.copyInto(same, 303, 301, 303)
+        val message = assertFailsWith<ImageDecodeException> { ImageKodec.decode(same) }.message!!
+        assertTrue("points out of order" in message, message)
+        val falling = AvifFixtures.grain.copyOf().also { it[303] = 0 }
+        assertFailsWith<ImageDecodeException> { ImageKodec.decode(falling) }
+    }
 }

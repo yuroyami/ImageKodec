@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 /**
  * The tile runner on four threads of an executor (#152): a hundred decodes of each grid give the
  * pixels of the serial decode, and the jobs really run on more than one thread. An encode of a grid
- * gives the bytes of the serial encode when its tiles end together (#246).
+ * gives the bytes of the serial encode, also when its tiles end together (#246, #255).
  */
 @OptIn(ExperimentalHeifCodecApi::class)
 class TileRunnerThreadsTest {
@@ -75,6 +75,29 @@ class TileRunnerThreadsTest {
         try {
             ImageKodec.setTileRunner { jobs -> jobs.map { pool.submit(it::run) }.forEach { it.get() } }
             repeat(1000) { run -> assertContentEquals(serial, ImageKodec.encodeHeic(bitmap, options), "run $run") }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun anAvifGridEncodesToTheSerialBytesInAHundredRuns() {
+        val bitmap = KiteBitmap(130, 70, IntArray(130 * 70) { i -> ((i % 130) shl 24) or ((i / 130 * 3) shl 16) or ((i * 7 and 0xFF) shl 8) or (i % 90) })
+        val options = HeifEncodeOptions(quality = 50, tileSize = 64)
+        val serial = ImageKodec.encodeAvif(bitmap, options)
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val threads = ConcurrentHashMap.newKeySet<Long>()
+            ImageKodec.setTileRunner { jobs ->
+                jobs.map { job ->
+                    pool.submit {
+                        threads += Thread.currentThread().id
+                        job.run()
+                    }
+                }.forEach { it.get() }
+            }
+            repeat(100) { run -> assertContentEquals(serial, ImageKodec.encodeAvif(bitmap, options), "run $run") }
+            assertTrue(threads.size > 1, "the jobs ran on ${threads.size} thread")
         } finally {
             pool.shutdownNow()
         }
