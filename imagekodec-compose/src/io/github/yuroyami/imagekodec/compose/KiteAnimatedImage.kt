@@ -107,8 +107,7 @@ internal fun FramePlayer(
     filterQuality: FilterQuality,
     animate: Boolean,
 ) {
-    val animation = frames.animation
-    val playing = animate && animation.isAnimated
+    val playing = animate && frames.frameCount > 1
 
     // Convert ahead of playback, away from this thread: every frame when playing,
     // only the one that shows when not.
@@ -118,7 +117,7 @@ internal fun FramePlayer(
         onDispose { frames.detach() }
     }
     LaunchedEffect(frames, playing) {
-        frames.fill(if (playing) animation.frames.size else 1)
+        frames.fill(if (playing) frames.frameCount else 1)
     }
 
     val started by remember(frames) { derivedStateOf { frames.ready > 0 } }
@@ -143,9 +142,8 @@ internal fun FramePlayer(
             filterQuality = filterQuality,
         )
     } else {
-        val first = animation.frames[0].bitmap
         Image(
-            painter = remember(first.width, first.height) { BlankPainter(first.width, first.height) },
+            painter = remember(frames) { BlankPainter(frames.width, frames.height) },
             contentDescription = contentDescription,
             modifier = modifier,
             alignment = alignment,
@@ -160,14 +158,13 @@ internal fun FramePlayer(
  * before the next one is due, so a frame that stays up keeps no display frames busy (#197).
  */
 internal suspend fun play(frames: KiteAnimationBitmaps, show: (Int) -> Unit) {
-    val animation = frames.animation
-    val last = animation.frames.lastIndex
+    val last = frames.frameCount - 1
     // frameEnds[i] = cumulative time at which frame i stops showing.
     // Long: 3300 frames of a GIF's longest delay (655.35 s) already pass Int.MAX_VALUE.
-    val frameEnds = LongArray(animation.frames.size)
+    val frameEnds = LongArray(frames.frameCount)
     var acc = 0L
-    for (i in animation.frames.indices) {
-        acc += animation.frames[i].delayMillis
+    for (i in 0..last) {
+        acc += frames.delaysMillis[i]
         frameEnds[i] = acc
     }
     val loopMillis = acc
@@ -182,7 +179,7 @@ internal suspend fun play(frames: KiteAnimationBitmaps, show: (Int) -> Unit) {
             // Every delay zero leaves nothing meaningful to play, and a finite loop that
             // has ended holds its last frame.
             val holding = loopMillis <= 0L ||
-                (animation.loopCount != 0L && elapsedMillis / loopMillis >= animation.loopCount)
+                (frames.loopCount != 0L && elapsedMillis / loopMillis >= frames.loopCount)
             val due = if (holding) {
                 last
             } else {

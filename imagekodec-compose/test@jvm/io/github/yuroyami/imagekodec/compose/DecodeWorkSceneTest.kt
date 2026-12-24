@@ -25,12 +25,15 @@ import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteFrame
+import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -227,6 +230,31 @@ class DecodeWorkSceneTest {
             assertEquals(setOf(IntSize(300, 300)), sizes.toSet(), "the slot changed size when the bitmap arrived")
             // Whether the first render already had it depends on the pool; the size never does.
             assertTrue(first.alpha == 0f || first.red > 0.5f)
+        }
+    }
+
+    @Test
+    fun aStillOnScreenDoesNotKeepItsDecodedPixels() {
+        // 300 by 300 is past the 65,536 pixels that may convert in composition.
+        val still = ImageKodec.encodeBmp(solid(300, red))
+        val pinned = ImageKodec.encodeGif(KiteAnimation(300, 300, List(2) { KiteFrame(solid(300, red), 100, 10) }, 0))
+        for (data in listOf(still, pinned)) {
+            val pixels = AtomicReference<WeakReference<KiteBitmap>>()
+            val decode: AnimationDecoder = { bytes, maxFrames, bounds, check ->
+                decodeForDisplay(bytes, maxFrames, bounds, check).also { pixels.set(WeakReference(it.animation.frames[0].bitmap)) }
+            }
+            ImageComposeScene(width = 64, height = 64) {
+                Decoded(data, animate = false, decode = decode)
+            }.use { scene ->
+                scene.renderUntil(what = "the image") { it.red > 0.5f }
+                repeat(50) {
+                    if (pixels.get().get() == null) return@repeat
+                    System.gc()
+                    Thread.sleep(10)
+                }
+                assertNull(pixels.get().get(), "the decoded pixels stayed beside the bitmap that draws")
+                assertTrue(scene.pixel().red > 0.5f)
+            }
         }
     }
 }

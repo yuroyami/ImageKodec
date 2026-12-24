@@ -78,6 +78,8 @@ reviewable in the diff.
 - On Android, an animated drawable that another Coil decoder returns, such as one from `coil-gif`,
   now plays in `KiteAsyncImage`. Its painter was made again at every recomposition and never
   started (#223).
+- `KiteImage(data)` kept the decoded pixels of a still, or of an animation's pinned first frame,
+  beside the bitmap it draws. It now lets them go, which halves the memory of a still (#219).
 
 ## [0.5.0] - 2026-12-14
 

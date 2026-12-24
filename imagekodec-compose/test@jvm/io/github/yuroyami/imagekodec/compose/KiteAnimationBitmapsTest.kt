@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteFrame
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -12,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Players that share one [KiteAnimationBitmaps] convert each frame once (#192). */
 class KiteAnimationBitmapsTest {
@@ -58,5 +60,32 @@ class KiteAnimationBitmapsTest {
         runBlocking { bitmaps.fill(animation.frames.size) }
         assertEquals(animation.frames.size, bitmaps.ready)
         assertEquals(first, bitmaps[0])
+    }
+
+    /** Whether the object of [reference] goes away in a collection. */
+    private fun released(reference: WeakReference<*>): Boolean {
+        repeat(50) {
+            System.gc()
+            if (reference.get() == null) return true
+            Thread.sleep(10)
+        }
+        return false
+    }
+
+    private fun single(side: Int) = KiteAnimation(side, side, listOf(KiteFrame(KiteBitmap(side, side, IntArray(side * side) { it }), 0, 0)), 1)
+
+    @Test
+    fun theOnlyFrameLetsItsPixelsGoOnceItHasConverted() {
+        // A small frame converts in the constructor, a large one later.
+        for (side in listOf(8, 300)) {
+            var animation: KiteAnimation? = single(side)
+            val pixels = WeakReference(animation!!.frames[0].bitmap)
+            val bitmaps = KiteAnimationBitmaps(animation)
+            animation = null
+            runBlocking { bitmaps.fill(1) }
+            assertTrue(released(pixels), "the pixels of a $side by $side still stayed beside its bitmap")
+            assertEquals(side to side, bitmaps.width to bitmaps.height)
+            assertEquals(side, bitmaps[0]?.width)
+        }
     }
 }

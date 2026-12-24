@@ -24,7 +24,8 @@ import kotlinx.coroutines.withContext
  * When the last player leaves the composition, the bitmaps of frames 1 and on are
  * dropped and the first frame stays. A player that comes back shows the first frame at
  * once and converts the rest again. So a cached animation holds one converted frame
- * while nothing shows it.
+ * while nothing shows it. A single frame never converts again, so it does not keep the
+ * decoded pixels once its bitmap is there.
  *
  * A conversion allocates and copies four bytes a pixel, about 40 ms for a 12-megapixel
  * frame, which is more than two 60 Hz frames have. So composition only converts a first
@@ -35,7 +36,7 @@ import kotlinx.coroutines.withContext
  */
 @Stable
 public class KiteAnimationBitmaps internal constructor(
-    internal val animation: KiteAnimation,
+    animation: KiteAnimation,
     first: ImageBitmap? = null,
     // A seam for tests, which record the thread each conversion runs on.
     private val convert: (KiteBitmap) -> ImageBitmap = KiteBitmap::toPreparedImageBitmap,
@@ -43,6 +44,15 @@ public class KiteAnimationBitmaps internal constructor(
     /** The bitmaps of [animation], made as its players need them. */
     public constructor(animation: KiteAnimation) : this(animation, null, KiteBitmap::toPreparedImageBitmap)
 
+    internal val width: Int = animation.frames[0].bitmap.width
+    internal val height: Int = animation.frames[0].bitmap.height
+    internal val delaysMillis: List<Int> = animation.frames.map { it.delayMillis }
+    internal val loopCount: Long = animation.loopCount
+    internal val frameCount: Int get() = delaysMillis.size
+
+    // The pixels the bitmaps convert from. Null once nothing converts again: the first bitmap is
+    // never dropped, so a single frame lets its pixels go when it has converted (#219).
+    private var source: KiteAnimation? = animation
     private val bitmaps = arrayOfNulls<ImageBitmap>(animation.frames.size)
     private val lock = Mutex()
     private var players = 0
@@ -55,10 +65,14 @@ public class KiteAnimationBitmaps internal constructor(
 
     init {
         val head = first ?: animation.frames[0].bitmap.takeIf { it.convertsInline }?.let(convert)
-        if (head != null) {
-            bitmaps[0] = head
-            ready = 1
-        }
+        if (head != null) put(0, head)
+    }
+
+    private fun put(index: Int, bitmap: ImageBitmap) {
+        // The array is written before the count, so a reader that sees the count sees the bitmap.
+        bitmaps[index] = bitmap
+        ready = index + 1
+        if (frameCount == 1) source = null
     }
 
     /** The bitmap of frame [index], once it is among the [ready] ones. */
@@ -71,13 +85,11 @@ public class KiteAnimationBitmaps internal constructor(
             lock.withLock {
                 val index = ready
                 if (index >= count) return
-                val frame = animation.frames[index].bitmap
+                val frame = checkNotNull(source).frames[index].bitmap
                 val started = generation
                 val bitmap = withContext(Dispatchers.Default) { convert(frame) }
                 if (started != generation) return@withLock
-                // The array is written before the count, so a reader that sees the count sees the bitmap.
-                bitmaps[index] = bitmap
-                ready = index + 1
+                put(index, bitmap)
             }
         }
     }
