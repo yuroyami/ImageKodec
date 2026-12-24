@@ -15,6 +15,22 @@ import kotlin.test.assertTrue
  */
 class JpegCmykTest {
 
+    @Test
+    fun a16BitDecodeToSrgbReadsTheFileOnce() {
+        val file = ColorProfileTest().withIcc(JpegCmykFixtures.blocksAdobeYcck, ColorConversionTest().cmykV4)
+        var narrow = 0
+        var wide = 0
+        val argb = ImageKodec.decode(file, colorTarget = ColorTarget.Srgb()) { narrow++ }.argb
+        val deep = ImageKodec.decode16(file, colorTarget = ColorTarget.Srgb()) { wide++ }
+        // Every row of MCUs and every 32 output rows runs the check, so a second decode shows here (#314).
+        assertEquals(narrow, wide)
+        for (i in argb.indices) for (c in 0..2) {
+            val eight = (argb[i] shr (16 - 8 * c)) and 0xFF
+            assertTrue(kotlin.math.abs(eight * 257 - (deep.samples[i * deep.channels + c].toInt() and 0xFFFF)) <= 257, "pixel $i, colour $c")
+        }
+    }
+
+
     /** Adobe's inverted CMYK to RGB: the stored C times the stored K, over 255, rounded. */
     private fun expected(cmyk: IntArray): Int {
         fun times(a: Int, b: Int) = (a * b + 127) / 255

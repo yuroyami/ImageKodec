@@ -2533,11 +2533,13 @@ internal object JpegDecoder {
      * each sample, and YCCK's YCbCr becomes the ink of cyan, magenta and yellow directly (libjpeg's
      * ycck_cmyk_convert, inverted back), with black stored as CMYK's.
      */
-    fun decodeInk(input: ByteArray, scale: Int = 0, cancel: (() -> Unit)? = null): Ink? {
-        val decoded = decodeComponents(input, scale, cancel)
-        val model = decoded.model
+    fun decodeInk(input: ByteArray, scale: Int = 0, cancel: (() -> Unit)? = null): Ink? = ink(decodeFrame(input, scale, cancel))
+
+    /** The [decodeInk] of the decoded frame [j]. */
+    private fun ink(j: State): Ink? {
+        val model = colorModel(j)
         if (model != ColorModel.CMYK && model != ColorModel.YCCK) return null
-        val c = decoded.components
+        val c = components(j)
         val w = c.width
         val samples = c.samples
         val ink = ByteArray(w * c.height * 4)
@@ -2572,7 +2574,7 @@ internal object JpegDecoder {
         val model = colorModel(j)
         if (model != ColorModel.CMYK && model != ColorModel.YCCK) return null
         if (!wide(j)) {
-            val narrow = decodeInk(input, cancel = cancel) ?: return null
+            val narrow = ink(j) ?: return null
             val narrowInk = narrow.ink!!
             return Ink(narrow.width, narrow.height, ink16 = ShortArray(narrowInk.size) { ((narrowInk[it].toInt() and 0xFF) * 257).toShort() })
         }
@@ -2613,11 +2615,15 @@ internal object JpegDecoder {
      */
     fun decodeComponents(input: ByteArray, scale: Int = 0, cancel: (() -> Unit)? = null): Components {
         val j = decodeFrame(input, scale, cancel)
+        return Components(components(j), colorModel(j))
+    }
+
+    private fun components(j: State): JpegComponents {
         val n = j.imgN
-        if (wide(j) || j.reduceAfter > 0) return Components(losslessComponents(j), colorModel(j))
-        val outX = outSize(j.imgX, scale)
+        if (wide(j) || j.reduceAfter > 0) return losslessComponents(j)
+        val outX = outSize(j.imgX, j.scale)
         // At most 2^28 pixels of 4 samples: the frame header's limit keeps this an Int.
-        val samples = ByteArray(outX * outSize(j.imgY, scale) * n)
+        val samples = ByteArray(outX * outSize(j.imgY, j.scale) * n)
         forEachRow(j) { row, arrays, offsets ->
             var at = row * outX * n
             when (n) {
@@ -2641,7 +2647,7 @@ internal object JpegDecoder {
                 }
             }
         }
-        return Components(JpegComponents(outX, outSize(j.imgY, scale), n, samples, j.app14ColorTransform), colorModel(j))
+        return JpegComponents(outX, outSize(j.imgY, j.scale), n, samples, j.app14ColorTransform)
     }
 
     /** What [decodeWideComponents] returns: [count] components a pixel at [precision] bits, interleaved. */
