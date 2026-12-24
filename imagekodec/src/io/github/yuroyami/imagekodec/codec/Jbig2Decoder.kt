@@ -32,8 +32,10 @@ public object Jbig2Decoder {
      * by [height] pixels. Rows are packed MSB first and padded to a whole byte, and a set bit is white.
      *
      * Returns null when the stream is damaged or uses a feature this decoder lacks, and when [width] or
-     * [height] is not positive or the page would pass 2^28 pixels. The input size says little about the
-     * page, because a blank scanned page takes a few dozen bytes, so only the pixel ceiling applies.
+     * [height] is not positive or the page would pass 2^28 pixels. A page is never returned without a
+     * segment that failed to decode. Arithmetic data carries no checksum, so damage inside it can also
+     * decode to other pixels. The input size says little about the page, because a blank scanned page
+     * takes a few dozen bytes, so only the pixel ceiling applies.
      *
      * [cancellationCheck], when given, runs before each segment and every 64 rows of a generic region,
      * and may throw to stop a decode whose result no longer matters; what it throws comes out of this
@@ -462,7 +464,7 @@ public object Jbig2Decoder {
                 36, 38, 39 -> decodeGenericRegionSeg(s)
                 40, 42, 43 -> decodeRefinementRegionSeg(s)
                 48 -> readPageInfo(s)
-                53 -> parseCustomTable(s)?.let { tablesBySegment[s.number] = it }
+                53 -> tablesBySegment[s.number] = parseCustomTable(s)
                 else -> {} // end-of-page/stripe/file, extensions: ignored
             }
         }
@@ -579,7 +581,7 @@ public object Jbig2Decoder {
             if (mmr == 1) {
                 // MMR (T.88 6.2.6) IS T.6 Group 4: reuse the shared CCITT
                 // decoder (T-45). blackIs1 matches JBIG2's 1=black convention.
-                val bmp = decodeMmr(s.data, r.pos, s.end, ri.w, rowsShown(ri, s)) ?: return
+                val bmp = decodeMmr(s.data, r.pos, s.end, ri.w, rowsShown(ri, s))
                 finishRegion(s, bmp, ri)
                 return
             }
@@ -590,27 +592,27 @@ public object Jbig2Decoder {
         }
 
         /** Decode an MMR-coded region body into a bitmap via the G4 core. */
-        private fun decodeMmr(data: ByteArray, start: Int, end: Int, w: Int, h: Int): Bitmap? {
-            if (w <= 0 || h <= 0 || start >= end) return null
-            val packed = try {
-                decodeGroup4(
-                    BitReader(data.copyOfRange(start, end)),
-                    CcittOptions(
-                        columns = w, rows = h, endOfBlock = false,
-                        blackIs1 = true, encodedByteAlign = false, endOfLine = false,
-                    ),
-                )
-            } catch (_: ImageDecodeException) {
-                return null
-            }
-            return unpack(packed, w, h)
+        private fun decodeMmr(data: ByteArray, start: Int, end: Int, w: Int, h: Int): Bitmap {
+            if (start >= end) throw ImageDecodeException("JBIG2: an MMR bitmap without data")
+            // A region below the page has no rows to decode.
+            if (w <= 0 || h <= 0) return Bitmap(w, h)
+            return decodeMmrRows(BitReader(data.copyOfRange(start, end)), w, h)
         }
 
-        private fun unpack(packed: ByteArray, w: Int, h: Int): Bitmap {
+        /** The next [w] by [h] bitmap of [reader]. The G4 core ends early at a code it does not know, which is damage here. */
+        private fun decodeMmrRows(reader: BitReader, w: Int, h: Int): Bitmap {
+            val packed = decodeGroup4(
+                reader,
+                CcittOptions(
+                    columns = w, rows = h, endOfBlock = false,
+                    blackIs1 = true, encodedByteAlign = false, endOfLine = false,
+                ),
+            )
             val bpr = (w + 7) / 8
+            val rows = packed.size / bpr
+            if (rows < h) throw ImageDecodeException("JBIG2: an MMR bitmap ends after $rows of $h rows")
             val bmp = Bitmap(w, h)
-            val rows = minOf(h, packed.size / bpr)
-            for (y in 0 until rows) {
+            for (y in 0 until h) {
                 for (x in 0 until w) {
                     val bit = (packed[y * bpr + (x shr 3)].toInt() shr (7 - (x and 7))) and 1
                     if (bit == 1) bmp.set(x, y, 1)
@@ -656,10 +658,12 @@ public object Jbig2Decoder {
             val template = (flags shr 1) and 3
             val hdpw = r.u8(); val hdph = r.u8()
             val grayMax = r.u32().toInt()
-            if (hdpw <= 0 || hdph <= 0 || grayMax !in 0..0xFFFF) return emptyList()
+            if (hdpw <= 0 || hdph <= 0 || grayMax !in 0..0xFFFF) {
+                throw ImageDecodeException("JBIG2: a dictionary of ${grayMax + 1L} patterns of ${hdpw}x$hdph")
+            }
             val w = (grayMax + 1) * hdpw
             val coll = if (mmr == 1) {
-                decodeMmr(s.data, r.pos, s.end, w, hdph) ?: return emptyList()
+                decodeMmr(s.data, r.pos, s.end, w, hdph)
             } else {
                 val at = arrayOf(Point(-hdpw, 0), Point(-3, -1), Point(2, -2), Point(-2, -2))
                 decodeGeneric(MqDecoder(s.data, r.pos, s.end), newCx(), w, hdph, template, at, false)
@@ -681,7 +685,8 @@ public object Jbig2Decoder {
             val hrx = r.u16(); val hry = r.u16()
             val pats = ArrayList<Bitmap>()
             for (ref in s.refs) patternsBySegment[ref]?.let { pats.addAll(it) }
-            if (pats.isEmpty() || hgw <= 0 || hgh <= 0 || hgw.toLong() * hgh > 1 shl 26) return
+            if (pats.isEmpty()) throw ImageDecodeException("JBIG2: halftone region ${s.number} has no patterns")
+            if (hgw <= 0 || hgh <= 0 || hgw.toLong() * hgh > 1 shl 26) throw ImageDecodeException("JBIG2: a halftone grid of ${hgw}x$hgh")
             val hpw = pats[0].w; val hph = pats[0].h
             // A halftone tiles its region about once (C.5, 6.6.5.2). A grid whose cells cover
             // it many times over is damaged, and its gray planes and draw loop would run for
@@ -711,7 +716,7 @@ public object Jbig2Decoder {
                 val reader = BitReader(body)
                 val totalBits = body.size * 8
                 for (j in hbpp - 1 downTo 0) {
-                    planes[j] = decodeMmrPlane(reader, hgw, hgh, totalBits) ?: return
+                    planes[j] = decodeMmrPlane(reader, hgw, hgh, totalBits)
                 }
             } else {
                 val at = arrayOf(Point(if (template <= 1) 3 else 2, -1), Point(-3, -1), Point(2, -2), Point(-2, -2))
@@ -738,26 +743,16 @@ public object Jbig2Decoder {
         }
 
         /** One MMR bitplane from a shared stream; consumes a trailing EOFB and byte-aligns. */
-        private fun decodeMmrPlane(reader: BitReader, w: Int, h: Int, totalBits: Int): Bitmap? {
-            val packed = try {
-                decodeGroup4(
-                    reader,
-                    CcittOptions(
-                        columns = w, rows = h, endOfBlock = false,
-                        blackIs1 = true, encodedByteAlign = false, endOfLine = false,
-                    ),
-                )
-            } catch (_: ImageDecodeException) {
-                return null
-            }
+        private fun decodeMmrPlane(reader: BitReader, w: Int, h: Int, totalBits: Int): Bitmap {
+            val plane = decodeMmrRows(reader, w, h)
             if (totalBits - reader.bitsConsumed >= 24 && reader.peekBits(24) == 0x001001) reader.skipBits(24)
             reader.alignToByte()
-            return unpack(packed, w, h)
+            return plane
         }
 
         // ---- custom code table segment (7.4.13 / B.2) ---------------------------
 
-        private fun parseCustomTable(s: Segment): HuffTable? = try {
+        private fun parseCustomTable(s: Segment): HuffTable {
             val hr = HuffReader(s.data, s.start, s.end)
             val flags = hr.bits(8)
             val oob = flags and 1
@@ -778,9 +773,7 @@ public object Jbig2Decoder {
             lines.add(HuffLine(hr.bits(htps), 32, low - 1)) // lower range
             lines.add(HuffLine(hr.bits(htps), 32, high))    // upper range
             if (oob == 1) lines.add(HuffLine(hr.bits(htps), 0, 0))
-            HuffTable(lines, oob == 1)
-        } catch (_: ImageDecodeException) {
-            null
+            return HuffTable(lines, oob == 1)
         }
 
         // ---- symbol dictionary (6.5) ---------------------------------------
@@ -796,7 +789,9 @@ public object Jbig2Decoder {
             val refAt = if (refAgg == 1 && rTemplate == 0) Array(2) { Point(r.s8(), r.s8()) } else emptyArray()
             val numExSyms = r.u32().toInt()
             val numNewSyms = r.u32().toInt()
-            if (numNewSyms !in 0..100000 || numExSyms !in 0..100000) return emptyList()
+            if (numNewSyms !in 0..100000 || numExSyms !in 0..100000) {
+                throw ImageDecodeException("JBIG2: a dictionary of ${numNewSyms.toUInt()} new and ${numExSyms.toUInt()} exported symbols")
+            }
 
             // Input symbols = every symbol from referenced symbol-dict segments.
             val input = ArrayList<Bitmap>()
@@ -837,7 +832,7 @@ public object Jbig2Decoder {
             var area = 0L
             // The count is a header field, so a damaged one asks for symbols the data never coded.
             // Once the coder runs out, the classes it reads are noise, and a class that holds no
-            // symbol makes no progress, so the walk stops there and keeps what it has.
+            // symbol makes no progress, so the walk stops there.
             while (newSyms.size < numNewSyms && !mq.exhausted) {
                 val dh = decodeInt(mq, iadh) ?: break
                 hcHeight += dh
@@ -847,7 +842,7 @@ public object Jbig2Decoder {
                     val dw = decodeInt(mq, iadw) ?: break // OOB ends the height class
                     symWidth += dw
                     if (symWidth !in 0..MAX_SYMBOL_SIDE) throw ImageDecodeException("JBIG2: a symbol width of $symWidth")
-                    if (newSyms.size >= numNewSyms) break
+                    if (newSyms.size >= numNewSyms) throw ImageDecodeException("JBIG2: more symbols than the $numNewSyms declared")
                     area += symbolArea(symWidth, hcHeight, area)
                     if (refAgg == 0) {
                         newSyms.add(decodeGeneric(mq, genCx, symWidth, hcHeight, template, at, false))
@@ -859,7 +854,7 @@ public object Jbig2Decoder {
                             val rdx = decodeInt(mq, iardx) ?: 0
                             val rdy = decodeInt(mq, iardy) ?: 0
                             val refSym = (if (id < input.size) input.getOrNull(id) else newSyms.getOrNull(id - input.size))
-                                ?: Bitmap(1, 1)
+                                ?: throw ImageDecodeException("JBIG2: a refinement of symbol $id, which is not known yet")
                             newSyms.add(
                                 decodeRefinement(
                                     mq, refCx, maxOf(1, symWidth), maxOf(1, hcHeight), rTemplate,
@@ -891,10 +886,9 @@ public object Jbig2Decoder {
                 }
             }
 
+            if (newSyms.size < numNewSyms) throw ImageDecodeException("JBIG2: ${newSyms.size} of $numNewSyms symbols")
             keepContexts(s, flags, refAgg, codingTemplate, if (refAgg == 1) refCx else genCx)
-            val exported = exportFlags(input, newSyms, numExSyms) { if (mq.exhausted) null else decodeInt(mq, iaex) }
-            // Fall back to the trailing new symbols if export flags were degenerate.
-            return if (exported.isNotEmpty()) exported else newSyms
+            return exportFlags(input, newSyms, numExSyms) { if (mq.exhausted) null else decodeInt(mq, iaex) }
         }
 
         /**
@@ -939,11 +933,11 @@ public object Jbig2Decoder {
          * The export flags (6.5.10): alternating runs of symbols left out and symbols exported, over
          * the [input] symbols followed by the [newSyms]. [nextRun] reads one run length, null for OOB.
          *
-         * 6.5.10 requires every run to fit in the symbols still left. A damaged one did not, and
-         * nothing else ended the walk: a negative run moved the index back, a run of zero left it in
-         * place, and a run near 2^31 counted through two billion symbols that were not there. A
-         * damaged PDF page held the decoder there for longer than a 10-second watchdog. A run that
-         * does not fit now ends the walk, and so do more runs than there are symbols to separate.
+         * 6.5.10 requires every run to fit in the symbols still left and the header's count of
+         * symbols to come out. A dictionary with other symbols than its own shows wrong characters, as
+         * the text regions only number them, so damaged runs refuse it (#264), as in PDFium and
+         * poppler. The runs also end at the count, for a run after it can add nothing, and after as
+         * many as there are symbols to separate: runs of zero would otherwise go on for good.
          */
         private fun exportFlags(input: List<Bitmap>, newSyms: List<Bitmap>, numExSyms: Int, nextRun: () -> Int?): List<Bitmap> {
             val all = ArrayList<Bitmap>(input.size + newSyms.size).apply { addAll(input); addAll(newSyms) }
@@ -952,9 +946,11 @@ public object Jbig2Decoder {
             var cur = false
             // Each symbol can open a run of its own, and a run of zero can sit before each of them.
             var runsLeft = 2L * all.size + 2
-            while (i < all.size && exported.size < numExSyms && runsLeft-- > 0) {
-                val runLen = nextRun() ?: break
-                if (runLen < 0 || runLen > all.size - i) break
+            while (exported.size < numExSyms) {
+                val runLen = if (runsLeft-- > 0) nextRun() else null
+                if (runLen == null || runLen !in 0..all.size - i || cur && runLen > numExSyms - exported.size || i == all.size) {
+                    throw ImageDecodeException("JBIG2: damaged export flags: ${exported.size} of $numExSyms symbols after $i of ${all.size}")
+                }
                 if (cur) for (j in i until i + runLen) exported.add(all[j])
                 i += runLen
                 cur = !cur
@@ -1026,7 +1022,6 @@ public object Jbig2Decoder {
                     hr.advance(hcHeight * stride)
                 } else {
                     coll = decodeMmr(s.data, hr.pos, hr.pos + bmSize, totWidth, hcHeight)
-                        ?: throw ImageDecodeException("JBIG2: collective MMR bitmap failed")
                     hr.advance(bmSize)
                 }
                 var x0 = 0
@@ -1037,8 +1032,7 @@ public object Jbig2Decoder {
             }
 
             // Export flags use Table B.1 in Huffman mode (6.5.10).
-            val exported = exportFlags(input, newSyms, numExSyms) { TABLE_B1.decode(hr) }
-            return if (exported.isNotEmpty()) exported else newSyms
+            return exportFlags(input, newSyms, numExSyms) { TABLE_B1.decode(hr) }
         }
 
         // ---- text region (6.4) --------------------------------------------
@@ -1090,6 +1084,7 @@ public object Jbig2Decoder {
             }
             val refAt = if (refine == 1 && rTemplate == 0) Array(2) { Point(r.s8(), r.s8()) } else emptyArray()
             val numInstances = r.u32().toInt()
+            if (numInstances < 0) throw ImageDecodeException("JBIG2: a text region of ${numInstances.toUInt()} characters")
 
             val syms = ArrayList<Bitmap>()
             for (ref in s.refs) symbolsBySegment[ref]?.let { syms.addAll(it) }
@@ -1181,7 +1176,7 @@ public object Jbig2Decoder {
         ): Bitmap {
             val w = sym.w + rdw
             val h = sym.h + rdh
-            if (w <= 0 || h <= 0 || w > MAX_SYMBOL_SIDE || h > MAX_SYMBOL_SIDE) return sym
+            if (w !in 0..MAX_SYMBOL_SIDE || h !in 0..MAX_SYMBOL_SIDE) throw ImageDecodeException("JBIG2: a symbol refined to ${w}x$h")
             return decodeRefinement(mq, cx, w, h, template, sym, (rdw shr 1) + rdx, (rdh shr 1) + rdy, at, false)
         }
 
@@ -1190,19 +1185,20 @@ public object Jbig2Decoder {
             region: Bitmap, io: TextIo, numInstances: Int, strips: Int, syms: List<Bitmap>,
             transposed: Boolean, refCorner: Int, combOp: Int, dsOffset: Int, finalOob: Boolean = false,
         ) {
-            var stripT = -(io.dt() ?: return) * strips
+            fun outOfBand(): Nothing = throw ImageDecodeException("JBIG2: an out-of-band strip position in a text region")
+            var stripT = -(io.dt() ?: outOfBand()) * strips
             var firstS = 0
             var placed = 0
             var guard = 0
             // The instance count is a header field, up to 2^32. Placing symbols the coder makes up
             // from no data would draw noise for as long as a damaged count says, so stop there.
             while (placed < numInstances && guard++ < numInstances + 4096 && !io.exhausted()) {
-                stripT += (io.dt() ?: break) * strips
+                stripT += (io.dt() ?: outOfBand()) * strips
                 var curS = 0
                 var first = true
                 while (!io.exhausted()) {
                     if (first) {
-                        firstS += io.fs() ?: return
+                        firstS += io.fs() ?: outOfBand()
                         curS = firstS
                         first = false
                     } else {
@@ -1211,7 +1207,7 @@ public object Jbig2Decoder {
                     }
                     val curT = stripT + if (strips == 1) 0 else io.curt()
                     val id = io.symId()
-                    var sym = syms.getOrNull(id) ?: Bitmap(1, 1)
+                    var sym = syms.getOrNull(id) ?: throw ImageDecodeException("JBIG2: symbol $id of ${syms.size}")
                     if (io.ri() != 0) sym = io.refine(sym)
                     // Corner handling per 6.4.5 (3c.vi)-(3c.x): right/bottom corners
                     // advance S before placing, left/top corners after.
@@ -1239,6 +1235,7 @@ public object Jbig2Decoder {
                     }
                 }
             }
+            if (placed < numInstances) throw ImageDecodeException("JBIG2: $placed of $numInstances characters in a text region")
         }
 
         // ---- segment header parser (7.2) ----------------------------------

@@ -25,9 +25,12 @@ class Jbig2FixturesTest {
         val glyphs = listOf(Jbig2Writer.Glyph(3, 3, IntArray(9) { it % 2 }))
         val used = Jbig2Writer.CONTEXTS_USED
         val kept = Jbig2Writer.CONTEXTS_RETAINED
-        fun page(refs: List<Int>, firstFlags: Int, firstTemplate: Int) = Jbig2Writer.pageInfo(8, 8) +
-            Jbig2Writer.symbolDictionary(1, emptyList(), 0, glyphs, firstTemplate, firstFlags) +
-            Jbig2Writer.symbolDictionary(2, refs, refs.size, glyphs, 0, used)
+        fun page(refs: List<Int>, firstFlags: Int, firstTemplate: Int): ByteArray {
+            val contexts = IntArray(1 shl 16)
+            return Jbig2Writer.pageInfo(8, 8) +
+                Jbig2Writer.symbolDictionary(1, emptyList(), 0, glyphs, firstTemplate, firstFlags, contexts) +
+                Jbig2Writer.symbolDictionary(2, refs, refs.size, glyphs, 0, used, contexts)
+        }
         for (stream in listOf(page(emptyList(), kept, 0), page(listOf(1), 0, 0), page(listOf(1), kept, 1))) {
             assertFailsWith<ImageDecodeException> { Jbig2Decoder.decodeChecked(stream, null, 8, 8) }
             assertNull(Jbig2Decoder.decode(stream, null, 8, 8))

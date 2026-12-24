@@ -133,6 +133,9 @@ reviewable in the diff.
   refinement region that refers to one refines it instead of the page (#206).
 - `Jbig2Decoder` decoded a JBIG2 refinement region with template 1 and typical prediction to noise,
   because it read the prediction bit in the wrong context (#207).
+- `Jbig2Decoder.decode` returned a page without the segments it could not decode, often a blank one.
+  It now returns null for a damaged MMR region, halftone region, dictionary, code table or character,
+  as it did for other damage (#264).
 
 ## [0.5.0] - 2026-12-14
 

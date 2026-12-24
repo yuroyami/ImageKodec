@@ -296,9 +296,12 @@ internal object Jbig2Writer {
     /**
      * Symbol dictionary [number] (7.4.2) of [glyphs], Huffman coded without refinement: a height class
      * for each height, its widths in increasing order, each class a collective bitmap stored
-     * uncompressed (BMSIZE 0), and every glyph exported. The glyphs must come in that order.
+     * uncompressed (BMSIZE 0), and every glyph exported unless [exportRuns] and the count [exported] say
+     * otherwise. The glyphs must come in that order.
      */
-    fun plainDictionary(number: Int, glyphs: List<Glyph>): ByteArray {
+    fun plainDictionary(
+        number: Int, glyphs: List<Glyph>, exportRuns: List<Int> = listOf(0, glyphs.size), exported: Int = glyphs.size,
+    ): ByteArray {
         check(glyphs == glyphs.sortedWith(compareBy({ it.h }, { it.w }))) { "glyphs must come by height, then width" }
         val out = Bits()
         var height = 0
@@ -317,8 +320,8 @@ internal object Jbig2Writer {
                 out.raw(row.toByteArray())
             }
         }
-        B1.put(out, 0); B1.put(out, glyphs.size)
-        return segment(number, 0, emptyList(), be(0x0001, 2) + be(glyphs.size.toLong(), 4) + be(glyphs.size.toLong(), 4) + out.toByteArray())
+        for (run in exportRuns) B1.put(out, run)
+        return segment(number, 0, emptyList(), be(0x0001, 2) + be(exported.toLong(), 4) + be(glyphs.size.toLong(), 4) + out.toByteArray())
     }
 
     /** Flags of a symbol dictionary that starts with, or keeps, its bitmap coding contexts (7.4.2.1.1). */
@@ -328,11 +331,12 @@ internal object Jbig2Writer {
     /**
      * Symbol dictionary [number] of [glyphs], arithmetic coded with the generic [template], every
      * glyph exported and none of the [inputs] symbols of [refs]. [contexts] is where the coding
-     * starts, and holds where it ended; [flags] says what a reader does about them.
+     * starts, and holds where it ended; [flags] says what a reader does about them. [exportRuns] and
+     * [exported] are the export flags and the count of the header, for a dictionary whose own are damaged.
      */
     fun symbolDictionary(
         number: Int, refs: List<Int>, inputs: Int, glyphs: List<Glyph>, template: Int = 0, flags: Int = 0,
-        contexts: IntArray = IntArray(1 shl 16),
+        contexts: IntArray = IntArray(1 shl 16), exportRuns: List<Int> = listOf(inputs, glyphs.size), exported: Int = glyphs.size,
     ): ByteArray {
         val c = Coder()
         val iadh = c.ctx(); val iadw = c.ctx(); val iaex = c.ctx()
@@ -349,9 +353,9 @@ internal object Jbig2Writer {
             }
             c.int(iadw, null)
         }
-        c.int(iaex, inputs); c.int(iaex, glyphs.size)
+        for (run in exportRuns) c.int(iaex, run)
         val header = be((flags or (template shl 10)).toLong(), 2) + bytesOf(nominalAt(template)) +
-            be(glyphs.size.toLong(), 4) + be(glyphs.size.toLong(), 4)
+            be(exported.toLong(), 4) + be(glyphs.size.toLong(), 4)
         return segment(number, 0, refs, header + c.mq.finish())
     }
 
