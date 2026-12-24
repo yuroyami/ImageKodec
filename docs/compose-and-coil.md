@@ -115,7 +115,9 @@ composable. Coil's memory cache holds an animation when its decoded frames fit u
 larger animation decodes again from the disk cache instead of evicting everything else.
 
 An image that is already in the memory cache draws in the first frame of `KiteAsyncImage`, with no
-placeholder frame before it. Every `KiteAsyncImage` that shows one cached animation shares one set
+placeholder frame before it. To find it, `KiteAsyncImage` runs the mappers and keyers of the loader
+in composition, on the thread that composes, so keep them fast. A request with a `memoryCacheKey`
+skips them. Every `KiteAsyncImage` that shows one cached animation shares one set
 of converted frames. The cache counts the decoded frames and one converted frame.
 
 `ImageRequest.Builder.maxFrames(n)` decodes at most `n` frames of an animation, and `maxFrames(1)`

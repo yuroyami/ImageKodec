@@ -72,6 +72,10 @@ import io.github.yuroyami.imagekodec.compose.KiteAnimatedImage
  * shows while the request is in flight. On failure, [error] overrides the
  * request's error image; when absent, that image is displayed. [onSuccess] /
  * [onError] fire once per completed request.
+ *
+ * An image already in the memory cache draws in the first frame. To find it, the
+ * loader's mappers and keyers run in composition as well as in the request, so
+ * keep them fast. A request with a `memoryCacheKey` skips them.
  */
 @Composable
 public fun KiteAsyncImage(
@@ -176,9 +180,16 @@ public fun KiteAsyncImage(
 /**
  * The image the memory cache holds for [request], read as Coil reads it before a decode, or null.
  * It skips Coil's size check, so the request still runs and replaces it when Coil decodes again.
- * A key built wrongly only misses.
+ * A key built wrongly only misses, and so does a mapper or keyer that throws: the request runs both
+ * again and reports what they throw (#217).
  */
-private fun ImageLoader.cachedImage(request: ImageRequest): Image? {
+private fun ImageLoader.cachedImage(request: ImageRequest): Image? = try {
+    lookUp(request)
+} catch (_: Throwable) {
+    null
+}
+
+private fun ImageLoader.lookUp(request: ImageRequest): Image? {
     val cache = memoryCache ?: return null
     val r = request.newBuilder().defaults(defaults).build()
     if (!r.memoryCachePolicy.readEnabled) return null

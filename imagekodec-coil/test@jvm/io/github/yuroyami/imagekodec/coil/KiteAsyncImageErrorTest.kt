@@ -9,15 +9,20 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
+import coil3.ComponentRegistry
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.compose.AsyncImage
+import coil3.key.Keyer
+import coil3.map.Mapper
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import io.github.yuroyami.imagekodec.KiteBitmap
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -68,5 +73,36 @@ class KiteAsyncImageErrorTest {
             assertTrue(pixel.alpha > 0.9f && pixel.blue > 0.9f && pixel.red < 0.1f && pixel.green < 0.1f,
                 "$stock: expected the explicit blue painter, got $pixel")
         }
+    }
+
+    private class Photo
+
+    /** Loads a [Photo] with [components], and checks that the failure reaches `onError` once and draws `error`. */
+    private fun assertReportsTheFailure(message: String, components: ComponentRegistry.Builder.() -> Unit) {
+        val loader = ImageLoader.Builder(PlatformContext.INSTANCE).components(components).build()
+        val errors = CopyOnWriteArrayList<ErrorResult>()
+        val model = Photo()
+        try {
+            ImageComposeScene(width = 64, height = 64) {
+                KiteAsyncImage(model, null, imageLoader = loader, modifier = Modifier.size(64.dp),
+                    error = ColorPainter(Color.Blue), onError = { errors += it })
+            }.use { scene ->
+                val deadline = System.nanoTime() + 10_000_000_000L
+                while (errors.isEmpty() && System.nanoTime() < deadline) { scene.render(); Thread.sleep(5) }
+                repeat(10) { scene.render(); Thread.sleep(5) }
+                assertEquals(listOf<String?>(message), errors.map { it.throwable.message })
+                assertTrue(scene.render().toComposeImageBitmap().toPixelMap()[32, 32].blue > 0.9f, "the error painter should draw")
+            }
+        } finally { loader.shutdown() }
+    }
+
+    @Test
+    fun aMapperThatThrowsReachesOnError() = assertReportsTheFailure("mapper failed") {
+        add(Mapper<Photo, String> { _, _ -> error("mapper failed") })
+    }
+
+    @Test
+    fun aKeyerThatThrowsReachesOnError() = assertReportsTheFailure("keyer failed") {
+        add(Keyer<Photo> { _, _ -> error("keyer failed") })
     }
 }

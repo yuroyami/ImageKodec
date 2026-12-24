@@ -68,6 +68,8 @@ reviewable in the diff.
 - `KiteImageDecoder.Factory` declined a GIF when its first 64 KiB ended inside a colour table or a
   block header, so the GIF did not play. It also declined a JPEG XL or JPEG XR whose header came
   after 64 KiB of metadata, which then failed to load (#215).
+- A Coil mapper or keyer that throws no longer crashes the composition of `KiteAsyncImage`. The
+  request reports the error to `onError`, as in `AsyncImage` (#217).
 
 ## [0.5.0] - 2026-12-14
 
