@@ -62,9 +62,13 @@ class FrameLimitsJvmTest {
             KiteFrame(KiteBitmap(side, side, IntArray(side * side) { i -> if ((i / side + t) % 8 < 4) 0xFFC02040.toInt() else 0xFF2040C0.toInt() }), 50, 5)
         }, loopCount = 0)
         val data = ImageKodec.encodePng(source, PngEncodeOptions(), ImageMetadata(icc = ColorConversionTest().displayP3))
-        // The JIT changes what a run allocates, so each path counts its smallest of several warm runs.
-        val converted = (0 until 6).minOf { allocated { ImageKodec.decodeAnimation(data, colorTarget = ColorTarget.Srgb()) } }
-        val plain = (0 until 6).minOf { allocated { ImageKodec.decodeAnimation(data) } }
+        // A decode allocates several sets of frames more until the JIT has compiled it, which can happen at any run on a
+        // busy machine. So the two paths alternate, and the closest pair counts. The converted decode goes first: a
+        // compilation between the two then only widens their difference, and cannot hide a second set.
+        val pairs = List(6) {
+            allocated { ImageKodec.decodeAnimation(data, colorTarget = ColorTarget.Srgb()) } to allocated { ImageKodec.decodeAnimation(data) }
+        }
+        val (converted, plain) = pairs.minBy { (converted, plain) -> converted - plain }
         val oneSet = frames.toLong() * side * side * 4
         // Before #199 the canvas was copied into a set of frames, then converted into a second set.
         assertTrue(converted - plain < oneSet / 2, "a converted decode allocated $converted bytes, a plain one $plain, for $oneSet bytes of frames")
