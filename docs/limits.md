@@ -130,6 +130,9 @@ and fail during the decode.
 - JPEG YCbCr in separate planes, chroma subsampled, is read as libtiff lays it out: each chroma strip or
   tile a JPEG stream at the subsampled size. libtiff's RGBA interface refuses the subsampled form, and
   ImageIO reads one strip of it; the unsubsampled form matches `tiff2rgba`.
+- Data behind the rows of a strip or tile is ignored, as libtiff ignores it (#260). A Zstandard or
+  LZMA tile, or strip among several, that unpacks to more than twice the size of a full one and 64 bytes is
+  refused, and so is an only strip that does so with a window over 128 MiB.
 - CCITT's uncompressed mode (T.4 4.2.3 and Table 5) decodes in Group 3 and Group 4, which no installed
   reader takes: libtiff and ffmpeg stop at it. Its tests write the codes from T.4 and check the page.
 

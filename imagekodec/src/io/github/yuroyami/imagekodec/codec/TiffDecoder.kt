@@ -1,6 +1,8 @@
 package io.github.yuroyami.imagekodec.codec
 
 import io.github.yuroyami.archivekodec.ArchiveException
+import io.github.yuroyami.archivekodec.codec.ByteSink
+import io.github.yuroyami.archivekodec.codec.ByteSource
 import io.github.yuroyami.archivekodec.codec.Codec
 import io.github.yuroyami.archivekodec.codec.Codecs
 import io.github.yuroyami.archivekodec.codec.lzw.Lzw
@@ -8,6 +10,7 @@ import io.github.yuroyami.archivekodec.codec.lzw.LzwOptions
 import io.github.yuroyami.archivekodec.codec.packbits.PackBits
 import io.github.yuroyami.archivekodec.codec.packbits.PackBitsOptions
 import io.github.yuroyami.archivekodec.security.ArchiveLimits
+import io.github.yuroyami.archivekodec.security.DecompressionBombException
 import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
@@ -61,6 +64,9 @@ internal object TiffDecoder {
      * after the allocator gives up.
      */
     private const val MAX_BUFFER_BYTES = 1L shl 30
+
+    /** The window a zstd or xz strip far longer than its rows may ask for: twice that of `xz -9`. */
+    private const val MAX_WINDOW_BYTES = 1L shl 27
 
     private val reversedBits = ByteArray(256) { value ->
         var source = value
@@ -427,6 +433,11 @@ internal object TiffDecoder {
             if (tileBytes > MAX_BUFFER_BYTES) err("tile of $tileBytes bytes exceeds safety limits")
         }
 
+        // Fits an Int: the whole tile passed the buffer ceiling above.
+        val tileRowBytes = if (ycbcrUnits) (tileWidth / subH) * unitBytes
+            else rowBytes(tileWidth, samplesPerPlane, layoutBits).toInt()
+        val tileRows = if (ycbcrUnits) tileLength / subV else tileLength
+
         val offsetsTag = if (tiled) 324 else 273
         val countsTag = if (tiled) 325 else 279
         val offsets = entries[offsetsTag]?.let { values(it) } ?: err("missing block offsets")
@@ -446,7 +457,20 @@ internal object TiffDecoder {
             if (compression != 1 && counts[index] == 0L) err("block $index is empty")
         }
 
-        /** Decompress block [index], which is expected to hold [expect] bytes. */
+        // Room for a last strip filled to RowsPerStrip, and as much again for stray data. A limit
+        // near the size of the image keeps many small strips from unpacking to far more than it.
+        // The only strip of a plane may be filled to any RowsPerStrip, so its rows are read past it.
+        val unpackLimit = minOf(
+            64 + 2 * (if (tiled) tileRowBytes.toLong() * tileRows else planeRowBytes.toLong() * planeRowsPerStrip),
+            MAX_BUFFER_BYTES,
+        )
+        val onlyStrip = !tiled && stripsPerPlane == 1
+
+        /**
+         * Decompress block [index], whose rows take [expect] bytes. Some writers fill the last strip
+         * up to RowsPerStrip, and others leave a stray byte behind the rows: as libtiff does, this
+         * takes the rows and ignores what follows them (#260).
+         */
         fun block(index: Int, expect: Int, rows: Int, columns: Int): ByteArray {
             cancel?.invoke()
             if (index >= offsets.size) err("block $index beyond the ${offsets.size} declared")
@@ -469,13 +493,13 @@ internal object TiffDecoder {
             val decoded = when (compression) {
                 5 -> tiffLzw(comp, expect)
                 8, 32946 -> try {
-                    Zlib.decompress(comp, expect.toLong(), cancel = cancel)
+                    Zlib.decompress(comp, expect.toLong(), cancel = cancel, stopAtMaximum = true)
                 } catch (e: ArchiveException) {
                     throw ImageDecodeException("TIFF: strip inflate failed: ${e.message}", e)
                 }
                 32773 -> packBits(comp, expect)
-                34925 -> unpack(Codecs.XZ, "LZMA", comp, expect)
-                50000 -> unpack(Codecs.ZSTD, "ZSTD", comp, expect)
+                34925 -> unpack(Codecs.XZ, "LZMA", comp, expect, unpackLimit, onlyStrip)
+                50000 -> unpack(Codecs.ZSTD, "ZSTD", comp, expect, unpackLimit, onlyStrip)
                 2 -> fax(k = 0, byteAligned = true)
                 3 -> {
                     // T4Options fill zeros align the end of EOL, not the row cursor.
@@ -533,10 +557,6 @@ internal object TiffDecoder {
             val down = (height + tileLength - 1) / tileLength
             // Tiles are always padded to their full size, even at the right and
             // bottom edges: the padding is real data on the wire, just discarded.
-            // Fits an Int: the whole tile passed the buffer ceiling above.
-            val tileRowBytes = if (ycbcrUnits) (tileWidth / subH) * unitBytes
-                else rowBytes(tileWidth, samplesPerPlane, layoutBits).toInt()
-            val tileRows = if (ycbcrUnits) tileLength / subV else tileLength
             val tilesPerPlane = across * down
             for (p in 0 until planes) {
                 val plane = ByteArray(planeRowBytes * planeRows)
@@ -1184,17 +1204,47 @@ internal object TiffDecoder {
     }
 
     /**
-     * A strip or tile compressed with [codec], decoded by ArchiveKodec. The block geometry gives the
-     * exact output size, so that size is the limit, and the ratio check is off: a blank strip of
-     * zstd or xz can pass 10,000:1.
+     * The first [expected] bytes of a strip or tile compressed with [codec], decoded by ArchiveKodec.
+     * It cannot stop there and still check the frame, so the whole output is decoded, up to [limit]
+     * bytes. Output past that is refused, or with [readPast] read again as a stream up to the rows.
      */
-    private fun unpack(codec: Codec, name: String, input: ByteArray, expected: Int): ByteArray = try {
-        codec.decompress(input, ArchiveLimits {
-            maxUncompressedBytes = maxOf(expected, 1).toLong()
-            maxCompressionRatio = Int.MAX_VALUE
-        })
+    private fun unpack(codec: Codec, name: String, input: ByteArray, expected: Int, limit: Long, readPast: Boolean): ByteArray = try {
+        val output = try {
+            codec.decompress(input, unpackLimits(limit))
+        } catch (e: DecompressionBombException) {
+            if (!readPast) throw e
+            unpackRows(codec, input, expected)
+        }
+        if (output.size > expected) output.copyOf(expected) else output
     } catch (e: ArchiveException) {
         throw ImageDecodeException("TIFF: $name strip failed: ${e.message}", e)
+    }
+
+    /** The ratio check is off: a blank strip of zstd or xz can pass 10,000:1. */
+    private fun unpackLimits(maximum: Long) = ArchiveLimits {
+        maxUncompressedBytes = maximum
+        maxCompressionRatio = Int.MAX_VALUE
+        maxDecoderMemory = MAX_WINDOW_BYTES
+    }
+
+    /** Ends a streamed decode once the rows are full. */
+    private class RowsFull : RuntimeException()
+
+    /** The first [expected] bytes of [input], with no more than its window of the rest in memory. */
+    private fun unpackRows(codec: Codec, input: ByteArray, expected: Int): ByteArray {
+        val rows = ByteArray(expected)
+        var filled = 0
+        try {
+            codec.decompress(ByteSource.of(input), ByteSink { bytes, offset, length ->
+                val n = minOf(length, expected - filled)
+                bytes.copyInto(rows, filled, offset, offset + n)
+                filled += n
+                if (n < length) throw RowsFull()
+            }, unpackLimits(Long.MAX_VALUE))
+        } catch (_: RowsFull) {
+            return rows
+        }
+        return rows.copyOf(filled)
     }
 
     /** PackBits (Apple RLE), decoded by ArchiveKodec. */

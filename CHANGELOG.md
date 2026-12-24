@@ -127,6 +127,9 @@ reviewable in the diff.
   and stray bytes between segments no longer throw. Blocks that are not in the file are mid-gray in a
   baseline file, softer in a progressive one, and in drifting colours in a sequential file with
   arithmetic coding. `repackJpeg` still leaves a file without its end marker unchanged (#209).
+- A TIFF strip or tile that unpacks to more bytes than its rows need decodes, and the rest is
+  ignored, as libtiff does. Some writers fill the last strip to the full strip height. Before, Deflate,
+  LZMA and Zstandard strips of this kind were refused (#260).
 - A TIFF with subsampled YCbCr samples (4:2:0 and the other forms that halve or quarter the rows)
   decodes in any number of strips. Before, more than one uncompressed strip gave a scrambled picture,
   and compressed strips were refused (#211).

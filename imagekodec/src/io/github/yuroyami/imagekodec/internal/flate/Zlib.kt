@@ -29,10 +29,14 @@ internal object Zlib {
      * give, which also preallocates the output. A caller whose [maximumSize] is only a ceiling passes
      * a [sizeHint] of its own, or 0 to let the buffer grow.
      *
+     * With [stopAtMaximum], output past [maximumSize] is no error: the inflater stops there and gives
+     * the first [maximumSize] bytes, without a look at the rest of the stream or its Adler-32.
+     *
      * [cancel] runs after each DEFLATE block, so an image decode can stop inside its inflate.
      *
      * @throws io.github.yuroyami.archivekodec.ArchiveException for a malformed or truncated stream,
-     *   a wrong or missing Adler-32 when [checkAdler] is set, or output past [maximumSize].
+     *   a wrong or missing Adler-32 when [checkAdler] is set, or output past [maximumSize] without
+     *   [stopAtMaximum].
      */
     fun decompress(
         input: ByteArray,
@@ -40,6 +44,7 @@ internal object Zlib {
         sizeHint: Int = if (maximumSize <= Int.MAX_VALUE) maximumSize.toInt() else 0,
         cancel: (() -> Unit)? = null,
         checkAdler: Boolean = true,
+        stopAtMaximum: Boolean = false,
     ): ByteArray {
         require(maximumSize > 0) { "maximumSize must be > 0" }
         val options = InflateOptions {
@@ -47,6 +52,7 @@ internal object Zlib {
             this.sizeHint = sizeHint.toLong()
             verifyChecksum = checkAdler
             allowTrailingData = true
+            if (stopAtMaximum) stopAfterBytes = maximumSize
             if (cancel != null) onBlock = InflateBlockListener { _, _ -> cancel() }
         }
         return ArchiveZlib.decompress(input, options).output

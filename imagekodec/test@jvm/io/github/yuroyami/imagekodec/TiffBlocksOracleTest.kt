@@ -61,4 +61,13 @@ class TiffBlocksOracleTest {
             }
         }
     }
+
+    @Test
+    fun paddedStripsMatchLibtiff() {
+        assumeTrue("tiff2rgba not installed", Tools.hasAll("tiff2rgba"))
+        for (compression in listOf(1, 5, 8, 32773, 34925, 50000)) {
+            assertAsLibtiff(TiffBlocksTest().paddedStrips(compression), "compression $compression")
+            assertAsLibtiff(TiffBlocksTest().overfullStrip(compression), "compression $compression, 300 rows for 10")
+        }
+    }
 }

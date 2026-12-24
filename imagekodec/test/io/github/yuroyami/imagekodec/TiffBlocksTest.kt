@@ -1,8 +1,13 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.archivekodec.codec.Codecs
+import io.github.yuroyami.archivekodec.codec.lzw.Lzw
 import io.github.yuroyami.imagekodec.internal.flate.Zlib
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /** One page of a [tiffFile]: its [tags], all SHORT, and its [strips], with StripByteCounts left out when [counts] is null. */
 internal class TiffPage(
@@ -118,6 +123,93 @@ class TiffBlocksTest {
                 assertContentEquals(ImageKodec.decode(page.whole).argb, ImageKodec.decode(page.file).argb,
                     "$subH x $subV, $rows rows a strip, compression $compression")
             }
+        }
+    }
+
+    // --- strips with more data than their rows ----------------------------------------
+
+    private fun compress(compression: Int, raw: ByteArray): ByteArray = when (compression) {
+        5 -> Lzw.encode(raw)
+        8 -> Zlib.compress(raw)
+        32773 -> (raw.indices step 48).fold(ByteArray(0)) { a, i ->
+            val run = raw.copyOfRange(i, minOf(i + 48, raw.size))
+            a + byteArrayOf((run.size - 1).toByte()) + run
+        }
+        34925 -> Codecs.XZ.compress(raw)
+        50000 -> Codecs.ZSTD.compress(raw)
+        else -> raw
+    }
+
+    private val rgb = ByteArray(16 * 3 * 16) { (it * 5 + it / 48 * 11).toByte() }
+
+    /** Rows [from] until [until] of [rgb], a 16-column RGB page. */
+    private fun rows(from: Int, until: Int) = rgb.copyOfRange(from * 48, until * 48)
+
+    /** The first 10 rows of [rgb] in strips of [perStrip] rows, whose data is [strips]. */
+    internal fun page(compression: Int, perStrip: Int, strips: List<ByteArray>, counts: Boolean = true) =
+        strips.map { compress(compression, it) }.let { data ->
+            TiffPage(
+                mapOf(256 to listOf(16), 257 to listOf(10), 258 to listOf(8, 8, 8), 259 to listOf(compression), 262 to listOf(2),
+                    277 to listOf(3), 278 to listOf(perStrip)),
+                data, if (counts) data.map { it.size } else null,
+            )
+        }
+
+    internal fun paddedStrips(compression: Int) = tiffFile(page(compression, 8, listOf(rows(0, 8), rows(8, 16))))
+
+    /** The same page in one strip of 300 rows, as RowsPerStrip says. */
+    internal fun overfullStrip(compression: Int) =
+        page(compression, 300, listOf(ByteArray(300 * 48) { if (it < rgb.size) rgb[it] else (it * 7).toByte() })).let { tiffFile(it) }
+
+    /** The same page in one strip. */
+    internal fun wholePage(compression: Int) = page(compression, 10, listOf(rows(0, 10)))
+
+    private fun assertRows(file: ByteArray, label: String) {
+        assertTrue(ImageKodec.probe(file).isDecodable, label)
+        val bitmap = ImageKodec.decode(file)
+        assertEquals(16 to 10, bitmap.width to bitmap.height, label)
+        for (i in bitmap.argb.indices) {
+            val expected = argb(0xFF, rgb[i * 3].toInt() and 255, rgb[i * 3 + 1].toInt() and 255, rgb[i * 3 + 2].toInt() and 255)
+            assertEquals(expected, bitmap.argb[i], "$label, pixel $i")
+        }
+    }
+
+    @Test
+    fun dataPastTheRowsOfAStripIsIgnored() {
+        for (compression in listOf(1, 5, 8, 32773, 34925, 50000)) {
+            assertRows(tiffFile(page(compression, 8, listOf(rows(0, 8), rows(8, 10)))), "$compression, exact")
+            assertRows(paddedStrips(compression), "$compression, last strip padded to 8 rows")
+            assertRows(tiffFile(page(compression, 8, listOf(rows(0, 8), rows(8, 10) + 0))), "$compression, a stray byte in the last strip")
+            assertRows(tiffFile(page(compression, 10, listOf(rows(0, 10) + 0))), "$compression, a stray byte in the only strip")
+            assertRows(tiffFile(page(compression, 5, listOf(rows(0, 6), rows(5, 11)))), "$compression, a row too many in every strip")
+        }
+    }
+
+    @Test
+    fun aStripWithFewerBytesThanItsRowsFails() {
+        for (compression in listOf(1, 5, 8, 32773, 34925, 50000)) {
+            val short = rows(8, 10).copyOf(95)
+            assertFailsWith<ImageDecodeException>("compression $compression") {
+                ImageKodec.decode(tiffFile(page(compression, 8, listOf(rows(0, 8), short))))
+            }
+        }
+    }
+
+    @Test
+    fun theOnlyStripMayHoldRowsPastTheImage() {
+        for (compression in listOf(1, 5, 8, 32773, 34925, 50000)) assertRows(overfullStrip(compression), "$compression")
+    }
+
+    @Test
+    fun aStripThatUnpacksFarPastItsRowsIsRefusedOrStopped() {
+        // 16 MiB of zeros behind the rows. In the only strip every decoder stops at the rows. Among several
+        // strips xz and zstd have a limit, so that many of them cannot cost far more than the image does.
+        val zeros = ByteArray(1 shl 24)
+        for (compression in listOf(5, 8, 34925, 50000)) {
+            assertRows(tiffFile(page(compression, 10, listOf(rows(0, 10) + zeros))), "$compression, one strip")
+            val several = tiffFile(page(compression, 5, listOf(rows(0, 5) + zeros, rows(5, 10))))
+            if (compression < 30000) assertRows(several, "$compression, several strips")
+            else assertFailsWith<ImageDecodeException>("compression $compression") { ImageKodec.decode(several) }
         }
     }
 }

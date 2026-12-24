@@ -46,10 +46,10 @@ class TiffZstdLzmaTest {
     }
 
     @Test
-    fun streamsLongerThanTheStripFail() {
-        // 64 bytes of output for a 32-byte strip: `zstd -19` of the pattern written twice.
+    fun streamsLongerThanTheStripGiveItsRows() {
+        // 64 bytes of output for a 32-byte strip: `zstd -19` of the pattern written twice. libtiff reads the first 32 (#260).
         val twice = hex("28b52ffd24409d000048003c78b4013d79b5000300433502700477894a3797c9")
-        assertFailsWith<ImageDecodeException> { ImageKodec.decode(tiffBlock(50000, twice)) }
+        assertGray(tiffBlock(50000, twice))
     }
 
     @Test
