@@ -63,4 +63,20 @@ class JpegRepackJpegtranTest {
             assertContentEquals(run(djpeg, "-ppm", theirsFile.path), run(djpeg, "-ppm", ours.path), "$name: djpeg reads other samples")
         }
     }
+
+    @Test
+    fun djpeg_reads_the_output_of_large_sampling_factors() {
+        assumeTrue("djpeg is not installed", Tools.hasAll("djpeg"))
+        val djpeg = Tools.require("djpeg").path
+        val dir = Files.createTempDirectory("sampling").toFile().apply { deleteOnExit() }
+        for (factors in listOf(listOf(0x22, 0x22, 0x22), listOf(0x42, 0x21, 0x12))) {
+            val bytes = nonInterleavedJpeg(200, 136, factors)
+            val expected = run(djpeg, "-ppm", File(dir, "source.jpg").apply { writeBytes(bytes) }.path)
+            for (progressive in listOf(false, true)) {
+                val ours = File(dir, "ours.jpg").apply { writeBytes(ImageKodec.repackJpeg(bytes, progressive)) }
+                assertTrue(ours.length() < bytes.size)
+                assertContentEquals(expected, run(djpeg, "-ppm", ours.path), "$factors, progressive=$progressive")
+            }
+        }
+    }
 }

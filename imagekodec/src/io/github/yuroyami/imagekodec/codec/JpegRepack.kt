@@ -563,12 +563,19 @@ internal object JpegRepack {
         }
     }
 
-    /** One interleaved sequential scan, with a DC and an AC table for each slot. */
+    /**
+     * The components of each scan that codes DC: all of them in one, or a scan each when their blocks
+     * would pass the 10 of an interleaved MCU (T.81, B.2.3), which libjpeg refuses to read (#276).
+     */
+    private fun scans(f: Frame): List<List<Component>> =
+        if (f.components.sumOf { it.h * it.v } > 10) f.components.map { listOf(it) } else listOf(f.components)
+
+    /** Sequential scans, with a DC and an AC table for each slot. */
     private fun writeSequential(out: ByteArrayBuilder, f: Frame) {
         val coder = Coder(4)
-        fun pass() {
-            val predictions = IntArray(f.components.size)
-            forEachBlock(f, f.components) { i, c, offset ->
+        fun pass(scan: List<Component>) {
+            val predictions = IntArray(scan.size)
+            forEachBlock(f, scan) { i, c, offset ->
                 val s = slot(f, c)
                 val coef = c.coefficients
                 val dc = coef[offset].toInt()
@@ -585,33 +592,37 @@ internal object JpegRepack {
                 if (run > 0) coder.symbol(2 + s, 0)
             }
         }
-        pass()
+        for (scan in scans(f)) pass(scan)
         writeTables(out, coder, intArrayOf(0, 0, 1, 1), intArrayOf(0, 1, 0, 1))
-        scanHeader(out, f.components.map { it to (slot(f, it) * 0x11) }, 0, 63)
-        pass()
-        coder.flush()
+        for (scan in scans(f)) {
+            scanHeader(out, scan.map { it to (slot(f, it) * 0x11) }, 0, 63)
+            pass(scan)
+            coder.flush()
+        }
     }
 
     /**
-     * A progressive file by spectral selection: one interleaved DC scan, then for each component
+     * A progressive file by spectral selection: one DC scan of all components, or one each, then for each component
      * the AC bands 1 to 5 and 6 to 63, each with its own table and end-of-band runs (T.81,
      * G.1.2.2). Every coefficient is sent whole, so no refinement scan is needed.
      */
     private fun writeProgressive(out: ByteArrayBuilder, f: Frame) {
         val coder = Coder(2)
-        fun dcPass() {
-            val predictions = IntArray(f.components.size)
-            forEachBlock(f, f.components) { i, c, offset ->
+        fun dcPass(scan: List<Component>) {
+            val predictions = IntArray(scan.size)
+            forEachBlock(f, scan) { i, c, offset ->
                 val dc = c.coefficients[offset].toInt()
                 magnitude(coder, slot(f, c), dc - predictions[i])
                 predictions[i] = dc
             }
         }
-        dcPass()
+        for (scan in scans(f)) dcPass(scan)
         writeTables(out, coder, intArrayOf(0, 0), intArrayOf(0, 1))
-        scanHeader(out, f.components.map { it to (slot(f, it) shl 4) }, 0, 0)
-        dcPass()
-        coder.flush()
+        for (scan in scans(f)) {
+            scanHeader(out, scan.map { it to (slot(f, it) shl 4) }, 0, 0)
+            dcPass(scan)
+            coder.flush()
+        }
 
         for (c in f.components) for ((ss, se) in listOf(1 to 5, 6 to 63)) {
             val band = Coder(1)

@@ -87,6 +87,22 @@ class JpegRepackTest {
     }
 
     @Test
+    fun large_sampling_factors_keep_a_scan_for_each_component() {
+        for (factors in listOf(listOf(0x22, 0x22, 0x22), listOf(0x42, 0x21, 0x12))) {
+            val file = nonInterleavedJpeg(200, 136, factors)
+            val pixels = ImageKodec.decode(file).argb
+            for (progressive in listOf(false, true)) {
+                val out = ImageKodec.repackJpeg(file, progressive)
+                assertTrue(out.size < file.size, "$factors, progressive=$progressive")
+                assertContentEquals(pixels, ImageKodec.decode(out).argb, "$factors, progressive=$progressive")
+                // T.81 B.2.3: ten blocks at most in the MCU of an interleaved scan, and these hold twelve.
+                val scans = (0 until out.size - 4).filter { out[it] == 0xFF.toByte() && out[it + 1] == 0xDA.toByte() }
+                assertTrue(scans.all { out[it + 4].toInt() == 1 }, "$factors, progressive=$progressive")
+            }
+        }
+    }
+
+    @Test
     fun what_it_cannot_shrink_comes_back_as_it_is() {
         val png = ImageKodec.encodePng(photo(8, 8, 7))
         assertSame(png, ImageKodec.repackJpeg(png))
