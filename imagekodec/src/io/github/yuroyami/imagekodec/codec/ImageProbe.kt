@@ -592,7 +592,8 @@ internal object ImageProbe {
         val w = xsiz - xo
         val h = ysiz - yo
         if (w <= 0 || h <= 0 || w > Int.MAX_VALUE || h > Int.MAX_VALUE) r.fail("bad image size ${w}x$h")
-        val reason = jp2Unsupported(data, stream, siz, r.end, grid.count, comps, w.toInt(), h.toInt())
+        val reason = Jp2Limits.areaRefusal(xsiz, ysiz)
+            ?: jp2Unsupported(data, stream, siz, r.end, grid.count, comps, w.toInt(), h.toInt())
             ?: Jp2Color.unsupported(boxes)
         // The decoder's own reading of the header boxes says which channel, if any, is opacity,
         // and whether the image decodes to gray or colour.

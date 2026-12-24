@@ -186,6 +186,8 @@ class FuzzTest {
             KiteBitmap(9, 7, IntArray(63) { (((it * 37) and 0xFF) shl 24) or (it * 0x030507) }),
             Jp2EncodeOptions(layers = 2, levels = 2, sopMarkers = true, ephMarkers = true, terminateEachPass = true),
         ),
+        // A tile of 2^31 samples over an image that ends near 2^31 on the reference grid (#256).
+        "jp2-far-out" to Jp2GeometryTest().farOutSeed(),
         // HTJ2K from the encoder: lossy with SigProp and MagRef passes, and lossless with alpha and stripe-causal blocks (#187).
         "jp2-ht" to ImageKodec.encodeJp2(
             KiteBitmap(11, 9, IntArray(99) { 0xFF000000.toInt() or (it * 0x0A0503) }),

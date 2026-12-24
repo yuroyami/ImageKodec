@@ -127,16 +127,12 @@ public object JpxDecoder {
 
     private class Siz(
         val xsiz: Int, val ysiz: Int, val xosiz: Int, val yosiz: Int,
-        val xtsiz: Int, val ytsiz: Int, val xtosiz: Int, val ytosiz: Int,
+        /** The nominal tile size alone may pass an Int: a tile is clipped to the image (B.3). */
+        val xtsiz: Long, val ytsiz: Long, val xtosiz: Int, val ytosiz: Int,
+        val grid: Jp2TileGrid,
         val comps: Int, val prec: IntArray, val signed: BooleanArray,
         val dx: IntArray, val dy: IntArray,
     ) {
-        val grid = Jp2TileGrid(
-            xsiz.toLong() and 0xffffffffL, ysiz.toLong() and 0xffffffffL,
-            xosiz.toLong() and 0xffffffffL, yosiz.toLong() and 0xffffffffL,
-            xtsiz.toLong() and 0xffffffffL, ytsiz.toLong() and 0xffffffffL,
-            xtosiz.toLong() and 0xffffffffL, ytosiz.toLong() and 0xffffffffL,
-        )
         val tilesW: Int get() = grid.width
         val tilesH: Int get() = grid.height
     }
@@ -145,6 +141,13 @@ public object JpxDecoder {
 
     private fun ceilDiv(a: Int, b: Int): Int = ((a.toLong() + b - 1) / b).toInt()
     private fun ceilShift(a: Int, s: Int): Int = ((a.toLong() + (1L shl s) - 1) shr s).toInt()
+
+    /**
+     * Line [k] of a grid of cells 2^[exp] samples wide, on a grid 2^[shift] times coarser. The line that
+     * ends the last cell may lie past an Int, where no sample does, so it stops there.
+     */
+    private fun gridLine(k: Int, exp: Int, shift: Int = 0): Int =
+        ((k.toLong() shl exp) shr shift).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     // ---- tag tree -------------------------------------------------------------
 
@@ -479,10 +482,10 @@ public object JpxDecoder {
             when (marker) {
                 0xFF51 -> {
                     r.u16()
-                    val xsiz = r.u32i(); val ysiz = r.u32i()
-                    val xo = r.u32i(); val yo = r.u32i()
-                    val xt = r.u32i(); val yt = r.u32i()
-                    val xto = r.u32i(); val yto = r.u32i()
+                    val xsiz = r.u32long(); val ysiz = r.u32long()
+                    val xo = r.u32long(); val yo = r.u32long()
+                    val xt = r.u32long(); val yt = r.u32long()
+                    val xto = r.u32long(); val yto = r.u32long()
                     val nc = r.u16()
                     if (nc <= 0) r.fail("invalid component count $nc")
                     if (nc > 16) r.unsupported("with $nc components (1 to 16 are decodable)")
@@ -496,7 +499,13 @@ public object JpxDecoder {
                         if (prec[c] > 16) r.unsupported("with ${prec[c]}-bit samples (16-bit maximum)")
                         if (dx[c] == 0 || dy[c] == 0) r.fail("component $c has a zero subsampling factor")
                     }
-                    siz = Siz(xsiz, ysiz, xo, yo, xt, yt, xto, yto, nc, prec, signed, dx, dy)
+                    val grid = Jp2TileGrid(xsiz, ysiz, xo, yo, xt, yt, xto, yto)
+                    Jp2Limits.areaRefusal(xsiz, ysiz)?.let { throw UnsupportedImageException("$it at byte ${r.pos}") }
+                    // The grid puts both origins at or before the end of the image, so they fit an Int as well.
+                    siz = Siz(
+                        xsiz.toInt(), ysiz.toInt(), xo.toInt(), yo.toInt(), xt, yt, xto.toInt(), yto.toInt(),
+                        grid, nc, prec, signed, dx, dy,
+                    )
                 }
                 0xFF50 -> Jp2Headers.readCap(r)
                 0xFF59 -> Jp2Headers.readCpf(r)
@@ -735,10 +744,13 @@ public object JpxDecoder {
                         bx0 = rx0; by0 = ry0; bx1 = rx1; by1 = ry1
                     } else {
                         val l2 = lev + 1
-                        bx0 = ceilDiv(cx0 - (1 shl (l2 - 1)) * xo, 1 shl l2)
-                        by0 = ceilDiv(cy0 - (1 shl (l2 - 1)) * yo, 1 shl l2)
-                        bx1 = ceilDiv(cx1 - (1 shl (l2 - 1)) * xo, 1 shl l2)
-                        by1 = ceilDiv(cy1 - (1 shl (l2 - 1)) * yo, 1 shl l2)
+                        // B-15 with its rounding folded in, in Longs: 2^l2 passes an Int at 31 levels.
+                        val before = (1L shl l2) - 1
+                        val half = 1L shl lev
+                        bx0 = ((cx0 - half * xo + before) shr l2).toInt()
+                        by0 = ((cy0 - half * yo + before) shr l2).toInt()
+                        bx1 = ((cx1 - half * xo + before) shr l2).toInt()
+                        by1 = ((cy1 - half * yo + before) shr l2).toInt()
                     }
                     val (se, sm) = stepFor(q, qIndex, rr)
                     // Precincts of this band: derived from the resolution grid.
@@ -749,10 +761,10 @@ public object JpxDecoder {
                         // below the top level has half the precinct size (B.6), so halve the grid lines,
                         // not the corners clipped to the resolution: a high-pass band that starts at an
                         // odd sample otherwise loses its first column.
-                        val pbx0 = (((rx0 shr ppx) + pi) shl ppx) shr shift
-                        val pby0 = (((ry0 shr ppy) + pj) shl ppy) shr shift
-                        val pbx1 = (((rx0 shr ppx) + pi + 1) shl ppx) shr shift
-                        val pby1 = (((ry0 shr ppy) + pj + 1) shl ppy) shr shift
+                        val pbx0 = gridLine((rx0 shr ppx) + pi, ppx, shift)
+                        val pby0 = gridLine((ry0 shr ppy) + pj, ppy, shift)
+                        val pbx1 = gridLine((rx0 shr ppx) + pi + 1, ppx, shift)
+                        val pby1 = gridLine((ry0 shr ppy) + pj + 1, ppy, shift)
                         val ibx0 = max(pbx0, bx0); val iby0 = max(pby0, by0)
                         val ibx1 = min(pbx1, bx1); val iby1 = min(pby1, by1)
                         if (ibx1 <= ibx0 || iby1 <= iby0) {
@@ -763,10 +775,10 @@ public object JpxDecoder {
                         val gh = ceilDiv(iby1, 1 shl cbh) - (iby0 shr cbh)
                         val blocks = ArrayList<CodeBlock?>(gw * gh)
                         for (gy in 0 until gh) for (gx in 0 until gw) {
-                            val bx = max(ibx0, ((ibx0 shr cbw) + gx) shl cbw)
-                            val by = max(iby0, ((iby0 shr cbh) + gy) shl cbh)
-                            val ex = min(ibx1, ((ibx0 shr cbw) + gx + 1) shl cbw)
-                            val ey = min(iby1, ((iby0 shr cbh) + gy + 1) shl cbh)
+                            val bx = max(ibx0, gridLine((ibx0 shr cbw) + gx, cbw))
+                            val by = max(iby0, gridLine((iby0 shr cbh) + gy, cbh))
+                            val ex = min(ibx1, gridLine((ibx0 shr cbw) + gx + 1, cbw))
+                            val ey = min(iby1, gridLine((iby0 shr cbh) + gy + 1, cbh))
                             blocks.add(if (ex > bx && ey > by) CodeBlock(bx, by, ex, ey) else null)
                         }
                         precincts.add(Precinct(gw, gh, blocks))
@@ -1532,13 +1544,13 @@ public object JpxDecoder {
         val row = LongArray(w)
         for (y in 0 until h) {
             for (x in 0 until w) row[x] = a[y * w + x]
-            liftFixed(row, x0, x0 + w)
+            liftFixed(row, x0 and 1, (x0 and 1) + w)
             for (x in 0 until w) a[y * w + x] = row[x]
         }
         val col = LongArray(h)
         for (x in 0 until w) {
             for (y in 0 until h) col[y] = a[y * w + x]
-            liftFixed(col, y0, y0 + h)
+            liftFixed(col, y0 and 1, (y0 and 1) + h)
             for (y in 0 until h) a[y * w + x] = col[y]
         }
         for (v in a) {
@@ -1576,20 +1588,21 @@ public object JpxDecoder {
         val row = IntArray(w)
         for (y in 0 until h) {
             for (x in 0 until w) row[x] = a[y * w + x]
-            lift1d(row, x0, x0 + w)
+            lift1d(row, x0 and 1, (x0 and 1) + w)
             for (x in 0 until w) a[y * w + x] = row[x]
         }
         val col = IntArray(h)
         for (x in 0 until w) {
             for (y in 0 until h) col[y] = a[y * w + x]
-            lift1d(col, y0, y0 + h)
+            lift1d(col, y0 and 1, (y0 and 1) + h)
             for (y in 0 until h) a[y * w + x] = col[y]
         }
         return SubbandGrid(x0, y0, x1, y1, a)
     }
 
     /**
-     * In-place 1D synthesis over samples with GLOBAL indices [i0, i1);
+     * In-place 1D synthesis over samples with GLOBAL indices [i0, i1), of which only the parity
+     * counts, so a caller far out on the grid gives small ones that the steps here cannot pass;
      * X[k] holds global index i0+k. Interleaved layout: even global indices
      * are low-pass, odd are high-pass.
      */

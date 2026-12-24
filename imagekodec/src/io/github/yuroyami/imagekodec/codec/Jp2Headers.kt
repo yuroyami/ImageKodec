@@ -34,7 +34,6 @@ internal object Jp2Headers {
             pos += 4
             return v
         }
-        fun u32i(): Int = u32long().toInt()
         fun finish() {
             if (pos != end) invalid("has ${end - pos} extra parameter bytes")
         }

@@ -170,6 +170,8 @@ and fail during the decode.
 - The public nullable `JpxDecoder.decode` overloads return null on failure instead of throwing.
 - Files with more than 1000 layers, or more than 32 progression order changes in one header, throw
   `UnsupportedImageException`, which is the limit of OpenJPEG.
+- An image area that ends past 2^31 - 1 on the reference grid throws `UnsupportedImageException`. A tile
+  may have any size.
 - HTJ2K (ITU-T T.814) decodes, but two of its forms throw `UnsupportedImageException`: code-block
   style 0x80, which mixes HT and Part 1 code-blocks (MIXED), and an HT code-block of more than three
   coding passes, which holds placeholder passes or more than one HT set. OpenJPEG 2.5 refuses the
