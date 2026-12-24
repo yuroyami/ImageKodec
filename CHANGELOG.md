@@ -326,6 +326,8 @@ reviewable in the diff.
 - An AVIF or HEIC whose items share a large padded header or one long run of bytes, turn a picture
   thousands of times, or list thousands of thumbnails no longer keeps `probe` or `decodeThumbnail`
   busy for seconds.
+- Decoding a PNG allocated about 48 bytes for each pixel besides the bitmap, since the position of every pixel
+  was computed through boxed numbers. The rows are now walked with plain integers, which is also faster (#280).
 
 ## [0.5.0] - 2026-12-14
 

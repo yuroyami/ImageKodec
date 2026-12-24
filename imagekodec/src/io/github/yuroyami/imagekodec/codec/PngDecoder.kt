@@ -198,7 +198,12 @@ internal object PngDecoder {
         val frames: List<Frame>,
         val loopCount: Long,
         val cgbi: Boolean = false,
-    )
+    ) {
+        /** The palette with the alpha of its tRNS. */
+        val colours: IntArray? = palette?.let { p ->
+            if (paletteAlpha == null) p else IntArray(p.size) { (p[it] and 0x00FFFFFF) or (paletteAlpha[it] shl 24) }
+        }
+    }
 
     /**
      * Apple's CgBI PNG, which Xcode's `pngcrush -iphone` writes. It has no public specification;
@@ -566,7 +571,9 @@ internal object PngDecoder {
      */
     private fun renderSubImage(png: Png, width: Int, height: Int, parts: List<ByteArray>, cancel: (() -> Unit)? = null): IntArray {
         val argb = IntArray(width * height)
-        unpack(png, width, height, parts, cancel) { d, base, w, h, rowBytes, dst -> expand(png, d, base, w, h, rowBytes, argb, dst) }
+        unpack(png, width, height, parts, cancel) { d, base, w, h, rowBytes, first, step, rowStep ->
+            expand(png, d, base, w, h, rowBytes, argb, first, step, rowStep)
+        }
         return argb
     }
 
@@ -582,14 +589,17 @@ internal object PngDecoder {
     /** [renderSubImage] at 16 bits, in [channels] samples a pixel. */
     private fun renderSubImage16(png: Png, width: Int, height: Int, parts: List<ByteArray>, channels: Int, cancel: (() -> Unit)? = null): ShortArray {
         val samples = ShortArray(width * height * channels)
-        unpack(png, width, height, parts, cancel) { d, base, w, h, rowBytes, dst -> expand16(png, d, base, w, h, rowBytes, samples, channels, dst) }
+        unpack(png, width, height, parts, cancel) { d, base, w, h, rowBytes, first, step, rowStep ->
+            expand16(png, d, base, w, h, rowBytes, samples, channels, first, step, rowStep)
+        }
         return samples
     }
 
     /**
      * Inflates and unfilters [parts], handing [region] each unfiltered region with the
-     * mapping from its coordinates to final pixel indices: the whole image once, or each
-     * Adam7 pass with its scatter. [cancel] runs before each inflate block and every 64
+     * final index of its first pixel and the steps to the next pixel and the next row: the
+     * whole image once, or each Adam7 pass with its scatter. The steps are numbers and not a
+     * function of x and y, which would box three objects a pixel (#280). [cancel] runs before each inflate block and every 64
      * unfiltered rows (#123).
      */
     private fun unpack(
@@ -598,7 +608,7 @@ internal object PngDecoder {
         height: Int,
         parts: List<ByteArray>,
         cancel: (() -> Unit)?,
-        region: (d: ByteArray, base: Int, width: Int, height: Int, rowBytes: Int, dst: (x: Int, y: Int) -> Int) -> Unit,
+        region: (d: ByteArray, base: Int, width: Int, height: Int, rowBytes: Int, first: Int, step: Int, rowStep: Int) -> Unit,
     ) {
         val compressed = concat(parts)
 
@@ -644,7 +654,7 @@ internal object PngDecoder {
             val rowBytes = rowBytesFor(width)
             unfilter(inflated, 0, height, rowBytes, fUnit, cancel)
             if (png.cgbi) cgbiToRgb(png, inflated, 0, width, height, rowBytes)
-            region(inflated, 0, width, height, rowBytes) { x, y -> y * width + x }
+            region(inflated, 0, width, height, rowBytes, 0, 1, width)
         } else {
             // Adam7: each pass unfilters + expands independently, scattering its
             // pixels to (xStart + x*xStep, yStart + y*yStep) in the final image.
@@ -656,9 +666,7 @@ internal object PngDecoder {
                 val rb = rowBytesFor(wp)
                 unfilter(inflated, ofs, hp, rb, fUnit, cancel)
                 if (png.cgbi) cgbiToRgb(png, inflated, ofs, wp, hp, rb)
-                val x0 = PASS_X_START[p]; val xs = PASS_X_STEP[p]
-                val y0 = PASS_Y_START[p]; val ys = PASS_Y_STEP[p]
-                region(inflated, ofs, wp, hp, rb) { x, y -> (y0 + y * ys) * width + (x0 + x * xs) }
+                region(inflated, ofs, wp, hp, rb, PASS_Y_START[p] * width + PASS_X_START[p], PASS_X_STEP[p], PASS_Y_STEP[p] * width)
                 ofs += hp * (1 + rb)
             }
         }
@@ -809,85 +817,140 @@ internal object PngDecoder {
         }
     }
 
+    /** Sample number [s] of the row at [rowStart], at its native depth of [bitDepth] bits. */
+    private fun sample(d: ByteArray, rowStart: Int, s: Int, bitDepth: Int): Int = when (bitDepth) {
+        8 -> d[rowStart + s].toInt() and 0xFF
+        16 -> ((d[rowStart + s * 2].toInt() and 0xFF) shl 8) or (d[rowStart + s * 2 + 1].toInt() and 0xFF)
+        else -> {
+            val bitPos = s * bitDepth
+            val byte = d[rowStart + (bitPos ushr 3)].toInt() and 0xFF
+            val shift = 8 - bitDepth - (bitPos and 7)
+            (byte ushr shift) and ((1 shl bitDepth) - 1)
+        }
+    }
+
     /**
-     * Expand a filtered-then-unfiltered region ([width]×[height] samples starting
-     * at [base]) into [argb], with [dst] mapping region coordinates to final
-     * pixel indices: identity for normal files, the pass scatter for Adam7.
+     * Expand an unfiltered region ([width]×[height] pixels starting at [base]) into
+     * [argb]: its first pixel at [first], the next ones [step] apart and the rows [rowStep]
+     * apart, which is 1 and the image's width for normal files and the pass scatter for Adam7.
      */
     private fun expand(
         png: Png,
         d: ByteArray, base: Int, width: Int, height: Int, rowBytes: Int,
         argb: IntArray,
-        dst: (x: Int, y: Int) -> Int,
+        first: Int, step: Int, rowStep: Int,
     ) {
-        val stride = 1 + rowBytes
-        val bitDepth = png.bitDepth
+        for (y in 0 until height) {
+            val rowStart = base + y * (1 + rowBytes) + 1
+            val at = first + y * rowStep
+            if (png.bitDepth == 8) expandRow8(png, d, rowStart, width, argb, at, step) else expandRow(png, d, rowStart, width, argb, at, step)
+        }
+    }
 
-        // Reads sample number `s` of a row as an Int at native depth. For 16-bit the
-        // full value is returned (color-key compares need it); byte reduction to the
-        // high byte happens at the callers.
-        fun sample(rowStart: Int, s: Int): Int = when (bitDepth) {
-            8 -> d[rowStart + s].toInt() and 0xFF
-            16 -> ((d[rowStart + s * 2].toInt() and 0xFF) shl 8) or (d[rowStart + s * 2 + 1].toInt() and 0xFF)
-            else -> {
-                val bitPos = s * bitDepth
-                val byte = d[rowStart + (bitPos ushr 3)].toInt() and 0xFF
-                val shift = 8 - bitDepth - (bitPos and 7)
-                (byte ushr shift) and ((1 shl bitDepth) - 1)
+    /** One row of 8-bit samples, the depth nearly every file has, in a loop of its own for each colour type. */
+    private fun expandRow8(png: Png, d: ByteArray, rowStart: Int, width: Int, argb: IntArray, first: Int, step: Int) {
+        var s = rowStart
+        var at = first
+        when (png.colorType) {
+            0 -> {
+                val key = png.trnsGray
+                repeat(width) {
+                    val g = d[s++].toInt() and 0xFF
+                    argb[at] = (if (g == key) 0 else 0xFF shl 24) or (g * 0x010101)
+                    at += step
+                }
+            }
+            2 -> {
+                val keyR = png.trnsR
+                val keyG = png.trnsG
+                val keyB = png.trnsB
+                repeat(width) {
+                    val r = d[s].toInt() and 0xFF
+                    val g = d[s + 1].toInt() and 0xFF
+                    val b = d[s + 2].toInt() and 0xFF
+                    s += 3
+                    argb[at] = (if (r == keyR && g == keyG && b == keyB) 0 else 0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                    at += step
+                }
+            }
+            3 -> {
+                val colours = png.colours!!
+                repeat(width) {
+                    val index = d[s++].toInt() and 0xFF
+                    if (index >= colours.size) throw badIndex(index, colours.size)
+                    argb[at] = colours[index]
+                    at += step
+                }
+            }
+            4 -> repeat(width) {
+                argb[at] = (d[s + 1].toInt() shl 24) or ((d[s].toInt() and 0xFF) * 0x010101)
+                s += 2
+                at += step
+            }
+            else -> repeat(width) {
+                argb[at] = (d[s + 3].toInt() shl 24) or ((d[s].toInt() and 0xFF) shl 16) or
+                    ((d[s + 1].toInt() and 0xFF) shl 8) or (d[s + 2].toInt() and 0xFF)
+                s += 4
+                at += step
             }
         }
+    }
 
-        // Scale a native-depth sample to 8-bit by replication.
+    /** [expandRow8] at every other depth: 1, 2 and 4 bits, and 16. */
+    private fun expandRow(png: Png, d: ByteArray, rowStart: Int, width: Int, argb: IntArray, first: Int, step: Int) {
+        val bitDepth = png.bitDepth
+
+        // Scale a native-depth sample to 8-bit by replication, or a 16-bit one to its high
+        // byte. A color key compares the native sample.
         fun scale(v: Int): Int = when (bitDepth) {
             1 -> v * 255
             2 -> v * 85
             4 -> v * 17
-            8 -> v
-            else -> v ushr 8   // 16-bit → high byte
+            else -> v ushr 8
         }
 
-        for (y in 0 until height) {
-            val rowStart = base + y * stride + 1
-            when (png.colorType) {
-                0 -> for (x in 0 until width) {
-                    val raw = sample(rowStart, x)
-                    val g = scale(raw)
-                    val a = if (raw == png.trnsGray) 0 else 0xFF
-                    argb[dst(x, y)] = (a shl 24) or (g shl 16) or (g shl 8) or g
+        var at = first
+        when (png.colorType) {
+            0 -> for (x in 0 until width) {
+                val raw = sample(d, rowStart, x, bitDepth)
+                argb[at] = (if (raw == png.trnsGray) 0 else 0xFF shl 24) or (scale(raw) * 0x010101)
+                at += step
+            }
+            2 -> for (x in 0 until width) {
+                val rr = sample(d, rowStart, x * 3, bitDepth)
+                val gg = sample(d, rowStart, x * 3 + 1, bitDepth)
+                val bb = sample(d, rowStart, x * 3 + 2, bitDepth)
+                val a = if (rr == png.trnsR && gg == png.trnsG && bb == png.trnsB) 0 else 0xFF
+                argb[at] = (a shl 24) or (scale(rr) shl 16) or (scale(gg) shl 8) or scale(bb)
+                at += step
+            }
+            3 -> {
+                val colours = png.colours!!
+                for (x in 0 until width) {
+                    val index = sample(d, rowStart, x, bitDepth)
+                    if (index >= colours.size) throw badIndex(index, colours.size)
+                    argb[at] = colours[index]
+                    at += step
                 }
-                2 -> for (x in 0 until width) {
-                    val rr = sample(rowStart, x * 3)
-                    val gg = sample(rowStart, x * 3 + 1)
-                    val bb = sample(rowStart, x * 3 + 2)
-                    val a = if (rr == png.trnsR && gg == png.trnsG && bb == png.trnsB) 0 else 0xFF
-                    argb[dst(x, y)] = (a shl 24) or (scale(rr) shl 16) or (scale(gg) shl 8) or scale(bb)
-                }
-                3 -> {
-                    val pal = png.palette!!
-                    for (x in 0 until width) {
-                        val idx = sample(rowStart, x)
-                        if (idx >= pal.size) {
-                            throw ImageDecodeException("PNG: palette index $idx out of ${pal.size} entries")
-                        }
-                        val alpha = png.paletteAlpha?.get(idx) ?: 255
-                        argb[dst(x, y)] = (pal[idx] and 0x00FFFFFF) or (alpha shl 24)
-                    }
-                }
-                4 -> for (x in 0 until width) {
-                    val g = scale(sample(rowStart, x * 2))
-                    val a = scale(sample(rowStart, x * 2 + 1))
-                    argb[dst(x, y)] = (a shl 24) or (g shl 16) or (g shl 8) or g
-                }
-                6 -> for (x in 0 until width) {
-                    val rr = scale(sample(rowStart, x * 4))
-                    val gg = scale(sample(rowStart, x * 4 + 1))
-                    val bb = scale(sample(rowStart, x * 4 + 2))
-                    val aa = scale(sample(rowStart, x * 4 + 3))
-                    argb[dst(x, y)] = (aa shl 24) or (rr shl 16) or (gg shl 8) or bb
-                }
+            }
+            4 -> for (x in 0 until width) {
+                val g = scale(sample(d, rowStart, x * 2, bitDepth))
+                val a = scale(sample(d, rowStart, x * 2 + 1, bitDepth))
+                argb[at] = (a shl 24) or (g * 0x010101)
+                at += step
+            }
+            else -> for (x in 0 until width) {
+                val rr = scale(sample(d, rowStart, x * 4, bitDepth))
+                val gg = scale(sample(d, rowStart, x * 4 + 1, bitDepth))
+                val bb = scale(sample(d, rowStart, x * 4 + 2, bitDepth))
+                val aa = scale(sample(d, rowStart, x * 4 + 3, bitDepth))
+                argb[at] = (aa shl 24) or (rr shl 16) or (gg shl 8) or bb
+                at += step
             }
         }
     }
+
+    private fun badIndex(index: Int, entries: Int) = ImageDecodeException("PNG: palette index $index out of $entries entries")
 
     /**
      * [expand] at 16 bits a sample into [out], [channels] a pixel: narrower samples and
@@ -899,21 +962,10 @@ internal object PngDecoder {
         d: ByteArray, base: Int, width: Int, height: Int, rowBytes: Int,
         out: ShortArray,
         channels: Int,
-        dst: (x: Int, y: Int) -> Int,
+        first: Int, step: Int, rowStep: Int,
     ) {
         val stride = 1 + rowBytes
         val bitDepth = png.bitDepth
-
-        fun sample(rowStart: Int, s: Int): Int = when (bitDepth) {
-            8 -> d[rowStart + s].toInt() and 0xFF
-            16 -> ((d[rowStart + s * 2].toInt() and 0xFF) shl 8) or (d[rowStart + s * 2 + 1].toInt() and 0xFF)
-            else -> {
-                val bitPos = s * bitDepth
-                val byte = d[rowStart + (bitPos ushr 3)].toInt() and 0xFF
-                val shift = 8 - bitDepth - (bitPos and 7)
-                (byte ushr shift) and ((1 shl bitDepth) - 1)
-            }
-        }
 
         fun scale(v: Int): Int = when (bitDepth) {
             1 -> v * 65535
@@ -925,18 +977,18 @@ internal object PngDecoder {
 
         for (y in 0 until height) {
             val rowStart = base + y * stride + 1
+            var at = (first + y * rowStep) * channels
             for (x in 0 until width) {
-                val at = dst(x, y) * channels
                 when (png.colorType) {
                     0 -> {
-                        val raw = sample(rowStart, x)
+                        val raw = sample(d, rowStart, x, bitDepth)
                         out[at] = scale(raw).toShort()
                         if (channels == 2) out[at + 1] = (if (raw == png.trnsGray) 0 else 65535).toShort()
                     }
                     2 -> {
-                        val rr = sample(rowStart, x * 3)
-                        val gg = sample(rowStart, x * 3 + 1)
-                        val bb = sample(rowStart, x * 3 + 2)
+                        val rr = sample(d, rowStart, x * 3, bitDepth)
+                        val gg = sample(d, rowStart, x * 3 + 1, bitDepth)
+                        val bb = sample(d, rowStart, x * 3 + 2, bitDepth)
                         out[at] = scale(rr).toShort()
                         out[at + 1] = scale(gg).toShort()
                         out[at + 2] = scale(bb).toShort()
@@ -946,8 +998,8 @@ internal object PngDecoder {
                     }
                     3 -> {
                         val pal = png.palette!!
-                        val idx = sample(rowStart, x)
-                        if (idx >= pal.size) throw ImageDecodeException("PNG: palette index $idx out of ${pal.size} entries")
+                        val idx = sample(d, rowStart, x, bitDepth)
+                        if (idx >= pal.size) throw badIndex(idx, pal.size)
                         val p = pal[idx]
                         out[at] = (((p ushr 16) and 0xFF) * 257).toShort()
                         out[at + 1] = (((p ushr 8) and 0xFF) * 257).toShort()
@@ -955,11 +1007,12 @@ internal object PngDecoder {
                         if (channels == 4) out[at + 3] = ((png.paletteAlpha!![idx]) * 257).toShort()
                     }
                     4 -> {
-                        out[at] = scale(sample(rowStart, x * 2)).toShort()
-                        out[at + 1] = scale(sample(rowStart, x * 2 + 1)).toShort()
+                        out[at] = scale(sample(d, rowStart, x * 2, bitDepth)).toShort()
+                        out[at + 1] = scale(sample(d, rowStart, x * 2 + 1, bitDepth)).toShort()
                     }
-                    else -> for (c in 0 until 4) out[at + c] = scale(sample(rowStart, x * 4 + c)).toShort()
+                    else -> for (c in 0 until 4) out[at + c] = scale(sample(d, rowStart, x * 4 + c, bitDepth)).toShort()
                 }
+                at += step * channels
             }
         }
     }
