@@ -1,6 +1,7 @@
 package io.github.yuroyami.imagekodec.internal
 
 import io.github.yuroyami.imagekodec.KiteBitmap
+import io.github.yuroyami.imagekodec.KiteBitmap16
 import io.github.yuroyami.imagekodec.KiteFrame
 
 /**
@@ -10,11 +11,15 @@ import io.github.yuroyami.imagekodec.KiteFrame
  * decoder's live canvas, so it must not keep it.
  *
  * [sink], when given, takes each finished frame, and the decoder then keeps only its delays (#200).
+ *
+ * [mapWide] is set when the frames are deeper than 8 bits and convert their colour. The decoder then makes
+ * its frames at 16 bits and passes them there, so that they convert before they narrow, as a still does (#326).
  */
 internal class FrameHook(
     val keptWidth: Int = 0,
     val keptHeight: Int = 0,
     val sink: ((KiteFrame) -> Unit)? = null,
+    val mapWide: ((KiteBitmap16) -> KiteBitmap)? = null,
     val map: (KiteBitmap) -> KiteBitmap,
 )
 

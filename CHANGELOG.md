@@ -279,6 +279,9 @@ reviewable in the diff.
   (`tmap`): its own or that of its base image (#251).
 - A lossless `encodeAvif16` or `encodeHeic16` stores the samples of a 10 or 12-bit picture exactly.
   Before, 926 of the 4,096 levels of 12 bits went to another level, by up to 7 (#252).
+- `decodeAnimation` and `decodeAnimationDownscaledTo` with a colour target convert the frames of a 10,
+  12 or 16-bit AVIF, HEIC, APNG or JPEG XL animation at full precision, as `decode` does. Before, a PQ
+  file could be 49 levels off (#326).
 
 ## [0.5.0] - 2026-12-14
 

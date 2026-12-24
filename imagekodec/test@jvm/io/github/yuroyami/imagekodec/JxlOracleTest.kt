@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.internal.flate.Zlib
 import io.github.yuroyami.imagekodec.codec.jxl.JxlDecoder
 import io.github.yuroyami.imagekodec.codec.jxl.JxlFrameHeader
 import java.io.ByteArrayOutputStream
@@ -7,12 +8,12 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.zip.CRC32
 import java.util.zip.Deflater
-import org.junit.Assume.assumeTrue
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.junit.Assume.assumeTrue
 
 /**
  * JPEG XL files (#42) written by libjxl's cjxl, read through [ImageKodec] and compared with
@@ -593,5 +594,44 @@ class JxlOracleTest {
             val tolerance = if (name in exact) (if (bits in 9..15) 1 else 0) else lossyBound(bits)
             check("fixture $name", data, tolerance)
         }
+    }
+
+    /** A 16-bit PQ animation, whose frames convert to sRGB at 16 bits, as the first one does alone (#326). */
+    @Test
+    fun theFramesOfADeepAnimationConvertBeforeTheyNarrow() {
+        assumeTrue(tools())
+        val samples = IntArray(64 * 48 * 3) { i ->
+            val x = i / 3 % 64
+            val y = i / 3 / 64
+            when (i % 3) { 0 -> x * 700 + y * 13; 1 -> y * 811 + x * 7; else -> (x + y) * 350 }
+        }
+        val raw = ByteArray(48 * (1 + 64 * 6))
+        for (i in samples.indices) {
+            val at = i / (64 * 3) * (1 + 64 * 6) + 1 + i % (64 * 3) * 2
+            raw[at] = (samples[i] ushr 8).toByte()
+            raw[at + 1] = samples[i].toByte()
+        }
+        val data = Zlib.compress(raw)
+        fun control(sequence: Int) =
+            pngChunk("fcTL", beBytes(sequence) + beBytes(64) + beBytes(48) + beBytes(0) + beBytes(0) + byteArrayOf(0, 1, 0, 10, 0, 0))
+        val source = temp(".png").apply {
+            writeBytes(
+                byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) + pngChunk("IHDR", beBytes(64) + beBytes(48) + byteArrayOf(16, 2, 0, 0, 0)) +
+                    pngChunk("acTL", beBytes(2) + beBytes(0)) + control(0) + pngChunk("IDAT", data) +
+                    control(1) + pngChunk("fdAT", beBytes(2) + data) + pngChunk("IEND", ByteArray(0)),
+            )
+        }
+        val jxl = encode(source, listOf("-d", "0", "-x", "color_space=RGB_D65_202_Rel_PeQ"))!!
+        val info = ImageKodec.probe(jxl)
+        assertEquals(16 to 2, info.bitDepth to info.frameCount)
+        val still = ImageKodec.decode(jxl, colorTarget = ColorTarget.Srgb())
+        val frames = ImageKodec.decodeAnimation(jxl, colorTarget = ColorTarget.Srgb()).frames
+        for (frame in frames) assertContentEquals(still.argb, frame.bitmap.argb)
+        var handed = 0
+        ImageKodec.decodeAnimationFrames(jxl, colorTarget = ColorTarget.Srgb()) {
+            handed++
+            assertContentEquals(still.argb, it.bitmap.argb)
+        }
+        assertEquals(2, handed)
     }
 }

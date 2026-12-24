@@ -248,8 +248,13 @@ internal object JxlDecoder {
                 millis = if (stored <= 10) 100 else stored
                 centiseconds = (stored + 5) / 10
             }
-            val bitmap = frameHook.ofFresh(if (blackChannel(h) >= 0) cmyk(s, color, extra) else toBitmap(h, color, extra))
-            out.add(frameHook.kept(KiteFrame(bitmap, millis, centiseconds)))
+            val mapWide = frameHook?.mapWide
+            val shown = when {
+                blackChannel(h) >= 0 -> frameHook.ofFresh(cmyk(s, color, extra))
+                mapWide != null -> mapWide(toBitmap16(h, color, extra))
+                else -> frameHook.ofFresh(toBitmap(h, color, extra))
+            }
+            out.add(frameHook.kept(KiteFrame(shown, millis, centiseconds)))
             if (out.size < count) cancellationCheck?.invoke()
             // The count is of the frames whose headers are there. A file cut before its last frame fails on the next one.
             out.size < maxFrames

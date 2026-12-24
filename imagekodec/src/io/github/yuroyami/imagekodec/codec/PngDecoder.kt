@@ -23,6 +23,7 @@ import io.github.yuroyami.imagekodec.internal.ByteReader
 import io.github.yuroyami.imagekodec.internal.flate.MAX_ARRAY
 import io.github.yuroyami.imagekodec.internal.flate.Zlib
 import io.github.yuroyami.imagekodec.internal.sourceOver
+import io.github.yuroyami.imagekodec.internal.sourceOver16
 
 /**
  * PNG decoder (W3C PNG spec / RFC 2083), ported against `stb_image.h`'s
@@ -99,18 +100,8 @@ internal object PngDecoder {
      */
     fun decode16(data: ByteArray, cancel: (() -> Unit)? = null): KiteBitmap16 {
         val png = parse(data, wantAnimation = false)
-        val channels = when (png.colorType) {
-            0 -> if (png.trnsGray >= 0) 2 else 1
-            2 -> if (png.trnsR >= 0) 4 else 3
-            3 -> if (png.paletteAlpha != null) 4 else 3
-            4 -> 2
-            else -> 4
-        }
-        val samples = ShortArray(png.width * png.height * channels)
-        unpack(png, png.width, png.height, png.idat, cancel) { d, base, w, h, rowBytes, dst ->
-            expand16(png, d, base, w, h, rowBytes, samples, channels, dst)
-        }
-        return KiteBitmap16(png.width, png.height, channels, samples)
+        val channels = channels16(png)
+        return KiteBitmap16(png.width, png.height, channels, renderSubImage16(png, png.width, png.height, png.idat, channels, cancel))
     }
 
     /**
@@ -147,20 +138,17 @@ internal object PngDecoder {
             plan(frames.size, png.width.toLong() * png.height)
         }
 
-        val canvas = IntArray(png.width * png.height)   // starts fully transparent
+        val mapWide = frameHook?.mapWide?.takeIf { png.bitDepth == 16 }
+        val canvas = if (mapWide == null) Canvas8(png, frameHook) else Canvas16(png, mapWide)
         val out = ArrayList<KiteFrame>(frames.size)
-        var saved: IntArray? = null
 
         for (frame in frames) {
-            if (frame.disposeOp == DISPOSE_PREVIOUS) saved = canvas.copyOf()
-
-            val pixels = renderSubImage(png, frame.width, frame.height, frame.data)
-            blit(canvas, png.width, pixels, frame)
-
+            if (frame.disposeOp == DISPOSE_PREVIOUS) canvas.save()
+            canvas.draw(frame)
             out.add(
                 frameHook.kept(
                     KiteFrame(
-                        bitmap = frameHook.ofCanvas(png.width, png.height, canvas),
+                        bitmap = canvas.shown(),
                         delayMillis = frame.delayMillis,
                         delayRawCentiseconds = frame.delayCentiseconds,
                     ),
@@ -168,8 +156,8 @@ internal object PngDecoder {
             )
 
             when (frame.disposeOp) {
-                DISPOSE_BACKGROUND -> clearRect(canvas, png.width, frame)
-                DISPOSE_PREVIOUS -> saved?.copyInto(canvas)
+                DISPOSE_BACKGROUND -> canvas.clear(frame)
+                DISPOSE_PREVIOUS -> canvas.restore()
                 else -> Unit
             }
             cancellationCheck?.invoke()
@@ -484,24 +472,88 @@ internal object PngDecoder {
 
     // --- compositing ------------------------------------------------------------
 
-    /** Draw [src] (a [Frame]-sized sub-image) into [canvas] honouring the blend op. */
-    private fun blit(canvas: IntArray, canvasWidth: Int, src: IntArray, frame: Frame) {
-        for (y in 0 until frame.height) {
-            var s = y * frame.width
-            var d = (frame.yOffset + y) * canvasWidth + frame.xOffset
-            for (x in 0 until frame.width) {
-                val sp = src[s++]
-                canvas[d] = if (frame.blendOp == BLEND_SOURCE) sp else sourceOver(sp, canvas[d])
-                d++
+    /** The canvas of an APNG, which starts fully transparent. */
+    private interface Canvas {
+        /** Draws [frame], honouring its blend op. */
+        fun draw(frame: Frame)
+
+        /** The picture as it stands, never the live canvas. */
+        fun shown(): KiteBitmap
+
+        /** Dispose "background": the frame's own rect goes fully transparent. */
+        fun clear(frame: Frame)
+        fun save()
+        fun restore()
+    }
+
+    private class Canvas8(private val png: Png, private val hook: FrameHook?) : Canvas {
+        private val pixels = IntArray(png.width * png.height)
+        private var saved: IntArray? = null
+
+        override fun draw(frame: Frame) {
+            val src = renderSubImage(png, frame.width, frame.height, frame.data)
+            for (y in 0 until frame.height) {
+                var s = y * frame.width
+                var d = (frame.yOffset + y) * png.width + frame.xOffset
+                for (x in 0 until frame.width) {
+                    val sp = src[s++]
+                    pixels[d] = if (frame.blendOp == BLEND_SOURCE) sp else sourceOver(sp, pixels[d])
+                    d++
+                }
             }
+        }
+
+        override fun shown(): KiteBitmap = hook.ofCanvas(png.width, png.height, pixels)
+
+        override fun clear(frame: Frame) {
+            for (y in 0 until frame.height) {
+                val row = (frame.yOffset + y) * png.width + frame.xOffset
+                pixels.fill(0, row, row + frame.width)
+            }
+        }
+
+        override fun save() {
+            saved = pixels.copyOf()
+        }
+
+        override fun restore() {
+            saved?.copyInto(pixels)
         }
     }
 
-    /** Dispose "background": the frame's own rect goes fully transparent. */
-    private fun clearRect(canvas: IntArray, canvasWidth: Int, frame: Frame) {
-        for (y in 0 until frame.height) {
-            val row = (frame.yOffset + y) * canvasWidth + frame.xOffset
-            canvas.fill(0, row, row + frame.width)
+    /** The canvas of a 16-bit file whose colour converts, as RGBA at 16 bits: [map] makes the 8-bit frame of it (#326). */
+    private class Canvas16(private val png: Png, private val map: (KiteBitmap16) -> KiteBitmap) : Canvas {
+        private val samples = ShortArray(png.width * png.height * 4)
+        private var saved: ShortArray? = null
+
+        override fun draw(frame: Frame) {
+            val channels = channels16(png)
+            val src = renderSubImage16(png, frame.width, frame.height, frame.data, channels)
+            val pixel = ShortArray(4)
+            for (y in 0 until frame.height) for (x in 0 until frame.width) {
+                val s = (y * frame.width + x) * channels
+                val d = ((frame.yOffset + y) * png.width + frame.xOffset + x) * 4
+                for (k in 0 until 3) pixel[k] = src[if (channels <= 2) s else s + k]
+                pixel[3] = if (channels % 2 == 0) src[s + channels - 1] else -1
+                if (frame.blendOp == BLEND_SOURCE) pixel.copyInto(samples, d) else sourceOver16(pixel, 0, samples, d)
+            }
+        }
+
+        override fun shown(): KiteBitmap = map(KiteBitmap16(png.width, png.height, 4, samples))
+
+        override fun clear(frame: Frame) {
+            for (y in 0 until frame.height) {
+                val row = ((frame.yOffset + y) * png.width + frame.xOffset) * 4
+                samples.fill(0, row, row + frame.width * 4)
+            }
+        }
+
+        override fun save() {
+            saved = samples.copyOf()
+        }
+
+        override fun restore() {
+            saved?.copyInto(samples)
         }
     }
 
@@ -516,6 +568,22 @@ internal object PngDecoder {
         val argb = IntArray(width * height)
         unpack(png, width, height, parts, cancel) { d, base, w, h, rowBytes, dst -> expand(png, d, base, w, h, rowBytes, argb, dst) }
         return argb
+    }
+
+    /** The channels [renderSubImage16] gives of [png]. */
+    private fun channels16(png: Png): Int = when (png.colorType) {
+        0 -> if (png.trnsGray >= 0) 2 else 1
+        2 -> if (png.trnsR >= 0) 4 else 3
+        3 -> if (png.paletteAlpha != null) 4 else 3
+        4 -> 2
+        else -> 4
+    }
+
+    /** [renderSubImage] at 16 bits, in [channels] samples a pixel. */
+    private fun renderSubImage16(png: Png, width: Int, height: Int, parts: List<ByteArray>, channels: Int, cancel: (() -> Unit)? = null): ShortArray {
+        val samples = ShortArray(width * height * channels)
+        unpack(png, width, height, parts, cancel) { d, base, w, h, rowBytes, dst -> expand16(png, d, base, w, h, rowBytes, samples, channels, dst) }
+        return samples
     }
 
     /**

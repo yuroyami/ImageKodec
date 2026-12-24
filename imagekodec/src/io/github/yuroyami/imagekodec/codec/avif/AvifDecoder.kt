@@ -299,12 +299,19 @@ internal object AvifDecoder {
             val alphaPlanes = alpha?.let {
                 it.next() ?: throw ImageDecodeException("AVIF: the alpha track has ${it.track.sizes.size} samples for ${track.sizes.size} frames")
             }
-            var bitmap = convert(colorPlanes, alphaPlanes, p.premultiplied, p.cicp ?: AvifCicp(2, 2, 2, colorPlanes.fullRange), wide = false).bitmap
-            if (bitmap.width != p.width || bitmap.height != p.height) bitmap = resampled(bitmap, p.width, p.height)
-            p.crop?.let { bitmap = cropped(bitmap, it) }
+            val mapWide = frameHook?.mapWide
+            val frame = convert(colorPlanes, alphaPlanes, p.premultiplied, p.cicp ?: AvifCicp(2, 2, 2, colorPlanes.fullRange), wide = mapWide != null)
+            val resized = colorPlanes.width != p.width || colorPlanes.height != p.height
+            val shown = if (mapWide != null) {
+                val whole = if (resized) resampled(frame.wide!!, p.width, p.height) else frame.wide!!
+                mapWide(p.crop?.let { cropped(whole, it) } ?: whole)
+            } else {
+                val whole = if (resized) resampled(frame.bitmap, p.width, p.height) else frame.bitmap
+                frameHook.ofFresh(p.crop?.let { cropped(whole, it) } ?: whole)
+            }
             // Pictures dropped at the start show only at the end of the stream, so a sink gets the delays of a
             // stream that drops none, and the result below has the final ones.
-            bitmaps += frameHook.kept(timed(frameHook.ofFresh(bitmap), rank)).bitmap
+            bitmaps += frameHook.kept(timed(shown, rank)).bitmap
         }
         val frames = bitmaps.mapIndexed { rank, bitmap -> timed(bitmap, rank + skipped) }
         return KiteAnimation(width, height, frames, p.loopCount)
@@ -435,28 +442,40 @@ internal object AvifDecoder {
     /** [b] resampled to [w] by [h], bilinearly, with the sample centres aligned. */
     private fun resampled(b: KiteBitmap, w: Int, h: Int): KiteBitmap {
         val out = IntArray(w * h)
-        val src = b.argb
-        for (y in 0 until h) {
-            val fy = ((y + 0.5) * b.height / h - 0.5).coerceIn(0.0, (b.height - 1).toDouble())
-            val y0 = fy.toInt()
-            val y1 = minOf(y0 + 1, b.height - 1)
-            val wy = fy - y0
-            for (x in 0 until w) {
-                val fx = ((x + 0.5) * b.width / w - 0.5).coerceIn(0.0, (b.width - 1).toDouble())
-                val x0 = fx.toInt()
-                val x1 = minOf(x0 + 1, b.width - 1)
-                val wx = fx - x0
-                var argb = 0
-                for (shift in intArrayOf(24, 16, 8, 0)) {
-                    fun ch(px: Int) = (src[px] ushr shift) and 255
-                    val top = ch(y0 * b.width + x0) * (1 - wx) + ch(y0 * b.width + x1) * wx
-                    val bottom = ch(y1 * b.width + x0) * (1 - wx) + ch(y1 * b.width + x1) * wx
-                    argb = argb or ((top * (1 - wy) + bottom * wy + 0.5).toInt().coerceIn(0, 255) shl shift)
-                }
-                out[y * w + x] = argb
-            }
+        resample(b.width, b.height, w, h, 4, { at, k -> (b.argb[at] ushr (8 * k)) and 255 }) { at, k, v ->
+            out[at] = out[at] or (v.coerceIn(0, 255) shl (8 * k))
         }
         return KiteBitmap(w, h, out)
+    }
+
+    private fun resampled(b: KiteBitmap16, w: Int, h: Int): KiteBitmap16 {
+        val n = b.channels
+        val out = ShortArray(w * h * n)
+        resample(b.width, b.height, w, h, n, { at, k -> b.samples[at * n + k].toInt() and 0xFFFF }) { at, k, v ->
+            out[at * n + k] = v.coerceIn(0, 65535).toShort()
+        }
+        return wideBitmap(w, h, n, out)
+    }
+
+    /** Resamples [sw] by [sh] pixels to [w] by [h]: [sample] reads a channel of a pixel, [put] takes one of the result. */
+    private inline fun resample(sw: Int, sh: Int, w: Int, h: Int, channels: Int, sample: (Int, Int) -> Int, put: (Int, Int, Int) -> Unit) {
+        for (y in 0 until h) {
+            val fy = ((y + 0.5) * sh / h - 0.5).coerceIn(0.0, (sh - 1).toDouble())
+            val y0 = fy.toInt()
+            val y1 = minOf(y0 + 1, sh - 1)
+            val wy = fy - y0
+            for (x in 0 until w) {
+                val fx = ((x + 0.5) * sw / w - 0.5).coerceIn(0.0, (sw - 1).toDouble())
+                val x0 = fx.toInt()
+                val x1 = minOf(x0 + 1, sw - 1)
+                val wx = fx - x0
+                for (k in 0 until channels) {
+                    val top = sample(y0 * sw + x0, k) * (1 - wx) + sample(y0 * sw + x1, k) * wx
+                    val bottom = sample(y1 * sw + x0, k) * (1 - wx) + sample(y1 * sw + x1, k) * wx
+                    put(y * w + x, k, (top * (1 - wy) + bottom * wy + 0.5).toInt())
+                }
+            }
+        }
     }
 
     // ---- thumbnails ----------------------------------------------------------------

@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.internal.flate.Zlib
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -401,4 +402,83 @@ class ColorConversionTest {
     }
 
     private data class Case(val name: String, val icc: ByteArray, val samples: ByteArray, val results: List<ByteArray>)
+
+    /** 64 by 64 saturated colours that vary smoothly, at 16 bits: PQ's curve magnifies what 8 bits lose of them. */
+    private val saturated = IntArray(64 * 64 * 3) { i ->
+        val x = i / 3 % 64
+        val y = i / 3 / 64
+        when (i % 3) { 0 -> x * 700 + y * 13; 1 -> y * 611 + x * 7; else -> (x + y) * 350 }
+    }
+
+    private fun assertFramesConvertAsStills(name: String, file: ByteArray, stills: List<KiteBitmap>) {
+        val animation = ImageKodec.decodeAnimation(file, colorTarget = ColorTarget.Srgb())
+        assertEquals(stills.size, animation.frames.size, name)
+        for ((i, still) in stills.withIndex()) assertContentEquals(still.argb, animation.frames[i].bitmap.argb, "$name: frame $i")
+        val turned = ImageKodec.decodeAnimation(file, applyOrientation = true, colorTarget = ColorTarget.Srgb())
+        val small = ImageKodec.decodeAnimationDownscaledTo(file, turned.width / 2, turned.height / 2, applyOrientation = true, colorTarget = ColorTarget.Srgb())
+        for ((i, frame) in turned.downscaledTo(turned.width / 2, turned.height / 2).frames.withIndex()) {
+            assertContentEquals(frame.bitmap.argb, small.frames[i].bitmap.argb, "$name: frame $i at half the size")
+        }
+        val handed = ArrayList<KiteBitmap>()
+        ImageKodec.decodeAnimationFrames(file, colorTarget = ColorTarget.Srgb()) { handed += it.bitmap }
+        assertEquals(stills.size, handed.size, name)
+        for ((i, still) in stills.withIndex()) assertContentEquals(still.argb, handed[i].argb, "$name: frame $i handed out")
+        handed.clear()
+        ImageKodec.decodeAnimationFrames(file, turned.width / 2, turned.height / 2, applyOrientation = true, colorTarget = ColorTarget.Srgb()) { handed += it.bitmap }
+        assertEquals(stills.size, handed.size, name)
+        for ((i, frame) in small.frames.withIndex()) assertContentEquals(frame.bitmap.argb, handed[i].argb, "$name: frame $i handed out at half the size")
+    }
+
+    @Test
+    fun theFramesOfADeepApngConvertBeforeTheyNarrow() {
+        val pq = PngColorFiles.cicp(9, 16)
+        fun rgba(w: Int, h: Int, sample: (Int, Int, Int) -> Int): ByteArray {
+            val raw = ByteArray(h * (1 + w * 8))
+            for (y in 0 until h) for (x in 0 until w) for (k in 0 until 4) {
+                val v = sample(x, y, k)
+                raw[y * (1 + w * 8) + 1 + x * 8 + k * 2] = (v ushr 8).toByte()
+                raw[y * (1 + w * 8) + 2 + x * 8 + k * 2] = v.toByte()
+            }
+            return Zlib.compress(raw)
+        }
+        // The second frame lies half clear over a part of the first, blended at 16 bits.
+        fun over(x: Int, y: Int, k: Int) = if (k == 3) 30000 else 65535 - saturated[(y * 64 + x) * 3 + k]
+        fun control(sequence: Int, w: Int, h: Int, at: Int, blend: Int) = pngChunk(
+            "fcTL", beBytes(sequence) + beBytes(w) + beBytes(h) + beBytes(at) + beBytes(at) + byteArrayOf(0, 1, 0, 10, 0, blend.toByte()),
+        )
+        fun first(x: Int, y: Int, k: Int) = if (k == 3) 65535 else saturated[(y * 64 + x) * 3 + k]
+        val apng = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) +
+            pngChunk("IHDR", beBytes(64) + beBytes(64) + byteArrayOf(16, 6, 0, 0, 0)) + pq + pngChunk("acTL", beBytes(2) + beBytes(0)) +
+            control(0, 64, 64, 0, 0) + pngChunk("IDAT", rgba(64, 64, ::first)) +
+            control(1, 32, 32, 16, 1) + pngChunk("fdAT", beBytes(2) + rgba(32, 32, ::over)) + pngChunk("IEND", ByteArray(0))
+        val second = IntArray(saturated.size) { i ->
+            val x = i / 3 % 64 - 16
+            val y = i / 3 / 64 - 16
+            if (x !in 0 until 32 || y !in 0 until 32) saturated[i]
+            else ((over(x, y, i % 3).toLong() * 30000 + saturated[i].toLong() * 35535 + 32767) / 65535).toInt()
+        }
+        val stills = listOf(saturated, second).map { ImageKodec.decode(PngColorFiles.png(64, 64, 3, 16, it, pq), colorTarget = ColorTarget.Srgb()) }
+        assertFramesConvertAsStills("APNG", apng, stills)
+    }
+
+    @Test
+    fun theFramesOfADeepAvifSequenceConvertBeforeTheyNarrow() {
+        val wide = KiteBitmap16(64, 64, 3, ShortArray(saturated.size) { saturated[it].toShort() })
+        for (depth in listOf(10, 12)) {
+            val coded = HeifParts.coded(ImageKodec.encodeAvif16(wide, HeifEncodeOptions(quality = 95, bitDepth = depth, chroma = HeifChroma.Yuv444)))
+            val av1C = coded.properties[0].first
+            val pq = HeifParts.nclx(9, 16, 9, true)
+            val still = HeifBuilder().apply { add(1, "av01", coded.data, listOf(coded.properties[0], HeifParts.ispe(64, 64), pq)) }.build()
+            for ((name, box) in listOf("whole" to ByteArray(0), "cut and turned" to HeifParts.clap(40, 30, 4, 5).first + HeifParts.irot(1).first)) {
+                val sequence = HeifBuilder("avis", listOf("avis", "msf1", "miaf")).apply {
+                    primary = null
+                    addTrack(1, "av01", 64, 64, av1C + pq.first + box, listOf(coded.data, coded.data))
+                }.build()
+                assertEquals(depth, ImageKodec.probe(sequence).bitDepth)
+                val want = ImageKodec.decode(still, colorTarget = ColorTarget.Srgb()).let { if (box.isEmpty()) it else it.cropped(16, 22, 40, 30) }
+                assertContentEquals(want.argb, ImageKodec.decode(sequence, colorTarget = ColorTarget.Srgb()).argb, "$name at $depth bits")
+                assertFramesConvertAsStills("$name at $depth bits", sequence, listOf(want, want))
+            }
+        }
+    }
 }

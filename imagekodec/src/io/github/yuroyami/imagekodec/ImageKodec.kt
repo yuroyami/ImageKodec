@@ -837,10 +837,14 @@ public object ImageKodec {
         return applied(converter, bitmap) ?: bitmap
     }
 
-    /** The conversion [colorTarget] asks of page [page] of [data], or null for none. */
     /** A page's conversion, and how deep its samples are. */
-    private class Conversion(val converter: SrgbConverter, val bitDepth: Int)
+    private class Conversion(val converter: SrgbConverter, val bitDepth: Int) {
+        /** For samples deeper than 8 bits, the conversion of a 16-bit frame, which narrows it after. */
+        fun wide(): ((KiteBitmap16) -> KiteBitmap)? =
+            if (bitDepth <= 8) null else { frame -> (applied(converter, frame) ?: frame).toBitmap() }
+    }
 
+    /** The conversion [colorTarget] asks of page [page] of [data], or null for none. */
     private fun conversion(data: ByteArray, page: Int, colorTarget: ColorTarget): Conversion? {
         if (colorTarget !is ColorTarget.Srgb) return null
         val info = try {
@@ -2032,10 +2036,15 @@ public object ImageKodec {
         val info = probeOrNull(data)
         if (format == ImageFormat.GIF && info != null) checkGifFrames(data, info, maxFrames, info.width, info.height)
         val orientation = if (applyOrientation) info?.orientation ?: Orientation.Normal else Orientation.Normal
-        val converter = conversion(data, 0, colorTarget)?.converter
+        val conversion = conversion(data, 0, colorTarget)
+        val converter = conversion?.converter
         // Colour and orientation apply to each frame as it decodes, so no second set of frames exists.
-        val hook = if (converter == null && orientation == Orientation.Normal && sink == null) null else FrameHook(sink = sink) { frame ->
-            (converter?.let { applied(it, frame) } ?: frame).oriented(orientation)
+        val hook = if (converter == null && orientation == Orientation.Normal && sink == null) {
+            null
+        } else {
+            FrameHook(sink = sink, mapWide = conversion?.wide()?.let { convert -> { frame -> convert(frame).oriented(orientation) } }) { frame ->
+                (converter?.let { applied(it, frame) } ?: frame).oriented(orientation)
+            }
         }
         val decoded = frames(format!!, data, maxFrames, cancellationCheck, hook)
         if (!orientation.swapsAxes) return decoded
@@ -2171,13 +2180,16 @@ public object ImageKodec {
         // tells the two apart, as an IllegalArgumentException or an ImageDecodeException.
         if (storedWidth > info.width || storedHeight > info.height) return inFull()
         if (format == ImageFormat.GIF) checkGifFrames(data, info, maxFrames, storedWidth, storedHeight)
-        val converter = conversion(data, 0, colorTarget)?.converter
-        val hook = FrameHook(storedWidth, storedHeight, sink) { frame ->
+        val conversion = conversion(data, 0, colorTarget)
+        val converter = conversion?.converter
+        fun scaled(converted: KiteBitmap): KiteBitmap {
             // A canvas other than the header's would scale to other pixels than the full path. Every frame of
             // a decode has the same canvas, so this stops before the first one reaches the sink.
-            if (frame.width != info.width || frame.height != info.height) throw CanvasMismatch()
-            val converted = converter?.let { applied(it, frame) } ?: frame
-            converted.downscaledTo(storedWidth, storedHeight).oriented(orientation)
+            if (converted.width != info.width || converted.height != info.height) throw CanvasMismatch()
+            return converted.downscaledTo(storedWidth, storedHeight).oriented(orientation)
+        }
+        val hook = FrameHook(storedWidth, storedHeight, sink, conversion?.wide()?.let { convert -> { frame -> scaled(convert(frame)) } }) { frame ->
+            scaled(converter?.let { applied(it, frame) } ?: frame)
         }
         val decoded = try {
             frames(format!!, data, maxFrames, cancellationCheck, hook)
