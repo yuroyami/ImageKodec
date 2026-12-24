@@ -942,10 +942,12 @@ final class io.github.yuroyami.imagekodec/PngEncodeOptions { // io.github.yuroya
 }
 
 final class io.github.yuroyami.imagekodec/TiffEncodeOptions { // io.github.yuroyami.imagekodec/TiffEncodeOptions|null[0]
-    constructor <init>(io.github.yuroyami.imagekodec/TiffCompression = ..., io.github.yuroyami.imagekodec/TiffPhotometric = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // io.github.yuroyami.imagekodec/TiffEncodeOptions.<init>|<init>(io.github.yuroyami.imagekodec.TiffCompression;io.github.yuroyami.imagekodec.TiffPhotometric;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    constructor <init>(io.github.yuroyami.imagekodec/TiffCompression = ..., io.github.yuroyami.imagekodec/TiffPhotometric = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // io.github.yuroyami.imagekodec/TiffEncodeOptions.<init>|<init>(io.github.yuroyami.imagekodec.TiffCompression;io.github.yuroyami.imagekodec.TiffPhotometric;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
 
     final val compression // io.github.yuroyami.imagekodec/TiffEncodeOptions.compression|{}compression[0]
         final fun <get-compression>(): io.github.yuroyami.imagekodec/TiffCompression // io.github.yuroyami.imagekodec/TiffEncodeOptions.compression.<get-compression>|<get-compression>(){}[0]
+    final val effort // io.github.yuroyami.imagekodec/TiffEncodeOptions.effort|{}effort[0]
+        final fun <get-effort>(): kotlin/Int // io.github.yuroyami.imagekodec/TiffEncodeOptions.effort.<get-effort>|<get-effort>(){}[0]
     final val photometric // io.github.yuroyami.imagekodec/TiffEncodeOptions.photometric|{}photometric[0]
         final fun <get-photometric>(): io.github.yuroyami.imagekodec/TiffPhotometric // io.github.yuroyami.imagekodec/TiffEncodeOptions.photometric.<get-photometric>|<get-photometric>(){}[0]
     final val predictor // io.github.yuroyami.imagekodec/TiffEncodeOptions.predictor|{}predictor[0]

@@ -782,9 +782,10 @@ public final class io/github/yuroyami/imagekodec/TiffCompression : java/lang/Enu
 
 public final class io/github/yuroyami/imagekodec/TiffEncodeOptions {
 	public fun <init> ()V
-	public fun <init> (Lio/github/yuroyami/imagekodec/TiffCompression;Lio/github/yuroyami/imagekodec/TiffPhotometric;ZIIII)V
-	public synthetic fun <init> (Lio/github/yuroyami/imagekodec/TiffCompression;Lio/github/yuroyami/imagekodec/TiffPhotometric;ZIIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/yuroyami/imagekodec/TiffCompression;Lio/github/yuroyami/imagekodec/TiffPhotometric;ZIIIII)V
+	public synthetic fun <init> (Lio/github/yuroyami/imagekodec/TiffCompression;Lio/github/yuroyami/imagekodec/TiffPhotometric;ZIIIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getCompression ()Lio/github/yuroyami/imagekodec/TiffCompression;
+	public final fun getEffort ()I
 	public final fun getPhotometric ()Lio/github/yuroyami/imagekodec/TiffPhotometric;
 	public final fun getPredictor ()Z
 	public final fun getQuality ()I

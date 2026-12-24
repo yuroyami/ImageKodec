@@ -92,6 +92,14 @@ public enum class TiffPhotometric {
  * @property tileLength the height of each tile, a positive multiple of 16, or 0 to write strips.
  *   The tiles at the right and bottom edges are written whole, padded with zero samples (or, under
  *   JPEG, with the edge pixels).
+ * @property effort how hard [TiffCompression.Deflate] works for a small file, from 1 (fast) to 3
+ *   (thorough), default 2. At 1 each strip or tile is compressed with a short match search: up to
+ *   three times as fast as 2, and 2 to 20 percent larger. At 2 it takes the usual search. At 3 it is
+ *   compressed four ways, with the usual search, with a long one, with a long one that leaves short
+ *   matches out, and with Huffman coding alone, and the smallest is kept: three to six times slower
+ *   than 2, 2 to 16 percent smaller, and never larger. These figures are from the photo-like and flat
+ *   pictures of the tests, and other pictures can lie outside them. Every effort is lossless, and gives
+ *   the same bytes on every platform. The other compressions ignore it.
  * @throws IllegalArgumentException if a value is out of its range, or tiles are asked for together
  *   with [rowsPerStrip]
  */
@@ -103,6 +111,7 @@ public class TiffEncodeOptions @Throws(IllegalArgumentException::class) public c
     public val rowsPerStrip: Int = 0,
     public val tileWidth: Int = 0,
     public val tileLength: Int = 0,
+    public val effort: Int = 2,
 ) {
     init {
         require(quality in 0..100) { "TIFF: quality must be 0 to 100, was $quality" }
@@ -112,6 +121,7 @@ public class TiffEncodeOptions @Throws(IllegalArgumentException::class) public c
         require((tileWidth == 0) == (tileLength == 0)) {
             "TIFF: tileWidth and tileLength must both be 0 (strips) or both be set, were $tileWidth and $tileLength"
         }
+        require(effort in 1..3) { "TIFF: effort must be 1 to 3, was $effort" }
         require(tileWidth == 0 || rowsPerStrip == 0) { "TIFF: rowsPerStrip is for strips, but tiles of ${tileWidth}x$tileLength were asked for" }
     }
 
@@ -120,5 +130,5 @@ public class TiffEncodeOptions @Throws(IllegalArgumentException::class) public c
 
     override fun toString(): String =
         "TiffEncodeOptions(compression=$compression, photometric=$photometric, predictor=$predictor, quality=$quality, " +
-            "rowsPerStrip=$rowsPerStrip, tileWidth=$tileWidth, tileLength=$tileLength)"
+            "rowsPerStrip=$rowsPerStrip, tileWidth=$tileWidth, tileLength=$tileLength, effort=$effort)"
 }

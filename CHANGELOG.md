@@ -14,6 +14,10 @@ reviewable in the diff.
 
 ### Added
 
+- `TiffEncodeOptions.effort`, from 1 (fast) to 3 (thorough), trades the time of a Deflate TIFF for its
+  size, as `PngEncodeOptions.effort` does for a PNG. The default, 2, writes the same bytes as before. The
+  constructor has one more parameter, at the end, so code compiled against 0.5.0 that calls it has to
+  be compiled again (#319).
 - BigTIFF decodes: `detect`, `probe`, `decode`, `decode16` and `decodePage` read it as they read a
   TIFF, with the same compressions, layouts and pages. Before, it was an unrecognised image format.
   `readMetadata` still gives nothing for one (#271).

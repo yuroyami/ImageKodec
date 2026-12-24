@@ -178,6 +178,10 @@ val bmp4 = ImageKodec.encodeBmp(icon, BmpEncodeOptions(bitsPerPixel = 4, rle = t
   (4) and Group 3 one-dimensional with EOLs (3) for a bi-level page, and JPEG (7) as Technical Note
   2 defines it. `predictor` adds the horizontal differencing predictor to LZW and Deflate on samples
   of 8 or 16 bits.
+- `effort` sets how hard Deflate works, from 1 to 3 (#319). The default, 2, writes the same bytes as the
+  calls without options. On photo-like and flat pictures of the tests, 1 is up to three times as fast and
+  2 to 20 percent larger, and 3, which compresses each strip four ways and keeps the smallest, is three
+  to six times slower and 2 to 16 percent smaller.
 - JPEG writes the quantization and Huffman tables once, in JPEGTables, and each strip or tile as an
   abbreviated stream of the core's baseline encoder, at `quality` as `encodeJpeg` reads it. Colour is
   YCbCr (photometric 6), 4:2:0 at quality 90 and below and 4:4:4 above; a gray page is one gray

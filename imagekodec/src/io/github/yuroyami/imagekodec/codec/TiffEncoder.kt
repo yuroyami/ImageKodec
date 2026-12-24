@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec.codec
 
+import io.github.yuroyami.archivekodec.codec.deflate.DeflateOptions
+import io.github.yuroyami.archivekodec.codec.deflate.DeflateStrategy
 import io.github.yuroyami.imagekodec.ImageMetadata
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
@@ -327,7 +329,7 @@ internal object TiffEncoder {
                         val from = bx.toLong() * layout.blockWidth * page.samplesPerPixel * page.bits / 8
                         val length = minOf(layout.blockRowBytes.toLong(), page.rowBytes - from).toInt()
                         for (r in 0 until bandRows) bandBytes!!.copyInto(raw, r * layout.blockRowBytes, r * page.rowBytes + from.toInt(), r * page.rowBytes + from.toInt() + length)
-                        compress(raw, layout.blockRowBytes, rows, layout.blockWidth, page, options.compression, predict, cancel)
+                        compress(raw, layout.blockRowBytes, rows, layout.blockWidth, page, options, predict, cancel)
                     }
                     pad(out)
                     offsets[block] = out.size
@@ -496,19 +498,45 @@ internal object TiffEncoder {
     /** One strip or tile of [rows] rows of [rowBytes] bytes, [columns] pixels each, compressed. */
     private fun compress(
         raw: ByteArray, rowBytes: Int, rows: Int, columns: Int, page: Page,
-        compression: TiffCompression, predict: Boolean, cancel: (() -> Unit)?,
+        options: TiffEncodeOptions, predict: Boolean, cancel: (() -> Unit)?,
     ): ByteArray {
         if (predict) difference(raw, rowBytes, rows, page.samplesPerPixel, page.bits)
-        return when (compression) {
+        return when (options.compression) {
             TiffCompression.None -> raw
             TiffCompression.PackBits -> packBits(raw, rowBytes, rows)
             TiffCompression.Lzw -> lzw(raw)
-            TiffCompression.Deflate -> Zlib.compress(raw)
+            TiffCompression.Deflate -> deflate(raw, options.effort)
             // The rows are packed with black as 1, which is what WhiteIsZero stores.
             TiffCompression.CcittG4 -> encodeCcittRows(raw, columns, rows, -1, true, false, false, true, cancel)
             TiffCompression.CcittG3 -> encodeCcittRows(raw, columns, rows, 0, true, false, true, false, cancel)
             TiffCompression.Jpeg -> error("JPEG blocks are coded from the bitmap")
         }
+    }
+
+    private val FAST = DeflateOptions { level = 1 }
+
+    /**
+     * Differenced samples of a photograph have few matches worth their codes, so leaving the short
+     * ones out, or all of them, often beats the default strategy there and loses on flat artwork.
+     */
+    private val THOROUGH = listOf(
+        DeflateOptions { level = 9 },
+        DeflateOptions {
+            level = 9
+            strategy = DeflateStrategy.FILTERED
+        },
+        DeflateOptions { strategy = DeflateStrategy.HUFFMAN_ONLY },
+    )
+
+    /** [raw] as a zlib stream, at the effort [TiffEncodeOptions.effort] describes. */
+    private fun deflate(raw: ByteArray, effort: Int): ByteArray {
+        if (effort == 1) return Zlib.compress(raw, FAST)
+        var best = Zlib.compress(raw)
+        if (effort == 3) for (options in THOROUGH) {
+            val other = Zlib.compress(raw, options)
+            if (other.size < best.size) best = other
+        }
+        return best
     }
 
     /** TIFF 6.0 section 14: each sample less the same sample of the pixel to its left, row by row. */

@@ -49,6 +49,33 @@ class TiffEncodeOptionsTest {
     }
 
     @Test
+    fun effortTradesDeflateTimeForSize() {
+        val noise = BilevelPages.Random(7)
+        // Smooth colour with a little noise, as a photo has, and flat artwork.
+        val photo = KiteBitmap(200, 120, IntArray(200 * 120) { i ->
+            val x = i % 200
+            val y = i / 200
+            argb(255, x + noise.next(5), y + 60 + noise.next(5), (x + y) / 2 + noise.next(5))
+        })
+        for ((name, src) in listOf("photo" to photo, "artwork" to fewColours(200, 120, 12))) {
+            for (layout in listOf(TiffEncodeOptions(), TiffEncodeOptions(tileWidth = 64, tileLength = 64), TiffEncodeOptions(predictor = false))) {
+                val files = (1..3).map { effort ->
+                    ImageKodec.encodeTiff(src, TiffEncodeOptions(predictor = layout.predictor, tileWidth = layout.tileWidth,
+                        tileLength = layout.tileLength, effort = effort))
+                }
+                for (file in files) assertContentEquals(src.argb, ImageKodec.decode(file).argb, "$name $layout")
+                val sizes = files.map { it.size }
+                assertContentEquals(ImageKodec.encodeTiff(src, layout), files[1], "$name $layout: 2 is the default")
+                assertTrue(sizes[0] > sizes[2] && sizes[1] >= sizes[2], "$name $layout: $sizes bytes")
+            }
+        }
+        // The other compressions take no notice of it.
+        val lzw = (1..3).map { ImageKodec.encodeTiff(photo, TiffEncodeOptions(TiffCompression.Lzw, effort = it)).toList() }
+        assertEquals(1, lzw.distinct().size)
+        for (effort in listOf(0, 4)) assertFailsWith<IllegalArgumentException> { TiffEncodeOptions(effort = effort) }
+    }
+
+    @Test
     fun everyLosslessCompressionAndLayoutReadsBackExactly() {
         for (compression in lossless) for (predictor in listOf(true, false)) for (options in layouts(compression, predictor)) {
             for ((w, h) in sizes) for (alpha in listOf(false, true)) for (gray in listOf(false, true)) {
