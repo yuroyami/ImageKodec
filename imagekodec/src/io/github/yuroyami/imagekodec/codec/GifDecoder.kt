@@ -22,7 +22,7 @@ import io.github.yuroyami.imagekodec.internal.ByteReader
  *
  *  - variable-width LZW through ArchiveKodec's `Lzw`, including mid-stream CLEAR
  *    codes and the "deferred clear" files that keep emitting 12-bit codes on a
- *    full dictionary
+ *    full dictionary, and data of the code size 1 that the spec rules out
  *  - global and per-frame local color tables
  *  - 4-pass interlacing
  *  - full animation compositing: frame rects offset into the logical screen,
@@ -63,10 +63,20 @@ internal object GifDecoder {
         if (magic != "GIF87a" && magic != "GIF89a") {
             throw ImageDecodeException("not a GIF: bad magic \"$magic\"")
         }
-        val width = r.u16le()
-        val height = r.u16le()
+        var width = r.u16le()
+        var height = r.u16le()
         val packed = r.u8()
         r.skip(2)   // background color index + pixel aspect ratio: compositing ignores both
+        val globalTable: IntArray? = if (packed and 0x80 != 0) {
+            readColorTable(r, sizeBits = (packed and 0x07) + 1)
+        } else null
+
+        if (width == 0 || height == 0) {
+            firstFrame(ByteReader(data, r.pos))?.let { (right, bottom) ->
+                if (width == 0) width = right
+                if (height == 0) height = bottom
+            }
+        }
         if (width == 0 || height == 0) throw ImageDecodeException("GIF: zero dimension ${width}x$height")
         if (width.toLong() * height > MAX_TOTAL_PIXELS) {
             throw ImageDecodeException("GIF: ${width}x$height exceeds safety limits")
@@ -74,10 +84,6 @@ internal object GifDecoder {
         if (!Budget.fits(width, height, data.size)) {
             throw ImageDecodeException("GIF: ${width}x$height cannot come from ${data.size} bytes")
         }
-
-        val globalTable: IntArray? = if (packed and 0x80 != 0) {
-            readColorTable(r, sizeBits = (packed and 0x07) + 1)
-        } else null
 
         // --- block loop ---------------------------------------------------------
         val canvas = IntArray(width * height)        // starts fully transparent
@@ -212,6 +218,24 @@ internal object GifDecoder {
 
     // -------------------------------------------------------------------------
 
+    /**
+     * The right and bottom edge of the first frame after [r], or null when there is none. Some old
+     * writers leave a side of the screen at 0, and Pillow gives it this edge (#291).
+     */
+    private fun firstFrame(r: ByteReader): Pair<Int, Int>? {
+        while (true) {
+            when (r.u8()) {
+                0x2C -> {
+                    val x = r.u16le()
+                    val y = r.u16le()
+                    return x + r.u16le() to y + r.u16le()
+                }
+                0x21 -> { r.skip(1); skipSubBlocks(r) }
+                else -> return null
+            }
+        }
+    }
+
     private fun readColorTable(r: ByteReader, sizeBits: Int): IntArray {
         val entries = 1 shl sizeBits
         val raw = r.bytes(entries * 3)
@@ -255,6 +279,7 @@ internal object GifDecoder {
      * data is ignored (real encoders pad), and a shortfall is a decode error.
      */
     private fun lzwDecode(input: ByteArray, minCodeSize: Int, expected: Int): ByteArray {
+        if (minCodeSize == 1) return lzwDecodeOneBit(input, expected)
         if (minCodeSize < 2 || minCodeSize > 8) {
             throw ImageDecodeException("GIF: LZW minimum code size $minCodeSize out of range")
         }
@@ -264,6 +289,65 @@ internal object GifDecoder {
         } catch (e: ArchiveException) {
             throw ImageDecodeException("GIF: ${e.message}", e)
         }
+    }
+
+    /**
+     * LZW data of code size 1. The specification asks for 2 even for two colours, and ArchiveKodec
+     * reads no less, but some writers count the bits of the table (#291). The rules are the same: 2
+     * clears, 3 ends, and codes start at 2 bits. The first pixel fills the 2 bits, so the code after
+     * it has 3, as ffmpeg reads it. ImageMagick 6 reads that one at 2 bits and fails on such a file.
+     *
+     * An entry is a phrase and the pixel after it, which stand next to each other in the output, so
+     * the table holds places in the output and no strings.
+     */
+    private fun lzwDecodeOneBit(input: ByteArray, expected: Int): ByteArray {
+        val out = ByteArray(expected)
+        val start = IntArray(4096)
+        val length = IntArray(4096)
+        var next = 4
+        var width = 2
+        var lastStart = 0
+        var lastLength = 0                          // 0 after a clear, when no phrase came before
+        var at = 0
+        var pos = 0
+        var held = 0
+        var bits = 0
+        while (at < expected) {
+            while (held < width) {
+                if (pos == input.size) throw ImageDecodeException("GIF: LZW data ends after $at of $expected pixels")
+                bits = bits or ((input[pos++].toInt() and 0xFF) shl held)
+                held += 8
+            }
+            val code = bits and ((1 shl width) - 1)
+            bits = bits ushr width
+            held -= width
+            when (code) {
+                2 -> {
+                    next = 4
+                    width = 2
+                    lastLength = 0
+                    continue
+                }
+                3 -> throw ImageDecodeException("GIF: LZW data ends after $at of $expected pixels")
+            }
+            // Added before the code is read, as the code may name this entry.
+            if (lastLength > 0 && next < 4096) {
+                start[next] = lastStart
+                length[next++] = lastLength + 1
+            }
+            if (code >= next) throw ImageDecodeException("GIF: LZW code $code is not defined yet")
+            val from = at
+            if (code < 2) {
+                out[at++] = code.toByte()
+            } else {
+                // Byte by byte, since an entry can reach into the pixels it is about to write.
+                for (i in 0 until minOf(length[code], expected - at)) out[at++] = out[start[code] + i]
+            }
+            lastStart = from
+            lastLength = at - from
+            if (next == 1 shl width && width < 12) width++
+        }
+        return out
     }
 
     /** Undo the 4-pass interlace: storage order → natural row order. */

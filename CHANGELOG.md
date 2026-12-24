@@ -161,6 +161,8 @@ reviewable in the diff.
   larger than the image means a single tile. Before, `probe` called it decodable and `decode` gave a black
   picture. An image that ends past 2^31 - 1 on the reference grid, which was misread too, throws
   `UnsupportedImageException`, and `probe` gives the same reason (#256).
+- A GIF whose screen has a width or height of 0 decodes with the far edge of its first frame, and one
+  of LZW code size 1 decodes. Both were refused (#291).
 - `decode16` keeps the clear pixels around a GIF frame that is smaller than the screen. Before, they
   became opaque black (#202).
 - `encodeGif` gives each pixel the nearest entry of the palette. Before, colours that differed only in

@@ -213,8 +213,8 @@ internal object ImageProbe {
     private fun gif(data: ByteArray): ImageInfo {
         var icc: ByteArray? = null
         val r = ByteReader(data, pos = 6)
-        val width = r.u16le()
-        val height = r.u16le()
+        var width = r.u16le()
+        var height = r.u16le()
         val packed = r.u8()
         r.skip(2)
         if (packed and 0x80 != 0) r.skip(3 shl ((packed and 0x07) + 1))
@@ -224,10 +224,10 @@ internal object ImageProbe {
         var alpha = false
 
         // The part of the screen that is clear before the next frame: all of it at first, later what a
-        // disposal cleared. A frame that leaves some of it uncovered, or draws
-        // over it with a transparent index, shows clear pixels (#239). A transparent index over an
-        // opaque screen shows the frame before, so it declares nothing.
-        val screen = GifArea(0, 0, width, height)
+        // disposal cleared. A frame that leaves some of it uncovered, or draws over it with a
+        // transparent index, shows clear pixels (#239). A transparent index over an opaque screen
+        // shows the frame before, so it declares nothing.
+        var screen = GifArea(0, 0, width, height)
         var clear = screen
         var disposal = 0
         var transparentIndex = false
@@ -237,7 +237,15 @@ internal object ImageProbe {
                 0x2C -> {                                    // image descriptor
                     val left = r.u16le()
                     val top = r.u16le()
-                    val frame = GifArea(left, top, left + r.u16le(), top + r.u16le()).within(screen)
+                    val right = left + r.u16le()
+                    val bottom = top + r.u16le()
+                    if (frames == 0 && screen.isEmpty) {     // no size: the decoder takes the first frame's edge
+                        if (width == 0) width = right
+                        if (height == 0) height = bottom
+                        screen = GifArea(0, 0, width, height)
+                        clear = screen
+                    }
+                    val frame = GifArea(left, top, right, bottom).within(screen)
                     if (!clear.isEmpty && (transparentIndex || !frame.covers(clear))) alpha = true
                     clear = when (disposal) {
                         2 -> frame
@@ -273,6 +281,8 @@ internal object ImageProbe {
                 else -> break@walk                           // junk: stop, report what we have
             }
         }
+
+        if (width == 0 || height == 0) throw ImageDecodeException("GIF: zero dimension ${width}x$height")
 
         return ImageInfo(
             format = ImageFormat.GIF,

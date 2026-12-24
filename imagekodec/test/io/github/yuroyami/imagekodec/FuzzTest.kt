@@ -114,6 +114,8 @@ class FuzzTest {
         "png-palette" to paletteSeed(),
         "png-cgbi" to PngCgbiTest().seed(),
         "gif-subrect" to hex(GIF_SUBRECT),
+        "gif-no-screen" to GifFiles.gif(0, 0, listOf(GifFiles.Frame(1, 0, 4, 3, IntArray(12) { it / 4 }, transparent = 2, delay = 3))),
+        "gif-code-size-1" to GifFiles.gif(12, 9, listOf(GifFiles.Frame(0, 0, 12, 9, IntArray(108) { (it * it / 5) and 1 })), intArrayOf(gray(0), gray(255)), codeSize = 1),
         "tiff-deflate" to hex(buildTiff(compression = 8)),
         "tiff-tiled" to hex(buildTiff(tiled = true)),
         "tiff-pages" to TiffPagesTest().let { it.tiff(it.pages) },

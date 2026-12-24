@@ -2,13 +2,16 @@ package io.github.yuroyami.imagekodec
 
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
+import java.io.File
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageTypeSpecifier
 import javax.imageio.metadata.IIOMetadataNode
 import javax.imageio.stream.MemoryCacheImageOutputStream
+import org.junit.Assume.assumeTrue
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 
 /**
@@ -110,6 +113,46 @@ class GifImageIoTest {
                 // Full-rect disposal-none frames: composited canvas == frame pixels.
                 assertEquals(frame.getRGB(x, y), decoded.bitmap[x, y], "frame $i ($x,$y)")
             }
+        }
+    }
+
+    /** The first [pixels] pixels, as RGBA, that the command writes to its output for [gif]. */
+    private fun readWith(gif: ByteArray, pixels: Int, command: (String) -> List<String>): IntArray {
+        val file = File.createTempFile("kite-gif", ".gif").apply { deleteOnExit() }
+        file.writeBytes(gif)
+        val proc = ProcessBuilder(command(file.path)).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        val rgba = proc.inputStream.readBytes()
+        assertEquals(0, proc.waitFor())
+        assertEquals(pixels * 4, rgba.size)
+        return IntArray(pixels) { i ->
+            fun u8(c: Int) = rgba[4 * i + c].toInt() and 0xFF
+            argb(u8(3), u8(0), u8(1), u8(2))
+        }
+    }
+
+    @Test
+    fun imageMagickReadsAMissingScreenSizeAlike() {
+        assumeTrue("ImageMagick is not installed", Tools.hasAll("magick"))
+        val gif = GifFiles.gif(0, 0, listOf(GifFiles.Frame(0, 0, 4, 4, IntArray(16) { it % 4 })))
+        val read = readWith(gif, 16) { listOf(Tools.require("magick").path, it, "-depth", "8", "rgba:-") }
+        assertContentEquals(read, ImageKodec.decode(gif).argb)
+    }
+
+    @Test
+    fun ffmpegReadsACodeSizeOfOneAlike() {
+        assumeTrue("ffmpeg is not installed", Tools.hasAll("ffmpeg"))
+        val rng = Random(291)
+        val two = intArrayOf(gray(0), gray(255))
+        for ((name, indices) in listOf(
+            "noise" to IntArray(150 * 90) { rng.nextInt(2) },
+            "long matches" to IntArray(150 * 90) { if (it % 11 < 4) 1 else 0 },
+            "one colour" to IntArray(150 * 90),
+        )) {
+            val gif = GifFiles.gif(150, 90, listOf(GifFiles.Frame(0, 0, 150, 90, indices)), two, codeSize = 1)
+            val read = readWith(gif, indices.size) {
+                listOf(Tools.require("ffmpeg").path, "-i", it, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-")
+            }
+            assertContentEquals(read, ImageKodec.decode(gif).argb, name)
         }
     }
 }

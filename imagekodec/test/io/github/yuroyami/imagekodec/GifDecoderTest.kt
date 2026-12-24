@@ -274,6 +274,71 @@ class GifDecoderTest {
         assertEquals(argb(0xFF, 0xFF, 0xFF, 0xFF), bitmap[0, 0])
     }
 
+    @Test
+    fun aScreenWithoutASizeTakesTheExtentOfTheFirstFrame() {
+        // Pillow gives each missing side the far edge of the first frame, its offset included (#291).
+        val four = IntArray(16) { it / 4 }
+        for ((name, screen, at) in listOf(
+            Triple("no size", 0 to 0, 0 to 0), Triple("no size, frame moved", 0 to 0, 2 to 1),
+            Triple("no width", 0 to 7, 1 to 2), Triple("no height", 7 to 0, 1 to 2),
+        )) {
+            val gif = GifFiles.gif(screen.first, screen.second, listOf(
+                GifFiles.Frame(at.first, at.second, 4, 4, four, delay = 5), GifFiles.Frame(1, 1, 6, 6, IntArray(36) { 3 }, delay = 5),
+            ))
+            val width = if (screen.first == 0) at.first + 4 else screen.first
+            val height = if (screen.second == 0) at.second + 4 else screen.second
+            val animation = ImageKodec.decodeAnimation(gif)
+            val info = ImageKodec.probe(gif)
+            assertEquals(listOf(width, height, width, height), listOf(animation.width, animation.height, info.width, info.height), name)
+            assertTrue(info.isDecodable, name)
+            val first = animation.frames[0].bitmap
+            for (y in 0 until height) for (x in 0 until width) {
+                val expected = if (x - at.first in 0..3 && y - at.second in 0..3) GifFiles.PALETTE[y - at.second] else 0
+                assertEquals(expected, first[x, y], "$name ($x, $y)")
+            }
+            assertEquals(GifFiles.PALETTE[3], animation.frames[1].bitmap[width - 1, height - 1], name)
+            assertContentEquals(first.argb, ImageKodec.decode(gif).argb, name)
+        }
+        val empty = GifFiles.gif(0, 0, emptyList())
+        assertFailsWith<ImageDecodeException> { ImageKodec.decode(empty) }
+        assertFailsWith<ImageDecodeException> { ImageKodec.probe(empty) }
+        // A frame the file cannot hold does not become a screen either.
+        assertFailsWith<ImageDecodeException> { ImageKodec.decode(gifWithFrame(65535, 65535).also { it.fill(0, 6, 10) }) }
+    }
+
+    @Test
+    fun aCodeSizeOfOneDecodes() {
+        val palette = intArrayOf(gray(0), gray(255))
+        // One pixel, a pattern of long matches, and noise that fills the table of 4096 codes several times.
+        var seed = 5
+        val noise = IntArray(300 * 200) { seed = seed * 1103515245 + 12345; (seed ushr 16) and 1 }
+        for ((name, width, indices) in listOf(
+            Triple("one", 1, intArrayOf(1)), Triple("two", 2, intArrayOf(1, 0)), Triple("flat", 50, IntArray(2500) { 1 }),
+            Triple("pattern", 40, IntArray(1600) { if (it % 7 < 3) 1 else 0 }), Triple("noise", 300, noise),
+        )) {
+            val gif = GifFiles.gif(width, indices.size / width, listOf(GifFiles.Frame(0, 0, width, indices.size / width, indices)), palette, codeSize = 1)
+            assertContentEquals(IntArray(indices.size) { palette[indices[it]] }, ImageKodec.decode(gif).argb, name)
+            assertTrue(ImageKodec.probe(gif).isDecodable)
+        }
+    }
+
+    @Test
+    fun damagedDataOfCodeSizeOneIsAnError() {
+        // The codes are 2 (clear), 3 (end), 0 and 1, then 4 and up for what the data has built.
+        for ((name, data) in listOf(
+            "no data" to byteArrayOf(), "end at once" to byteArrayOf(0b1110), "too few pixels" to byteArrayOf(0b11_01_10.toByte()),
+            "a code not built yet" to byteArrayOf(0b0111_01_10, 0),
+        )) {
+            val gif = GifFiles.gif(2, 2, emptyList(), intArrayOf(gray(0), gray(255))).let { it.copyOf(it.size - 1) } +
+                byteArrayOf(0x2C, 0, 0, 0, 0, 2, 0, 2, 0, 0, 1) + GifFiles.subBlocks(data) + byteArrayOf(0x3B)
+            assertFailsWith<ImageDecodeException>(name) { ImageKodec.decode(gif) }
+        }
+        for (size in listOf(0, 9, 255)) {
+            val gif = GifFiles.gif(1, 1, listOf(GifFiles.Frame(0, 0, 1, 1, intArrayOf(0)))).also { it[it.size - 1 - 1 - 2 - 1 - 1] = size.toByte() }
+            assertFailsWith<ImageDecodeException>("code size $size") { ImageKodec.decode(gif) }
+        }
+    }
+
     /** Tiny 1x1 24-bit BMP built inline. */
     private fun hexBmp(): ByteArray {
         val out = ArrayList<Byte>()
