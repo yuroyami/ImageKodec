@@ -112,4 +112,22 @@ class JxrBenchmarkTest {
             dir.deleteRecursively()
         }
     }
+
+    /** What an encode allocates, in bytes: small tiles in frequency order have four writers for each tile (#310). */
+    @Test
+    fun smallTilesTakeLittleMoreThanOne() {
+        val bitmap = PhotoScenes.city().bitmap
+        val bean = java.lang.management.ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+        fun allocated(options: JxrEncodeOptions): Long {
+            ImageKodec.encodeJxr(bitmap, options)
+            val before = bean.getThreadAllocatedBytes(Thread.currentThread().id)
+            ImageKodec.encodeJxr(bitmap, options)
+            return bean.getThreadAllocatedBytes(Thread.currentThread().id) - before
+        }
+        val pixels = bitmap.width * bitmap.height
+        val one = allocated(JxrEncodeOptions(quality = 85)).toDouble() / pixels
+        val small = allocated(JxrEncodeOptions(quality = 85, tileSize = 16, frequencyOrder = true)).toDouble() / pixels
+        println("allocated for each pixel: one tile %.1f, tiles of 16 %.1f".format(one, small))
+        assertTrue(small < one + 40, "$small bytes a pixel, and $one with one tile")
+    }
 }

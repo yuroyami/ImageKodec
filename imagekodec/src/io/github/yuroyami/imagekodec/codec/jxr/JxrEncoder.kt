@@ -289,7 +289,10 @@ internal object JxrEncoder {
         val second = if (alpha != null) planeEncoder(src, arrayOf(alpha), alphaPlan!!, mbW, mbH, tileX, tileY, cancel) else null
         val numTiles = tileX.size * tileY.size
         val bands = if (frequency) 4 else 1
-        val writers = Array(numTiles * bands) { JxrBitWriter(4096) }
+        // A writer grows as it needs, so an image of many small tiles starts with small ones.
+        val tilePixels = w.toLong() * h / numTiles
+        val room = minOf(tilePixels / bands, 4096L).toInt()
+        val writers = Array(numTiles * bands) { JxrBitWriter(room) }
         for (t in 0 until numTiles) {
             for (b in 0 until bands) {
                 val wr = writers[t * bands + b]

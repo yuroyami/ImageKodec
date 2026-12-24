@@ -77,6 +77,8 @@ reviewable in the diff.
   longer grows with the number of frames (#309).
 - The compressed EXIF and XMP boxes of a JPEG XL file are read by ArchiveKodec's Brotli decoder. ImageKodec no longer
   ships a decoder and a dictionary of its own, 1,315 lines (#302).
+- `encodeJxr` with small tiles starts each tile's buffers at the size of the tile. `tileSize = 16` with `frequencyOrder`
+  held 64 bytes for each pixel more than the default options, and now holds about the same (#310).
 
 ### Fixed
 
