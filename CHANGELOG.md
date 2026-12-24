@@ -347,6 +347,8 @@ reviewable in the diff.
 - An OS/2 2.x BMP with RLE24 compression was reported as a broken JPEG, and `probe` called one with Huffman 1D
   compression decodable. Both now give `UnsupportedImageException` with their names, and a BMP with the 16-byte form
   of the OS/2 header decodes (#287).
+- `readMetadata` of a PNG or WebP copied every chunk of the file, the image data too. It now copies only the
+  metadata (#225).
 
 ## [0.5.0] - 2026-12-14
 

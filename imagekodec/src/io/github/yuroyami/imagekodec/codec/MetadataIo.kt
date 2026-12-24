@@ -356,11 +356,13 @@ internal object MetadataIo {
             val length = be32(data, at)
             if (length < 0 || at + 12L + length > data.size) break
             val type = ascii(data, at + 4, 4)
-            val body = data.copyOfRange(at + 8, at + 8 + length)
+            // Copied only for a chunk that is kept: the image data is nearly the whole file (#225).
+            val start = at + 8
+            fun body() = data.copyOfRange(start, start + length)
             when (type) {
-                "eXIf" -> if (exif == null) exif = body
-                "iTXt" -> if (xmp == null) xmp = pngXmp(body)
-                "iCCP" -> if (icc == null) icc = pngIcc(body)
+                "eXIf" -> if (exif == null) exif = body()
+                "iTXt" -> if (xmp == null) xmp = pngXmp(body())
+                "iCCP" -> if (icc == null) icc = pngIcc(body())
                 "IEND" -> break
             }
             at += 12 + length
@@ -398,12 +400,13 @@ internal object MetadataIo {
             val type = ascii(data, at, 4)
             val length = le32(data, at + 4)
             if (length < 0 || at + 8L + length > data.size) break
-            val body = data.copyOfRange(at + 8, at + 8 + length)
+            val start = at + 8
+            val end = start + length
             when (type) {
                 // Some writers keep the JPEG signature in front of the TIFF structure.
-                "EXIF" -> if (exif == null) exif = if (startsWith(body, 0, body.size, EXIF_SIGNATURE)) body.copyOfRange(6, body.size) else body
-                "XMP " -> if (xmp == null) xmp = body.decodeToString()
-                "ICCP" -> if (icc == null) icc = body
+                "EXIF" -> if (exif == null) exif = data.copyOfRange(if (startsWith(data, start, end, EXIF_SIGNATURE)) start + 6 else start, end)
+                "XMP " -> if (xmp == null) xmp = data.decodeToString(start, end)
+                "ICCP" -> if (icc == null) icc = data.copyOfRange(start, end)
             }
             at += 8 + length + (length and 1)
         }
