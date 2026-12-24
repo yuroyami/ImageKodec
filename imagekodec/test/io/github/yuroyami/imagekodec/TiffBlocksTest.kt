@@ -212,4 +212,52 @@ class TiffBlocksTest {
             else assertFailsWith<ImageDecodeException>("compression $compression") { ImageKodec.decode(several) }
         }
     }
+
+    // --- missing byte counts ------------------------------------------------------------
+
+    /** Zstandard strips, whose decoder has to be told where one ends, with no StripByteCounts. */
+    internal fun withoutCounts() = page(50000, 4, listOf(rows(0, 4), rows(4, 8), rows(8, 10)), counts = false).let { tiffFile(it, it) }
+
+    @Test
+    fun stripsWithoutByteCountsRunToTheNextOffset() {
+        for (compression in listOf(1, 5, 8, 32773, 34925, 50000)) {
+            val one = page(compression, 10, listOf(rows(0, 10)), counts = false)
+            val several = page(compression, 4, listOf(rows(0, 4), rows(4, 8), rows(8, 10)), counts = false)
+            val zero = TiffPage(one.tags, one.strips, listOf(0))
+            for ((name, page) in listOf("one strip" to one, "several strips" to several, "a count of 0" to zero)) {
+                assertRows(tiffFile(page), "$compression, $name")
+                // A second page puts bytes that are no strip after the last one.
+                assertRows(tiffFile(page, page), "$compression, $name, data after it")
+            }
+        }
+    }
+
+    @Test
+    fun jpegAndFaxStripsWithoutByteCountsDecode() {
+        for (compression in listOf(TiffCompression.Jpeg, TiffCompression.CcittG4, TiffCompression.CcittG3)) {
+            val bitmap = KiteBitmap(40, 24, IntArray(40 * 24) { i -> if ((i % 40 / 8 + i / 40 / 8) % 2 == 0) gray(0) else gray(255) })
+            val file = ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(compression, rowsPerStrip = 24))
+            val expected = ImageKodec.decode(file)
+            // The tag number 279 becomes a private one, so the count is missing and the directory follows the strip.
+            val count = file.size - 4 - 12 * directoryEntries(file)
+            val at = (0 until directoryEntries(file)).map { count + it * 12 }.first { file[it].toInt() == 279 - 256 && file[it + 1].toInt() == 1 }
+            val renamed = file.copyOf().also { it[at] = 0; it[at + 1] = 0xFF.toByte() }
+            assertContentEquals(expected.argb, ImageKodec.decode(renamed).argb, "$compression")
+        }
+    }
+
+    /** The number of entries of the one directory, which ends the files [ImageKodec.encodeTiff] writes. */
+    private fun directoryEntries(file: ByteArray): Int {
+        val ifd = (0..3).fold(0) { v, i -> v or ((file[4 + i].toInt() and 0xFF) shl (8 * i)) }
+        return (file[ifd].toInt() and 0xFF) or ((file[ifd + 1].toInt() and 0xFF) shl 8)
+    }
+
+    @Test
+    fun anEmptyStripAmongSeveralFails() {
+        val page = page(8, 8, listOf(rows(0, 8), rows(8, 10)))
+        val e = assertFailsWith<ImageDecodeException> {
+            ImageKodec.decode(tiffFile(TiffPage(page.tags, page.strips, listOf(page.strips[0].size, 0))))
+        }
+        assertTrue("block 1 is empty" in e.message.orEmpty(), e.message)
+    }
 }

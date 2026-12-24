@@ -146,6 +146,7 @@ class FuzzTest {
         "tiff-ycbcr-strips" to TiffBlocksTest.Subsampled(11, 9, 2, 2, rows = 5).file,
         "tiff-lzma-padded" to TiffBlocksTest().paddedStrips(34925),
         "tiff-zstd-padded" to TiffBlocksTest().paddedStrips(50000),
+        "tiff-no-counts" to TiffBlocksTest().withoutCounts(),
         "jp2-small-irreversible" to Jp2SingletonTest().encoded("corner"),
         "jp2-partial-reversible" to Jp2ReconstructionTest().encoded(),
         "jp2-derived-quantization" to Jp2DerivedQuantTest().encoded(),

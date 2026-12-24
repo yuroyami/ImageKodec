@@ -1,6 +1,7 @@
 package io.github.yuroyami.imagekodec.codec
 
 import io.github.yuroyami.archivekodec.ArchiveException
+import io.github.yuroyami.archivekodec.ArchiveFormatException
 import io.github.yuroyami.archivekodec.codec.ByteSink
 import io.github.yuroyami.archivekodec.codec.ByteSource
 import io.github.yuroyami.archivekodec.codec.Codec
@@ -443,8 +444,7 @@ internal object TiffDecoder {
         val offsetsTag = if (tiled) 324 else 273
         val countsTag = if (tiled) 325 else 279
         val offsets = entries[offsetsTag]?.let { values(it) } ?: err("missing block offsets")
-        val counts = entries[countsTag]?.let { values(it) }
-            ?: if (compression == 1 || oldJpeg != null) LongArray(offsets.size) { Long.MAX_VALUE } else err("missing block byte counts")
+        val counts = entries[countsTag]?.let { values(it) }?.takeIf { it.isNotEmpty() } ?: toNextBlock(offsets)
         if (offsets.size != counts.size) err("block offset/count mismatch")
 
         // Reject missing/out-of-range blocks before reserving the sample plane.
@@ -456,7 +456,11 @@ internal object TiffDecoder {
         // An old-style JPEG reads its blocks as libtiff does, skipping an empty or missing one.
         if (oldJpeg == null) for (index in 0 until requiredBlocks.toInt()) {
             if (offsets[index] < 0 || offsets[index] >= data.size) err("block $index offset out of range")
-            if (compression != 1 && counts[index] == 0L) err("block $index is empty")
+            if (compression != 1 && counts[index] == 0L) {
+                // A count of 0 for the only block is one the writer never filled in (libtiff's EstimateStripByteCounts).
+                if (offsets.size > 1) err("block $index is empty")
+                counts[index] = Long.MAX_VALUE
+            }
         }
 
         // Room for a last strip filled to RowsPerStrip, and as much again for stray data. A limit
@@ -1143,6 +1147,24 @@ internal object TiffDecoder {
         return out
     }
 
+    /**
+     * The byte counts of a file that states none: each block ends where the next one in the file
+     * starts, and the last one at the end of the file, as libtiff estimates the count of a single
+     * strip. Every decoder here finds the end of its own data before that (#262).
+     */
+    private fun toNextBlock(offsets: LongArray): LongArray {
+        val starts = offsets.sortedArray()
+        return LongArray(offsets.size) { i ->
+            var low = 0
+            var high = starts.size
+            while (low < high) {
+                val middle = (low + high) ushr 1
+                if (starts[middle] <= offsets[i]) low = middle + 1 else high = middle
+            }
+            if (low < starts.size) starts[low] - offsets[i] else Long.MAX_VALUE
+        }
+    }
+
     private fun marker(d: ByteArray, at: Int): Int =
         if ((d[at].toInt() and 0xFF) == 0xFF) d[at + 1].toInt() and 0xFF else -1
 
@@ -1209,6 +1231,10 @@ internal object TiffDecoder {
      * The first [expected] bytes of a strip or tile compressed with [codec], decoded by ArchiveKodec.
      * It cannot stop there and still check the frame, so the whole output is decoded, up to [limit]
      * bytes. Output past that is refused, or with [readPast] read again as a stream up to the rows.
+     *
+     * Both codecs read frame after frame, so bytes behind the last one, which a missing or too large
+     * byte count brings in, fail as a frame of their own, at the offset where they start. The data
+     * up to there has to decode without a fault by itself.
      */
     private fun unpack(codec: Codec, name: String, input: ByteArray, expected: Int, limit: Long, readPast: Boolean): ByteArray = try {
         val output = try {
@@ -1216,6 +1242,14 @@ internal object TiffDecoder {
         } catch (e: DecompressionBombException) {
             if (!readPast) throw e
             unpackRows(codec, input, expected)
+        } catch (e: ArchiveFormatException) {
+            val end = e.offset ?: 0
+            if (end !in 1L until input.size) throw e
+            try {
+                codec.decompress(input.copyOf(end.toInt()), unpackLimits(limit))
+            } catch (_: ArchiveException) {
+                throw e
+            }
         }
         if (output.size > expected) output.copyOf(expected) else output
     } catch (e: ArchiveException) {

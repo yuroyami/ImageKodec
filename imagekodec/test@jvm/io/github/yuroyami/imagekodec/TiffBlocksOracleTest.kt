@@ -72,6 +72,16 @@ class TiffBlocksOracleTest {
     }
 
     @Test
+    fun aStripWithoutAByteCountMatchesLibtiff() {
+        assumeTrue("tiff2rgba not installed", Tools.hasAll("tiff2rgba"))
+        for (compression in listOf(1, 5, 8, 32773, 34925, 50000)) {
+            val page = TiffBlocksTest().wholePage(compression)
+            assertAsLibtiff(tiffFile(page), "compression $compression, no tag")
+            assertAsLibtiff(tiffFile(TiffPage(page.tags, page.strips, listOf(0))), "compression $compression, a count of 0")
+        }
+    }
+
+    @Test
     fun oneSampleFormatForThreeSamplesMatchesLibtiff() {
         assumeTrue("tiff2rgba not installed", Tools.hasAll("tiff2rgba"))
         val page = TiffBlocksTest().wholePage(1)
