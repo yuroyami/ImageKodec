@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.archivekodec.checksum.Crc32
 import io.github.yuroyami.imagekodec.codec.CcittFax
 import io.github.yuroyami.imagekodec.codec.CcittOptions
 import io.github.yuroyami.imagekodec.codec.Jbig2Decoder
@@ -256,6 +257,12 @@ class FuzzTest {
         *JxrFixtures.all.map { (name, data) -> "jxr-$name" to data }.toTypedArray(),
         // JPEG XR's 32bppRGBE (#189).
         "jxr-rgbe" to JxrFixtures.rgbe,
+        // The passes of Adam7, alone and in the frames of an APNG (#296).
+        "png-adam7" to ImageKodec.encodePng(sample(9, 7), PngEncodeOptions(interlace = true)),
+        "apng-adam7" to ImageKodec.encodePng(
+            KiteAnimation(9, 7, listOf(KiteFrame(sample(9, 7), 40, 4), KiteFrame(KiteBitmap(9, 7, sample(9, 7).argb.reversedArray()), 50, 5)), loopCount = 0),
+            PngEncodeOptions(interlace = true),
+        ),
     )
 
     /** The features of the AV1 stream [data] that a decoder turns on from several fields that agree. */
@@ -462,6 +469,52 @@ class FuzzTest {
         if (shard.takesNext()) withDeadline(label + FuzzSettings.replay, DEADLINE_MILLIS) { exerciseEveryPath(label, bytes) }
     }
 
+    /**
+     * [exercise] for the mutant number [i] of a seed. Every second PNG mutant first gets the right
+     * checksum for each chunk, so that its damage reaches the chunk parser, the inflater and the
+     * filters instead of stopping at the checksum (#296).
+     */
+    private fun exercise(label: String, bytes: ByteArray, i: Int) {
+        if (i % 2 == 1 && ImageFormat.sniff(bytes) == ImageFormat.PNG) exercise("$label repaired", withPngChecksums(bytes)) else exercise(label, bytes)
+    }
+
+    /** [png] with the checksum of every chunk that is whole made to match its type and data. */
+    private fun withPngChecksums(png: ByteArray): ByteArray {
+        val out = png.copyOf()
+        fun u32(at: Int) = (0..3).fold(0L) { v, i -> (v shl 8) or (out[at + i].toLong() and 0xFF) }
+        var at = 8
+        while (at + 12 <= out.size) {
+            val length = u32(at)
+            if (length > out.size - at - 12) break
+            val end = at + 8 + length.toInt()
+            beBytes(Crc32().apply { update(out.copyOfRange(at + 4, end)) }.value().toInt()).copyInto(out, end)
+            at = end + 4
+        }
+        return out
+    }
+
+    /** The mutants with repaired checksums do meet the checks behind them (#296). */
+    @Test
+    fun repairedPngMutantsGetPastTheChecksum() {
+        val rng = Rng(0x0296_0296)
+        val refusals = HashSet<String>()
+        for (seed in listOf(ImageKodec.encodePng(sample(9, 7)), paletteSeed(), apngSeed())) {
+            repeat(400) {
+                val bytes = seed.copyOf()
+                bytes[8 + rng.nextInt(bytes.size - 8)] = (rng.next() and 0xFF).toByte()
+                try {
+                    ImageKodec.decode(withPngChecksums(bytes))
+                } catch (e: ImageDecodeException) {
+                    refusals += e.message!!
+                }
+            }
+        }
+        assertTrue(refusals.none { "CRC" in it }, "$refusals")
+        for (check in listOf("inflate failed", "inflated to", "filter type", "palette index", "color type", "bit depth", "bad dimensions")) {
+            assertTrue(refusals.any { check in it }, "no mutant met \"$check\": $refusals")
+        }
+    }
+
     private fun exerciseEveryPath(label: String, bytes: ByteArray) {
         mustFailCleanly("$label decode") { ImageKodec.decode(bytes, applyOrientation = true) }
         // The reduced paths allocate and index their own planes, so they get the same abuse. Each
@@ -637,7 +690,7 @@ class FuzzTest {
                 val bytes = seed.copyOf()
                 val at = rng.nextInt(bytes.size)
                 bytes[at] = (rng.next() and 0xFF).toByte()
-                exercise("$name byte@$at", bytes)
+                exercise("$name byte@$at", bytes, it)
             }
         }
     }
@@ -650,7 +703,7 @@ class FuzzTest {
                 val bytes = seed.copyOf()
                 val at = rng.nextInt(bytes.size)
                 bytes[at] = (bytes[at].toInt() xor (1 shl rng.nextInt(8))).toByte()
-                exercise("$name bit@$at", bytes)
+                exercise("$name bit@$at", bytes, it)
             }
         }
     }
@@ -680,7 +733,7 @@ class FuzzTest {
                 repeat(1 + rng.nextInt(8)) {
                     bytes[rng.nextInt(bytes.size)] = (rng.next() and 0xFF).toByte()
                 }
-                exercise("$name multi", bytes)
+                exercise("$name multi", bytes, it)
             }
         }
     }
@@ -698,7 +751,7 @@ class FuzzTest {
                 val at = rng.nextInt(headerEnd)
                 bytes[at] = nasty[rng.nextInt(nasty.size)].toByte()
                 if (at + 1 < bytes.size) bytes[at + 1] = nasty[rng.nextInt(nasty.size)].toByte()
-                exercise("$name header@$at", bytes)
+                exercise("$name header@$at", bytes, it)
             }
         }
     }

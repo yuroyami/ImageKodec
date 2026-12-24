@@ -22,8 +22,8 @@ being true.
 - On WebAssembly an index out of bounds or a huge `ByteArray` is a trap, not an
   exception, so a reader has to check its bounds and a size has to be checked
   before the allocation, or a hostile file stops the whole program (#22, #33).
-- `FuzzTest` stops at a PNG chunk's checksum and cannot make two fields agree, so
-  a fault that needs either has to be found with a test built by hand (#28, #29).
+- `FuzzTest` repairs the checksums of every second PNG mutant (#296), but it cannot make two
+  fields agree, so a fault that needs that has to be found with a test built by hand (#28, #29).
 - `ImageKodec.decode` reaches `CcittFax` through TIFF compressions 2, 3 and 4, so
   the `FuzzTest` corpus fuzzes it through its fax TIFF seeds. A TIFF refuses damaged fax data, so what
   `CcittFax.decode` does after damage has a fuzz test of its own (#203). The facade never reaches
