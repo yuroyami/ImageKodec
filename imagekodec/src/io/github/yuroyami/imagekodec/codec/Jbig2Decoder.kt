@@ -782,7 +782,7 @@ public object Jbig2Decoder {
                 refCx = IntArray(0)
             }
             val totalSyms = input.size + numNewSyms
-            val symCodeLen = maxOf(1, ceilLog2(totalSyms))
+            val symCodeLen = ceilLog2(totalSyms)
             val iaid = IntArray(1 shl (symCodeLen + 1))
 
             val newSyms = ArrayList<Bitmap>(numNewSyms)
@@ -1077,7 +1077,8 @@ public object Jbig2Decoder {
                     },
                 )
             } else {
-                val symCodeLen = maxOf(1, ceilLog2(maxOf(1, syms.size)))
+                // 0 for one symbol: an arithmetic ID has no minimum length, as a Huffman code has (6.5.8.2.3).
+                val symCodeLen = ceilLog2(syms.size)
                 val mq = MqDecoder(s.data, r.pos, s.end)
                 val iadt = newIntCx(); val iafs = newIntCx(); val iads = newIntCx(); val iait = newIntCx()
                 val iari = newIntCx(); val iardw = newIntCx(); val iardh = newIntCx()

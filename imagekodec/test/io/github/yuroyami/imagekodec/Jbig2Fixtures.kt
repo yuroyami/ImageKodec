@@ -86,7 +86,33 @@ internal object Jbig2Fixtures {
         )
     }
 
+    /**
+     * Pages whose text region has a dictionary of one symbol, which takes no bits to name (#205): a
+     * grid of it, the grid with the dictionary in the global stream, one in the middle, and one refined.
+     */
+    fun oneSymbol(): List<Jbig2Fixture> {
+        val random = Random(205)
+        val symbol = listOf(glyph(random, 11, 14))
+        val dictionary = Jbig2Writer.symbolDictionary(1, emptyList(), 0, symbol)
+        fun fixture(name: String, instances: List<Instance>, refinement: Boolean = false, global: Boolean = false): Jbig2Fixture {
+            val text = Jbig2Writer.textRegionSegment(2, listOf(1), 100, 100, symbol, instances, refinement)
+            val page = Jbig2Writer.pageInfo(100, 100)
+            return Jbig2Fixture(
+                "one symbol, $name", if (global) page + text else page + dictionary + text, 100, 100,
+                Jbig2Writer.page(100, 100, symbol, instances), if (global) dictionary else null,
+            )
+        }
+        val grid = List(24) { Instance(0, 3 + (it % 6) * 16, 2 + (it / 6) * 23) }
+        val middle = listOf(Instance(0, 44, 43))
+        return listOf(
+            fixture("a grid", grid),
+            fixture("a grid from a global dictionary", grid, global = true),
+            fixture("in the middle", middle),
+            fixture("refined", grid.take(3) + Instance(0, 20, 60, target = changed(random, symbol[0])), refinement = true),
+        )
+    }
+
     val all: List<Jbig2Fixture> by lazy {
-        List(4) { sharedContexts(it) } + sharedRefinementContexts()
+        List(4) { sharedContexts(it) } + sharedRefinementContexts() + oneSymbol()
     }
 }

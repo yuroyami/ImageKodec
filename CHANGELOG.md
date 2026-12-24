@@ -124,6 +124,8 @@ reviewable in the diff.
 - `Jbig2Decoder` ignored the flags that let a JBIG2 symbol dictionary start from the coding contexts
   of an earlier one, and drew random dots. It now keeps and reuses them. A dictionary that asks for
   contexts no dictionary kept is refused (#204).
+- `Jbig2Decoder` read one bit too many for each character of a JBIG2 text region whose dictionaries
+  hold a single symbol, and drew the characters in the wrong places (#205).
 
 ## [0.5.0] - 2026-12-14
 

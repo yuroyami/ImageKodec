@@ -64,13 +64,34 @@ internal object Jbig2Writer {
         }
     }
 
-    /** Refinement template 1 (T.88 Figure 13): [target] coded against [ref] shifted by ([dx], [dy]). */
-    private fun refine(mq: MqEncoder, cx: IntArray, target: Glyph, ref: Glyph, dx: Int, dy: Int) {
+    /** The nominal adaptive pixels of refinement template 0: one of the coded bitmap, one of the reference. */
+    val NOMINAL_REFINEMENT_AT: IntArray = intArrayOf(-1, -1, -1, -1)
+
+    /**
+     * Refinement coding (6.3.5) of [target] against [ref] shifted by ([dx], [dy]), with [template] 0
+     * (T.88 Figure 12, its adaptive pixels at [at]) or 1 (Figure 13).
+     */
+    private fun refine(
+        mq: MqEncoder, cx: IntArray, target: Glyph, ref: Glyph, dx: Int, dy: Int, template: Int = 1,
+        at: IntArray = NOMINAL_REFINEMENT_AT,
+    ) {
         for (y in 0 until target.h) for (x in 0 until target.w) {
-            val context = target[x - 1, y] or (target[x + 1, y - 1] shl 1) or (target[x, y - 1] shl 2) or
-                (target[x - 1, y - 1] shl 3) or (ref[x - dx + 1, y - dy + 1] shl 4) or (ref[x - dx, y - dy + 1] shl 5) or
-                (ref[x - dx + 1, y - dy] shl 6) or (ref[x - dx, y - dy] shl 7) or (ref[x - dx - 1, y - dy] shl 8) or
-                (ref[x - dx, y - dy - 1] shl 9)
+            val rx = x - dx
+            val ry = y - dy
+            val pixels = if (template == 0) {
+                intArrayOf(
+                    target[x - 1, y], target[x + 1, y - 1], target[x, y - 1], target[x + at[0], y + at[1]],
+                    ref[rx + 1, ry + 1], ref[rx, ry + 1], ref[rx - 1, ry + 1], ref[rx + 1, ry], ref[rx, ry], ref[rx - 1, ry],
+                    ref[rx + 1, ry - 1], ref[rx, ry - 1], ref[rx + at[2], ry + at[3]],
+                )
+            } else {
+                intArrayOf(
+                    target[x - 1, y], target[x + 1, y - 1], target[x, y - 1], target[x - 1, y - 1],
+                    ref[rx + 1, ry + 1], ref[rx, ry + 1], ref[rx + 1, ry], ref[rx, ry], ref[rx - 1, ry], ref[rx, ry - 1],
+                )
+            }
+            var context = 0
+            for (k in pixels.indices) context = context or (pixels[k] shl k)
             mq.encode(cx, context, target[x, y])
         }
     }
@@ -258,7 +279,7 @@ internal object Jbig2Writer {
             be(symbols.size.toLong(), 4) + be(symbols.size.toLong(), 4)
         val total = known.size + symbols.size
         val all = known + decoded
-        val body = if (huffman) ByteArray(16) else arithmeticBody(symbols, all, maxOf(1, ceilLog2(total)), known.size, contexts)
+        val body = if (huffman) ByteArray(16) else arithmeticBody(symbols, all, ceilLog2(total), known.size, contexts)
         return segment(number, 0, refs, header + body)
     }
 
@@ -340,15 +361,19 @@ internal object Jbig2Writer {
 
     /**
      * An immediate text region (7.4.4) of [width] by [height] at the page origin, arithmetic coded,
-     * without refinement, placing [instances] of the [symbols] of the dictionaries [refs].
+     * placing [instances] of the [symbols] of the dictionaries [refs], with refinement template 1
+     * when [refinement] is set.
      */
-    fun textRegionSegment(number: Int, refs: List<Int>, width: Int, height: Int, symbols: List<Glyph>, instances: List<Instance>): ByteArray {
+    fun textRegionSegment(
+        number: Int, refs: List<Int>, width: Int, height: Int, symbols: List<Glyph>, instances: List<Instance>, refinement: Boolean = false,
+    ): ByteArray {
         val c = Coder()
-        val codeLen = maxOf(1, ceilLog2(symbols.size))
+        // One symbol needs no bits to name it (6.5.8.2.3).
+        val codeLen = ceilLog2(symbols.size)
         textRegion(c, instances, symbols, codeLen, c.ctx(), c.ctx(), c.ctx(), IntArray(1 shl (codeLen + 1)), c.ctx(),
-            c.ctx(), c.ctx(), c.ctx(), c.ctx(), IntArray(1 shl 16), refinement = false)
+            c.ctx(), c.ctx(), c.ctx(), c.ctx(), IntArray(1 shl 16), refinement)
         val body = be(width.toLong(), 4) + be(height.toLong(), 4) + ByteArray(8) + byteArrayOf(0) +
-            be(0x0010, 2) + be(instances.size.toLong(), 4) + c.mq.finish()
+            be(if (refinement) 0x8012 else 0x0010, 2) + be(instances.size.toLong(), 4) + c.mq.finish()
         return segment(number, 6, refs, body)
     }
 
