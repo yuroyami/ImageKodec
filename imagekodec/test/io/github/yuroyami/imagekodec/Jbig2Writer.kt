@@ -121,17 +121,45 @@ internal object Jbig2Writer {
     )
     private val ADAPTIVE = arrayOf(intArrayOf(4, 10, 11, 15), intArrayOf(3), intArrayOf(2), intArrayOf(4))
 
+    /** The nominal places of the 12 adaptive pixels of the extended template (T.88 Amendment 2, Table 5). */
+    val EXTENDED_AT: IntArray = intArrayOf(-2, 0, 0, -2, -2, -1, -1, -2, 1, -2, 2, -1, -3, 0, -4, 0, 2, -2, 3, -1, -2, -2, -3, -1)
+
+    /** The contexts that code whether a row repeats the one above, by template (6.2.5.7, Figures 8 to 11). */
+    private val TYPICAL_CONTEXTS = intArrayOf(0x9B25, 0x0795, 0x00E5, 0x0195)
+
     /** The nominal adaptive pixels of [template], as x, y pairs. */
     fun nominalAt(template: Int): IntArray =
         ADAPTIVE[template].flatMap { listOf(GENERIC_TEMPLATES[template][2 * it], GENERIC_TEMPLATES[template][2 * it + 1]) }.toIntArray()
 
     private fun bytesOf(at: IntArray) = ByteArray(at.size) { at[it].toByte() }
 
-    /** Generic coding (6.2.5) of [g] with [template] and the adaptive pixels [at], in the contexts [cx]. */
-    fun generic(mq: MqEncoder, cx: IntArray, g: Glyph, template: Int, at: IntArray = nominalAt(template)) {
-        val layout = GENERIC_TEMPLATES[template].copyOf()
-        for ((k, bit) in ADAPTIVE[template].withIndex()) { layout[2 * bit] = at[2 * k]; layout[2 * bit + 1] = at[2 * k + 1] }
+    /**
+     * Generic coding (6.2.5) of [g] with [template] and the adaptive pixels [at], in the contexts [cx].
+     * 12 adaptive pixels are the extended template: each takes the place of the pixel of template 0 at
+     * its nominal place. The pixels set in [skip] are white and not coded.
+     */
+    fun generic(
+        mq: MqEncoder, cx: IntArray, g: Glyph, template: Int, at: IntArray = nominalAt(template), typical: Boolean = false, skip: Glyph? = null,
+    ) {
+        val nominal = GENERIC_TEMPLATES[template]
+        val layout = nominal.copyOf()
+        for (k in 0 until at.size / 2) {
+            val bit = if (at.size == 24) {
+                (0 until 16).first { nominal[2 * it] == EXTENDED_AT[2 * k] && nominal[2 * it + 1] == EXTENDED_AT[2 * k + 1] }
+            } else {
+                ADAPTIVE[template][k]
+            }
+            layout[2 * bit] = at[2 * k]
+            layout[2 * bit + 1] = at[2 * k + 1]
+        }
+        var ltp = 0
         for (y in 0 until g.h) for (x in 0 until g.w) {
+            if (typical && x == 0) {
+                val same = if ((0 until g.w).all { g[it, y] == g[it, y - 1] }) 1 else 0
+                mq.encode(cx, TYPICAL_CONTEXTS[template], same xor ltp)
+                ltp = same
+            }
+            if (ltp == 1 || skip != null && skip[x, y] == 1) continue
             var context = 0
             for (k in 0 until layout.size / 2) context = context or (g[x + layout[2 * k], y + layout[2 * k + 1]] shl k)
             mq.encode(cx, context, g[x, y])
@@ -231,11 +259,14 @@ internal object Jbig2Writer {
     private fun regionInfo(w: Int, h: Int, x: Int, y: Int, op: Int): ByteArray =
         be(w.toLong(), 4) + be(h.toLong(), 4) + be(x.toLong(), 4) + be(y.toLong(), 4) + byteArrayOf(op.toByte())
 
-    /** A generic region (7.4.6) of [g] at ([x], [y]), arithmetic coded with [template]. */
-    fun genericRegion(number: Int, type: Int, g: Glyph, x: Int, y: Int, op: Int, template: Int = 0): ByteArray {
+    /** A generic region (7.4.6) of [g] at ([x], [y]), arithmetic coded as [generic] does. */
+    fun genericRegion(
+        number: Int, type: Int, g: Glyph, x: Int, y: Int, op: Int, template: Int = 0, at: IntArray = nominalAt(template), typical: Boolean = false,
+    ): ByteArray {
         val mq = MqEncoder()
-        generic(mq, IntArray(1 shl 16), g, template)
-        return segment(number, type, emptyList(), regionInfo(g.w, g.h, x, y, op) + byteArrayOf((template shl 1).toByte()) + bytesOf(nominalAt(template)) + mq.finish())
+        generic(mq, IntArray(1 shl 16), g, template, at, typical)
+        val flags = (template shl 1) or (if (typical) 8 else 0) or (if (at.size == 24) 16 else 0)
+        return segment(number, type, emptyList(), regionInfo(g.w, g.h, x, y, op) + byteArrayOf(flags.toByte()) + bytesOf(at) + mq.finish())
     }
 
     /** A refinement region (7.4.7) that turns [ref], the page or the region of [refs], into [g]. */

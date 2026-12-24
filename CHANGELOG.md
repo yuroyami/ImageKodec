@@ -32,6 +32,9 @@ reviewable in the diff.
 - `KiteImageDecoder.Factory(maxParallelism = ...)` sets how many images one factory decodes at the
   same time. Code compiled against an earlier version must be recompiled (#221).
 
+- `Jbig2Decoder` reads generic regions of the extended template with 12 adaptive pixels (T.88
+  Amendment 2). It drew noise for them before. Undefined flags of a generic region are refused (#320).
+
 ### Changed
 
 - An animation decode now runs two checks instead of one: the frames it keeps must fit the memory

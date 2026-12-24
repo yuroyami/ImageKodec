@@ -189,7 +189,24 @@ internal object Jbig2Fixtures {
         }
     }
 
+    /**
+     * Generic regions of the extended template, with 12 adaptive pixels (T.88 Amendment 2, #320), at
+     * their nominal places and at others, with and without typical prediction. No reader here knows
+     * the template: they all draw noise. `jbig2-imageio` 3.0.4 of Apache PDFBox drew each as written.
+     */
+    fun extendedTemplate(): List<Jbig2Fixture> = buildList {
+        val moved = intArrayOf(-2, 0, 5, -3, -6, -1, -1, -2, 1, -4, 2, -1, -8, 0, -4, 0, 2, -2, 7, -1, -2, -9, -3, -1)
+        for (typical in listOf(false, true)) for (at in listOf(Jbig2Writer.EXTENDED_AT, moved)) {
+            val page = boxes(Random(320), 90, 70)
+            val stream = Jbig2Writer.pageInfo(90, 70) +
+                Jbig2Writer.genericRegion(1, Jbig2Writer.GENERIC_REGION, page, 0, 0, Jbig2Writer.OR, 0, at, typical)
+            val name = "the extended template${if (at === moved) ", moved pixels" else ""}${if (typical) ", typical" else ""}"
+            add(Jbig2Fixture(name, stream, 90, 70, Jbig2Writer.packed(page), readers = emptySet()))
+        }
+    }
+
     val all: List<Jbig2Fixture> by lazy {
-        List(4) { sharedContexts(it) } + sharedRefinementContexts() + oneSymbol() + intermediateRegions() + refinementRegions()
+        List(4) { sharedContexts(it) } + sharedRefinementContexts() + oneSymbol() + intermediateRegions() + refinementRegions() +
+            extendedTemplate()
     }
 }

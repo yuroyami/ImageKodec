@@ -126,6 +126,13 @@ public object Jbig2Decoder {
      */
     internal val TPGDON_CONTEXTS: IntArray = intArrayOf(0x9B25, 0x0795, 0x00E5, 0x0195)
 
+    /**
+     * The bit of template 0's context that each of the 12 adaptive pixels of the extended template
+     * takes, A1 to A12 (T.88 Amendment 2, Table 5 and Figure 3(b)). At their nominal places they are
+     * the pixels template 0 has there, so both templates share one context layout.
+     */
+    private val EXTENDED_AT_BITS = intArrayOf(1, 13, 9, 14, 12, 5, 2, 3, 11, 4, 15, 10)
+
     private fun newCx() = IntArray(1 shl 16)
     private fun newIntCx() = IntArray(512)
 
@@ -282,7 +289,10 @@ public object Jbig2Decoder {
 
     private class Point(val x: Int, val y: Int)
 
-    /** Generic region decoding (6.2.5.7), arithmetic, templates 0-3 with TPGDON and SKIP. */
+    /**
+     * Generic region decoding (6.2.5.7), arithmetic, templates 0-3 with TPGDON and SKIP. Template 0
+     * with 12 adaptive pixels in [at] is the extended template of Amendment 2.
+     */
     private fun decodeGeneric(
         mq: MqDecoder, cx: IntArray, w: Int, h: Int, template: Int, at: Array<Point>, tpgdon: Boolean,
         skip: Bitmap? = null, cancel: (() -> Unit)? = null,
@@ -300,7 +310,11 @@ public object Jbig2Decoder {
             }
             for (x in 0 until w) {
                 if (skip != null && skip.get(x, y) == 1) { bmp.bits[y * w + x] = 0; continue }
-                val ctxLabel = when (template) {
+                val ctxLabel = if (at.size == 12) {
+                    var c = bmp.get(x - 1, y) or (bmp.get(x + 1, y - 1) shl 6) or (bmp.get(x, y - 1) shl 7) or (bmp.get(x - 1, y - 1) shl 8)
+                    for (k in 0 until 12) c = c or (bmp.get(x + at[k].x, y + at[k].y) shl EXTENDED_AT_BITS[k])
+                    c
+                } else when (template) {
                     0 -> (bmp.get(x - 1, y) shl 0) or (bmp.get(x - 2, y) shl 1) or (bmp.get(x - 3, y) shl 2) or
                         (bmp.get(x - 4, y) shl 3) or (bmp.get(x + at[0].x, y + at[0].y) shl 4) or
                         (bmp.get(x + 2, y - 1) shl 5) or (bmp.get(x + 1, y - 1) shl 6) or (bmp.get(x, y - 1) shl 7) or
@@ -557,6 +571,11 @@ public object Jbig2Decoder {
             val mmr = flags and 1
             val template = (flags shr 1) and 3
             val tpgdon = (flags shr 3) and 1
+            // Amendment 2 defines bit 4, for template 0 alone, and leaves bits 5 to 7 at 0.
+            val extended = (flags shr 4) and 1 == 1
+            if (flags and 0xE0 != 0 || extended && (mmr == 1 || template != 0)) {
+                throw UnsupportedImageException("JBIG2: generic region flags 0x${flags.toString(16)} are not defined")
+            }
             if (mmr == 1) {
                 // MMR (T.88 6.2.6) IS T.6 Group 4: reuse the shared CCITT
                 // decoder (T-45). blackIs1 matches JBIG2's 1=black convention.
@@ -564,7 +583,7 @@ public object Jbig2Decoder {
                 finishRegion(s, bmp, ri)
                 return
             }
-            val at = readAt(r, template)
+            val at = if (extended) Array(12) { Point(r.s8(), r.s8()) } else readAt(r, template)
             val mq = MqDecoder(s.data, r.pos, s.end)
             val bmp = decodeGeneric(mq, newCx(), ri.w, rowsShown(ri, s), template, at, tpgdon == 1, cancel = cancel)
             finishRegion(s, bmp, ri)

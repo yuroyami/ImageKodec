@@ -134,6 +134,9 @@ and fail during the decode.
 
 ## JBIG2
 
+- The extended template of generic regions (T.88 Amendment 2, 12 adaptive pixels) is checked against
+  pages the tests write. jbig2dec, poppler and PDFium draw noise for it; Apache PDFBox's `jbig2-imageio`
+  3.0.4 read the pages right, but no test runs it.
 - A Huffman-coded symbol dictionary that refines or aggregates its symbols (SDHUFF and SDREFAGG
   both 1) throws `UnsupportedImageException`, and `Jbig2Decoder.decode` returns null for it. No
   encoder here writes one, and jbig2dec 0.20, the only other reader, draws the same symbol whatever

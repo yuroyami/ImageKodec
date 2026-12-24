@@ -35,6 +35,19 @@ class Jbig2FixturesTest {
         assertContentEquals(ByteArray(8) { -1 }, Jbig2Decoder.decodeChecked(page(listOf(1), kept, 0), null, 8, 8))
     }
 
+    /** Generic region flags that T.88 does not define (#320). */
+    @Test
+    fun undefinedGenericRegionFlagsAreRefused() {
+        val g = Jbig2Writer.Glyph(8, 8, IntArray(64) { it % 2 })
+        val region = Jbig2Writer.genericRegion(1, Jbig2Writer.GENERIC_REGION, g, 0, 0, Jbig2Writer.OR)
+        // The flags come after the 11 bytes of the segment header and the 17 of the region information.
+        for (flags in listOf(0x20, 0x40, 0x80, 0x12, 0x11)) {
+            val stream = Jbig2Writer.pageInfo(8, 8) + region.copyOf().also { it[28] = flags.toByte() }
+            assertFailsWith<UnsupportedImageException>("flags $flags") { Jbig2Decoder.decodeChecked(stream, null, 8, 8) }
+            assertNull(Jbig2Decoder.decode(stream, null, 8, 8))
+        }
+    }
+
     /** A refinement whose region is missing, and an intermediate region far taller than the page (#206). */
     @Test
     fun aDamagedIntermediateRegionIsRefused() {
