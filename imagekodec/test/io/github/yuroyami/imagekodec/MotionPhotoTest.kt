@@ -157,6 +157,37 @@ class MotionPhotoTest {
         assertContentEquals(photo, ImageKodec.removeMotion(file))
     }
 
+    /** [jpeg], from [ultraHdr], with [xmp] in a segment after its MPF segment, whose offset to the gain map grows by it. */
+    private fun withXmpAfterMpf(jpeg: ByteArray, xmp: String): ByteArray {
+        val mpf = (0 until jpeg.size - 4).first { jpeg.copyOfRange(it, it + 4).contentEquals(byteArrayOf(0x4D, 0x50, 0x46, 0)) }
+        val segment = withXmp(byteArrayOf(0xFF.toByte(), 0xD8.toByte()), xmp).let { it.copyOfRange(2, it.size) }
+        val end = mpf - 4 + 90
+        val out = jpeg.copyOfRange(0, end) + segment + jpeg.copyOfRange(end, jpeg.size)
+        // The offset of the second MP Entry: 50 bytes of header and directory, one entry of 16, attributes and size.
+        val at = mpf + 4 + 50 + 16 + 8
+        val offset = (0..3).fold(0) { v, i -> (v shl 8) or (out[at + i].toInt() and 0xFF) } + segment.size
+        for (i in 0..3) out[at + i] = (offset ushr (24 - 8 * i)).toByte()
+        return out
+    }
+
+    @Test
+    fun the_gain_map_is_found_after_the_video_goes_whatever_the_order_of_the_segments() {
+        val photo = ultraHdr()
+        val gainMap = assertNotNull(ImageKodec.readMetadata(photo).gainMap).jpeg
+        val clip = video(100)
+        for (still in listOf(withXmp(photo, googleXmp(clip.size, gainMap.size)), withXmpAfterMpf(photo, googleXmp(clip.size, gainMap.size)))) {
+            assertContentEquals(gainMap, ImageKodec.readMetadata(still).gainMap?.jpeg)
+            val cut = ImageKodec.removeMotion(still + clip)
+            assertTrue(cut.size < still.size)
+            assertContentEquals(gainMap, ImageKodec.readMetadata(cut).gainMap?.jpeg)
+            assertContentEquals(gainMap, cut.copyOfRange(cut.size - gainMap.size, cut.size))
+            assertContentEquals(ImageKodec.decode(photo).argb, ImageKodec.decode(cut).argb)
+            // The first MP Entry gives the size of the main image as it is now.
+            val mpf = (0 until cut.size - 4).first { cut.copyOfRange(it, it + 4).contentEquals(byteArrayOf(0x4D, 0x50, 0x46, 0)) }
+            assertEquals(cut.size - gainMap.size, (0..3).fold(0) { v, i -> (v shl 8) or (cut[mpf + 4 + 50 + 4 + i].toInt() and 0xFF) })
+        }
+    }
+
     @Test
     fun a_photo_without_a_video_comes_back_as_it_is() {
         val still = ImageKodec.encodeJpeg(bitmap, 90)

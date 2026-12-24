@@ -218,8 +218,10 @@ internal object MotionPhoto {
             // The images of the MPF segment, a gain map for one, belong to the photo and not to the trailer (#278).
             MotionPhotoInfo.Format.SAMSUNG -> data.copyOfRange(0, maxOf(jpegEnd(data) ?: info.videoOffset, UltraHdr.imagesEnd(data)))
             else -> {
-                val still = data.copyOfRange(0, info.videoOffset)
-                rewriteXmp(still) { xmp -> stillXmp(xmp) }
+                val end = jpegEnd(data)!!
+                val image = rewriteXmp(data.copyOfRange(0, end)) { xmp -> stillXmp(xmp) }
+                // The images after the first move with its new end, and so do their offsets in the MPF segment (#279).
+                UltraHdr.shiftMpf(data, end, image) + data.copyOfRange(end, info.videoOffset)
             }
         }
     }

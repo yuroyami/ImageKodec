@@ -68,7 +68,8 @@ reviewable in the diff.
 
 ### Fixed
 
-- `removeMotion` keeps the gain map of a Samsung Motion Photo (#278).
+- `removeMotion` keeps the gain map of a Samsung Motion Photo (#278), and that of a file whose MPF
+  segment comes before its XMP segment (#279).
 - `motionPhoto` reports a video only where one starts, so `removeMotion` no longer cuts off the end of a
   photo whose XMP promises a video that is not there. The JPEG, HEIC and AVIF encoders leave the fields
   that promise it out of the XMP they are given (#212).
