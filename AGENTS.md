@@ -9,7 +9,7 @@ Format support and known limits: the Limits section of [README.md](README.md).
 Things that already cost someone time. One line each. Delete a line when it stops
 being true.
 
-- The OpenJPEG, libtiff, libwebp, libjpeg, jbig2enc, ffmpeg, libavif, libheif, libjxl and pyjpegli
+- The OpenJPEG, libtiff, libwebp, libjpeg, jbig2enc, poppler, pypdfium2, ffmpeg, libavif, libheif, libjxl and pyjpegli
   suites skip themselves when their binary is missing, and a skipped test reports as a pass,
   so read the skip count and not only the green run. CI sets
   `IMAGEKODEC_REQUIRE_ORACLES=1` to fail instead; set it locally to check the same (#14).
@@ -243,3 +243,5 @@ being true.
   converts to another space with `--color_space` only into an 8-bit PNG (#189).
 - djxl 0.7 writes a CMYK file's stored samples, never converted, whatever `--color_space` asks: to `out.ppm` it writes
   the colour (with alpha) as `out-ec0.ppm` and the black as `out-ec1.pgm` (#189).
+- No JBIG2 reader is enough alone: jbig2dec 0.20 and poppler 24.02 do not read a symbol dictionary that starts from
+  another's coding contexts, which PDFium does. `Jbig2Fixtures` names the readers of each page (#204, #273).

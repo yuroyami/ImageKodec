@@ -148,7 +148,7 @@ Every codec's tests compare its output against an independent implementation:
 | JPEG 12-bit decode | libjpeg-turbo 3.1 (`cjpeg3 -precision 12` and `djpeg3 -dct int`, below): equal samples where no color conversion or upsampling stands between, within 2 levels where they do |
 | Color conversion to sRGB | lcms2 through `tools/icc_lcms.c`, which builds profiles of every kind (matrix/TRC, gray, and `lut8`, `lut16` and `lutAToB` tables for RGB and CMYK) and converts 8- and 16-bit samples to its built-in sRGB in floating point: within one level at 8 bits, in every intent, and the real profiles of `icc-profiles-free` too. CMYK JPEGs convert from ImageMagick's reading of their ink, within two levels for the two decoders' rounding. PNG's `gAMA`, `cHRM` and SDR `cICP` match lcms2 converting through an unsaved profile of the same primaries and curve; PQ and HLG match zimg (`zscale`) for their light and BT.2100 and BT.2390, restated in `PngColorChunksTest`, for the tone mapping |
 | JPEG arithmetic decode | libjpeg-turbo's `jpegtran -arithmetic`, and `tools/arith_jpeg.c` for the DAC conditioning, re-encode a `cjpeg` file's coefficients: the arithmetic file must decode to exactly the pixels of the Huffman one |
-| JBIG2 | jbig2enc (`jbig2`) writes the streams: generic regions must decode to the source page, symbol mode must match jbig2dec |
+| JBIG2 | jbig2enc (`jbig2`) writes the streams: generic regions must decode to the source page, symbol mode must match jbig2dec. `Jbig2Writer` in the tests writes the paths no encoder reaches, and each page must be the one that PDFium (through pypdfium2), poppler's `pdfimages` and jbig2dec draw, where they read it |
 | WebP lossless encode | `dwebp` reads our output back pixel for pixel, and it must be smaller than our PNG |
 | TIFF encode | libtiff (`tiffinfo`, `tiff2rgba`) and ImageMagick read our output back, every page, at 8 and 16 bits |
 | APNG encode | Pillow (`python3` with `PIL`) and ffmpeg's APNG decoder read our output back, frames, delays and loop count |
@@ -164,8 +164,8 @@ skipped test reports as a pass. If you touch those codecs, install the tools and
 check the skip count, not only whether the run passed:
 
 ```sh
-brew install pngcheck webp libtiff imagemagick openjpeg jpeg-turbo jbig2enc jbig2dec ffmpeg libavif libheif libde265 x265 exiftool pillow little-cms2 jpeg-xl     # macOS
-sudo apt-get install pngcheck webp libtiff-tools imagemagick libopenjp2-tools libjpeg-turbo-progs jbig2 jbig2dec ffmpeg libavif-bin libavif-dev libheif-examples libheif-plugin-x265 libheif-plugin-libde265 libde265-examples x265 hm hm-highbitdepth libimage-exiftool-perl python3-pil libjpeg-turbo8-dev liblcms2-dev icc-profiles-free libjxl-tools libjxr-tools   # Debian/Ubuntu
+brew install pngcheck webp libtiff imagemagick openjpeg jpeg-turbo jbig2enc jbig2dec poppler ffmpeg libavif libheif libde265 x265 exiftool pillow little-cms2 jpeg-xl     # macOS
+sudo apt-get install pngcheck webp libtiff-tools imagemagick libopenjp2-tools libjpeg-turbo-progs jbig2 jbig2dec poppler-utils ffmpeg libavif-bin libavif-dev libheif-examples libheif-plugin-x265 libheif-plugin-libde265 libde265-examples x265 hm hm-highbitdepth libimage-exiftool-perl python3-pil libjpeg-turbo8-dev liblcms2-dev icc-profiles-free libjxl-tools libjxr-tools   # Debian/Ubuntu
 ```
 
 The HEIC suites also need their test data, which is fetched and checked, never committed:
@@ -182,6 +182,12 @@ The Jpegli encoder suite needs pyjpegli for the `python3` on `PATH`, at the vers
 
 ```sh
 pip install --require-hashes -r tools/pyjpegli-requirements.txt
+```
+
+The JBIG2 reader suite needs PDFium the same way:
+
+```sh
+pip install --require-hashes -r tools/pypdfium2-requirements.txt
 ```
 
 The lossless and hierarchical JPEG suites also need `t81jpeg`, the `jpeg` tool of the T.81 reference software, built

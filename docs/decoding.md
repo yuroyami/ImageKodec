@@ -229,6 +229,7 @@ going through `decode`. A PDF reader is the usual caller. `encodeCcitt`, `CcittF
 
 `Jbig2Decoder` reads generic, refinement, text and halftone regions, pattern dictionaries, custom
 Huffman tables, and symbol dictionaries arithmetic or Huffman coded. An arithmetic dictionary may
-refine its symbols and aggregate several instances into one (T.88 6.5.8.2), and an immediate generic
-region may leave its length unknown and end with a row count (7.2.7). `CcittFax` reads Group 3 and
+refine its symbols and aggregate several instances into one (T.88 6.5.8.2), and may start from the
+coding contexts that an earlier one kept (7.4.2.2). An immediate generic region may leave its length
+unknown and end with a row count (7.2.7). `CcittFax` reads Group 3 and
 Group 4 data, the uncompressed mode of T.4 4.2.3 included.

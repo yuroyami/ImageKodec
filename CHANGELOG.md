@@ -121,6 +121,9 @@ reviewable in the diff.
   an `ImageDecodeException` (#220).
 - `KiteImageDecoder` decoded as many images at once as Coil started, up to 64, so a grid of photos
   could run out of memory. The decoders of one factory now decode at most 4 at a time (#221).
+- `Jbig2Decoder` ignored the flags that let a JBIG2 symbol dictionary start from the coding contexts
+  of an earlier one, and drew random dots. It now keeps and reuses them. A dictionary that asks for
+  contexts no dictionary kept is refused (#204).
 
 ## [0.5.0] - 2026-12-14
 

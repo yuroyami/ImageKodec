@@ -111,6 +111,12 @@ public object Jbig2Decoder {
     /** How many times over a halftone grid's patterns may cover its region (#128). */
     private const val HALFTONE_COVER = 16L
 
+    /**
+     * The bytes of coding contexts the symbol dictionaries of a page may keep together, 1024 sets of
+     * the largest template. A dictionary of some 20 bytes can ask to keep one.
+     */
+    private const val KEPT_CONTEXTS_LIMIT = 1L shl 26
+
     /** The pattern pixels any halftone grid may draw, however small its region. */
     private const val HALFTONE_SLACK = 1L shl 20
 
@@ -378,6 +384,13 @@ public object Jbig2Decoder {
 
     // ---- segments -----------------------------------------------------------
 
+    /**
+     * The bitmap coding contexts a symbol dictionary ended with, kept for a later one (7.4.2.2). A
+     * dictionary codes its symbols either with the generic coder or, when [refAgg] is 1, with the
+     * refinement coder, so one set of states is enough. Each fits a byte: 47 states and the MPS.
+     */
+    private class KeptContexts(val refAgg: Int, val template: Int, val states: ByteArray)
+
     private class Segment(
         val number: Long, val type: Int, val refs: LongArray, val pageAssoc: Long,
         val data: ByteArray, val start: Int, val end: Int,
@@ -388,6 +401,8 @@ public object Jbig2Decoder {
     /** [cancel] runs before each segment, and every 64 rows of a generic region (#123). */
     private class Ctx(private val cancel: (() -> Unit)? = null) {
         private val symbolsBySegment = HashMap<Long, List<Bitmap>>()
+        private val contextsBySegment = HashMap<Long, KeptContexts>()
+        private var keptContextBytes = 0L
         private val patternsBySegment = HashMap<Long, List<Bitmap>>()
         private val tablesBySegment = HashMap<Long, HuffTable>()
         private var page: Bitmap? = null
@@ -756,8 +771,16 @@ public object Jbig2Decoder {
             // (Table 17), the refinement ones with the single-instance refinements above.
             val iadt = newIntCx(); val iafs = newIntCx(); val iads = newIntCx(); val iait = newIntCx()
             val iari = newIntCx(); val iardw = newIntCx(); val iardh = newIntCx()
-            val genCx = newCx()
-            val refCx = newCx()
+            val codingTemplate = if (refAgg == 1) rTemplate else template
+            val genCx: IntArray
+            val refCx: IntArray
+            if (refAgg == 1) {
+                genCx = IntArray(0)
+                refCx = startingContexts(s, flags, 1, codingTemplate)
+            } else {
+                genCx = startingContexts(s, flags, 0, codingTemplate)
+                refCx = IntArray(0)
+            }
             val totalSyms = input.size + numNewSyms
             val symCodeLen = maxOf(1, ceilLog2(totalSyms))
             val iaid = IntArray(1 shl (symCodeLen + 1))
@@ -821,9 +844,35 @@ public object Jbig2Decoder {
                 }
             }
 
+            keepContexts(s, flags, refAgg, codingTemplate, if (refAgg == 1) refCx else genCx)
             val exported = exportFlags(input, newSyms, numExSyms) { if (mq.exhausted) null else decodeInt(mq, iaex) }
             // Fall back to the trailing new symbols if export flags were degenerate.
             return if (exported.isNotEmpty()) exported else newSyms
+        }
+
+        /**
+         * The contexts dictionary [s] starts with (7.4.2.2): new ones, or with bit 8 of its [flags] the
+         * ones that the last dictionary it refers to kept. T.88 7.4.2.1.1 wants both to code alike.
+         */
+        private fun startingContexts(s: Segment, flags: Int, refAgg: Int, template: Int): IntArray {
+            val cx = newCx()
+            if ((flags shr 8) and 1 == 0) return cx
+            val kept = s.refs.lastOrNull { it in symbolsBySegment }?.let { contextsBySegment[it] }
+            if (kept == null || kept.refAgg != refAgg || kept.template != template) {
+                throw ImageDecodeException("JBIG2: symbol dictionary ${s.number} uses coding contexts that no dictionary kept for it")
+            }
+            for (i in kept.states.indices) cx[i] = kept.states[i].toInt()
+            return cx
+        }
+
+        /** Keeps the contexts [cx] that dictionary [s] ended with, when bit 9 of its [flags] asks for it. */
+        private fun keepContexts(s: Segment, flags: Int, refAgg: Int, template: Int, cx: IntArray) {
+            if ((flags shr 9) and 1 == 0) return
+            // The contexts each template has: 16, 13, 10 and 10 pixels, or 13 and 10 in refinement.
+            val size = 1 shl when { refAgg == 1 -> if (template == 0) 13 else 10; template == 0 -> 16; template == 1 -> 13; else -> 10 }
+            keptContextBytes += size
+            if (keptContextBytes > KEPT_CONTEXTS_LIMIT) throw ImageDecodeException("JBIG2: the symbol dictionaries keep more than $KEPT_CONTEXTS_LIMIT coding contexts")
+            contextsBySegment[s.number] = KeptContexts(refAgg, template, ByteArray(size) { cx[it].toByte() })
         }
 
         /**

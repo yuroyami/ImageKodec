@@ -3,12 +3,10 @@ package io.github.yuroyami.imagekodec
 import io.github.yuroyami.imagekodec.codec.MqEncoder
 
 /**
- * A small JBIG2 writer for the symbol dictionaries no installed encoder makes (#189): ones that
- * refine and aggregate symbols, arithmetic coded. It follows T.88 itself: the integer
- * coding of Annex A.2, the IAID coding of A.3, the standard Huffman tables of Annex B with the
- * canonical codes of B.3 for an uncompressed plain dictionary, the refinement template 1 of 6.3.5.3
- * and the text region of 6.4.
- * jbig2dec reads every file it writes in the oracle test.
+ * A small JBIG2 writer for the segments no installed encoder makes (#189, #273). It follows T.88
+ * itself: the generic coding of 6.2, the integer coding of Annex A.2, the IAID coding of A.3, the
+ * standard Huffman tables of Annex B with the canonical codes of B.3, the refinement coding of 6.3
+ * and the text region of 6.4. The oracle tests read what it writes with other decoders.
  */
 internal object Jbig2Writer {
 
@@ -74,6 +72,36 @@ internal object Jbig2Writer {
                 (ref[x - dx + 1, y - dy] shl 6) or (ref[x - dx, y - dy] shl 7) or (ref[x - dx - 1, y - dy] shl 8) or
                 (ref[x - dx, y - dy - 1] shl 9)
             mq.encode(cx, context, target[x, y])
+        }
+    }
+
+    /**
+     * The pixels of each generic template (T.88 Figures 3 to 6) as x, y pairs, from bit 0 of the
+     * context up, in the order [Jbig2Decoder] numbers them. The adaptive pixels stand at their nominal
+     * places, and [ADAPTIVE] names their bits.
+     */
+    private val GENERIC_TEMPLATES = arrayOf(
+        intArrayOf(-1, 0, -2, 0, -3, 0, -4, 0, 3, -1, 2, -1, 1, -1, 0, -1, -1, -1, -2, -1, -3, -1, 2, -2, 1, -2, 0, -2, -1, -2, -2, -2),
+        intArrayOf(-1, 0, -2, 0, -3, 0, 3, -1, 2, -1, 1, -1, 0, -1, -1, -1, -2, -1, 2, -2, 1, -2, 0, -2, -1, -2),
+        intArrayOf(-1, 0, -2, 0, 2, -1, 1, -1, 0, -1, -1, -1, -2, -1, 1, -2, 0, -2, -1, -2),
+        intArrayOf(-1, 0, -2, 0, -3, 0, -4, 0, 2, -1, 1, -1, 0, -1, -1, -1, -2, -1, -3, -1),
+    )
+    private val ADAPTIVE = arrayOf(intArrayOf(4, 10, 11, 15), intArrayOf(3), intArrayOf(2), intArrayOf(4))
+
+    /** The nominal adaptive pixels of [template], as x, y pairs. */
+    fun nominalAt(template: Int): IntArray =
+        ADAPTIVE[template].flatMap { listOf(GENERIC_TEMPLATES[template][2 * it], GENERIC_TEMPLATES[template][2 * it + 1]) }.toIntArray()
+
+    private fun bytesOf(at: IntArray) = ByteArray(at.size) { at[it].toByte() }
+
+    /** Generic coding (6.2.5) of [g] with [template] and the adaptive pixels [at], in the contexts [cx]. */
+    fun generic(mq: MqEncoder, cx: IntArray, g: Glyph, template: Int, at: IntArray = nominalAt(template)) {
+        val layout = GENERIC_TEMPLATES[template].copyOf()
+        for ((k, bit) in ADAPTIVE[template].withIndex()) { layout[2 * bit] = at[2 * k]; layout[2 * bit + 1] = at[2 * k + 1] }
+        for (y in 0 until g.h) for (x in 0 until g.w) {
+            var context = 0
+            for (k in 0 until layout.size / 2) context = context or (g[x + layout[2 * k], y + layout[2 * k + 1]] shl k)
+            mq.encode(cx, context, g[x, y])
         }
     }
 
@@ -181,18 +209,56 @@ internal object Jbig2Writer {
         return segment(number, 0, emptyList(), be(0x0001, 2) + be(glyphs.size.toLong(), 4) + be(glyphs.size.toLong(), 4) + out.toByteArray())
     }
 
+    /** Flags of a symbol dictionary that starts with, or keeps, its bitmap coding contexts (7.4.2.1.1). */
+    const val CONTEXTS_USED = 0x0100
+    const val CONTEXTS_RETAINED = 0x0200
+
+    /**
+     * Symbol dictionary [number] of [glyphs], arithmetic coded with the generic [template], every
+     * glyph exported and none of the [inputs] symbols of [refs]. [contexts] is where the coding
+     * starts, and holds where it ended; [flags] says what a reader does about them.
+     */
+    fun symbolDictionary(
+        number: Int, refs: List<Int>, inputs: Int, glyphs: List<Glyph>, template: Int = 0, flags: Int = 0,
+        contexts: IntArray = IntArray(1 shl 16),
+    ): ByteArray {
+        val c = Coder()
+        val iadh = c.ctx(); val iadw = c.ctx(); val iaex = c.ctx()
+        check(glyphs == glyphs.sortedBy { it.h }) { "glyphs must come by height" }
+        var height = 0
+        for (h in glyphs.map { it.h }.distinct()) {
+            c.int(iadh, h - height)
+            height = h
+            var width = 0
+            for (g in glyphs.filter { it.h == h }) {
+                c.int(iadw, g.w - width)
+                width = g.w
+                generic(c.mq, contexts, g, template)
+            }
+            c.int(iadw, null)
+        }
+        c.int(iaex, inputs); c.int(iaex, glyphs.size)
+        val header = be((flags or (template shl 10)).toLong(), 2) + bytesOf(nominalAt(template)) +
+            be(glyphs.size.toLong(), 4) + be(glyphs.size.toLong(), 4)
+        return segment(number, 0, refs, header + c.mq.finish())
+    }
+
     /**
      * Symbol dictionary [number] that refines and aggregates (SDREFAGG = 1, refinement template 1),
      * over the [known] symbols of the dictionaries it refers to, [refs]. Arithmetic coded unless
-     * [huffman]. Every new symbol is exported.
+     * [huffman]. Every new symbol is exported. [contextFlags] and [contexts] are the flags and
+     * contexts of [symbolDictionary], for the refinement contexts.
      */
-    fun refinementDictionary(number: Int, refs: List<Int>, known: List<Glyph>, symbols: List<NewSymbol>, decoded: List<Glyph>, huffman: Boolean): ByteArray {
-        val flags = (if (huffman) 1 else 0) or 0x0002 or 0x1000
+    fun refinementDictionary(
+        number: Int, refs: List<Int>, known: List<Glyph>, symbols: List<NewSymbol>, decoded: List<Glyph>, huffman: Boolean,
+        contextFlags: Int = 0, contexts: IntArray = IntArray(1 shl 16),
+    ): ByteArray {
+        val flags = (if (huffman) 1 else 0) or 0x0002 or 0x1000 or contextFlags
         val header = be(flags.toLong(), 2) + (if (huffman) ByteArray(0) else byteArrayOf(3, -1, -3, -1, 2, -2, -2, -2)) +
             be(symbols.size.toLong(), 4) + be(symbols.size.toLong(), 4)
         val total = known.size + symbols.size
         val all = known + decoded
-        val body = if (huffman) ByteArray(16) else arithmeticBody(symbols, all, maxOf(1, ceilLog2(total)), known.size)
+        val body = if (huffman) ByteArray(16) else arithmeticBody(symbols, all, maxOf(1, ceilLog2(total)), known.size, contexts)
         return segment(number, 0, refs, header + body)
     }
 
@@ -203,13 +269,12 @@ internal object Jbig2Writer {
         return heights.distinct().map { h -> symbols.filter { it.h == h } }
     }
 
-    private fun arithmeticBody(symbols: List<NewSymbol>, all: List<Glyph>, codeLen: Int, knownCount: Int): ByteArray {
+    private fun arithmeticBody(symbols: List<NewSymbol>, all: List<Glyph>, codeLen: Int, knownCount: Int, refCx: IntArray): ByteArray {
         val c = Coder()
         val iadh = c.ctx(); val iadw = c.ctx(); val iaex = c.ctx(); val iaai = c.ctx()
         val iardx = c.ctx(); val iardy = c.ctx(); val iadt = c.ctx(); val iafs = c.ctx(); val iads = c.ctx()
         val iari = c.ctx(); val iardw = c.ctx(); val iardh = c.ctx()
         val iaid = IntArray(1 shl (codeLen + 1))
-        val refCx = IntArray(1 shl 16)
         var height = 0
         for (group in classes(symbols)) {
             c.int(iadh, group[0].h - height)

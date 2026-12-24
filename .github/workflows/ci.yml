@@ -141,6 +141,12 @@ jobs:
           PIP_BREAK_SYSTEM_PACKAGES: '1'
         run: python3 -m pip install --user --require-hashes -r tools/pyjpegli-requirements.txt
 
+      # PDFium reads the JBIG2 pages of Jbig2ReaderOracleTest (#273).
+      - name: Install pypdfium2
+        env:
+          PIP_BREAK_SYSTEM_PACKAGES: '1'
+        run: python3 -m pip install --user --require-hashes -r tools/pypdfium2-requirements.txt
+
       # A skipped oracle test reads exactly like a passing one, so the tools are installed
       # rather than left to chance, and a missing one fails this step. The tests find them on
       # PATH. Ubuntu's ImageMagick is version 6, whose command is `convert`; the tests fall
@@ -151,9 +157,9 @@ jobs:
           echo "$HOME/oracle-tools-jxl" >> "$GITHUB_PATH"
           export PATH="$HOME/oracle-tools:$HOME/oracle-tools-jxl:$PATH"
           sudo apt-get update
-          sudo apt-get install -y pngcheck webp libtiff-tools imagemagick libopenjp2-tools libjpeg-turbo-progs jbig2 jbig2dec ffmpeg libavif-bin libavif-dev libheif-examples libheif-plugin-x265 libheif-plugin-libde265 libde265-examples x265 hm hm-highbitdepth libimage-exiftool-perl python3-pil python3-numpy libjpeg-turbo8-dev liblcms2-dev icc-profiles-free libjxl-tools libjxr-tools
+          sudo apt-get install -y pngcheck webp libtiff-tools imagemagick libopenjp2-tools libjpeg-turbo-progs jbig2 jbig2dec poppler-utils ffmpeg libavif-bin libavif-dev libheif-examples libheif-plugin-x265 libheif-plugin-libde265 libde265-examples x265 hm hm-highbitdepth libimage-exiftool-perl python3-pil python3-numpy libjpeg-turbo8-dev liblcms2-dev icc-profiles-free libjxl-tools libjxr-tools
           missing=0
-          for t in pngcheck cwebp dwebp tiffcp opj_compress opj_decompress cjpeg djpeg jpegtran tiff2rgba jbig2 jbig2dec ffmpeg avifenc heif-convert heif-enc x265 exiftool TAppEncoderStatic TAppDecoderStatic TAppDecoderStaticHighBitDepth cc cjxl djxl ssimulacra2 JxrEncApp JxrDecApp t81jpeg cjpeg3 djpeg3; do
+          for t in pngcheck cwebp dwebp tiffcp opj_compress opj_decompress cjpeg djpeg jpegtran tiff2rgba jbig2 jbig2dec pdfimages ffmpeg avifenc heif-convert heif-enc x265 exiftool TAppEncoderStatic TAppDecoderStatic TAppDecoderStaticHighBitDepth cc cjxl djxl ssimulacra2 JxrEncApp JxrDecApp t81jpeg cjpeg3 djpeg3; do
             command -v "$t" >/dev/null || { echo "::error::oracle tool $t not on PATH"; missing=1; }
           done
           command -v dec265 >/dev/null || command -v libde265-dec265 >/dev/null || { echo "::error::libde265's dec265 not on PATH"; missing=1; }
@@ -168,6 +174,7 @@ jobs:
           python3 -c "import PIL" || { echo "::error::Pillow missing"; missing=1; }
           python3 -c "import numpy" || { echo "::error::NumPy missing"; missing=1; }
           python3 -c "import pyjpegli" || { echo "::error::pyjpegli missing"; missing=1; }
+          python3 -c "import pypdfium2" || { echo "::error::pypdfium2 missing"; missing=1; }
           exit $missing
 
       # The HEVC conformance packages and the public HEIC samples state no licence, so they are

@@ -454,13 +454,19 @@ class FuzzTest {
             Triple("jbig2-aggregate", Jbig2AggregateTest().aggregates(2).stream, null),
             Triple("jbig2-unknown-length", Jbig2AggregateTest().unknownLength(mmr = false, unknownHeight = true).stream, null),
         )
-        for ((name, data, globals) in streams) {
-            val (width, height) = when (name) {
-                "jbig2-mmr" -> 64 to 24
-                "jbig2-aggregate" -> 64 to 40
-                "jbig2-unknown-length" -> 37 to 23
+        // The paths no encoder reaches come in many small pages, so each takes fewer mutants (#273).
+        val fixtures = Jbig2Fixtures.all.associateBy { "jbig2 ${it.name}" }
+        for ((name, data, globals) in streams + fixtures.map { (name, f) -> Triple(name, f.stream, f.globals) }) {
+            val fixture = fixtures[name]
+            val (width, height) = when {
+                fixture != null -> fixture.width to fixture.height
+                name == "jbig2-mmr" -> 64 to 24
+                name == "jbig2-aggregate" -> 64 to 40
+                name == "jbig2-unknown-length" -> 37 to 23
                 else -> Jbig2Page.WIDTH to Jbig2Page.HEIGHT
             }
+            val cuts = if (fixture == null) 150 else 30
+            val mutants = if (fixture == null) 600 else 100
             fun run(label: String, stream: ByteArray, dictionary: ByteArray?) {
                 if (!shard.takesNext()) return
                 withDeadline(label + FuzzSettings.replay, DEADLINE_MILLIS) {
@@ -468,7 +474,7 @@ class FuzzTest {
                 }
             }
             run("$name whole", data, globals)
-            for (cut in 0 until data.size step maxOf(1, data.size / 150)) run("$name cut@$cut", data.copyOf(cut), globals)
+            for (cut in 0 until data.size step maxOf(1, data.size / cuts)) run("$name cut@$cut", data.copyOf(cut), globals)
             fun damaged(source: ByteArray, i: Int): ByteArray = source.copyOf().also { bytes ->
                 when (i % 3) {
                     0 -> bytes[rng.nextInt(bytes.size)] = (rng.next() and 0xFF).toByte()
@@ -476,8 +482,8 @@ class FuzzTest {
                     else -> repeat(1 + rng.nextInt(8)) { bytes[rng.nextInt(bytes.size)] = (rng.next() and 0xFF).toByte() }
                 }
             }
-            repeat(600 * FuzzSettings.rounds) { run("$name mutant $it", damaged(data, it), globals) }
-            if (globals != null) repeat(300 * FuzzSettings.rounds) { run("$name dictionary mutant $it", data, damaged(globals, it)) }
+            repeat(mutants * FuzzSettings.rounds) { run("$name mutant $it", damaged(data, it), globals) }
+            if (globals != null) repeat(mutants / 2 * FuzzSettings.rounds) { run("$name dictionary mutant $it", data, damaged(globals, it)) }
         }
     }
 
