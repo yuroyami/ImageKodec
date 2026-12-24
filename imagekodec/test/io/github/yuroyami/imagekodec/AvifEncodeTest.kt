@@ -196,6 +196,29 @@ class AvifEncodeTest {
     /** Two flat halves, translucent, which code fast. */
     private fun flat(w: Int, h: Int) = KiteBitmap(w, h, IntArray(w * h) { if (it % w <= w / 2) 0x80C06030.toInt() else 0xFF3060C0.toInt() })
 
+    /**
+     * A checkerboard of single pixels lies above the frequencies a 64 by 64 transform codes, so such a block codes
+     * no residual however large its error, which once stopped the search before a smaller transform (#329).
+     */
+    @Test
+    fun aCheckerboardOfSinglePixelsKeepsItsPattern() {
+        for ((contrast, quality) in listOf(22 to 20, 10 to 50, 22 to 50, 45 to 50, 22 to 80)) for (effort in 1..2) {
+            val source = KiteBitmap(128, 128, IntArray(128 * 128) { i ->
+                0xFF000000.toInt() or ((if (((i % 128) xor (i / 128)) and 1 == 0) 128 + contrast else 128 - contrast) * 0x010101)
+            })
+            val out = ImageKodec.decode(ImageKodec.encodeAvif(source, HeifEncodeOptions(quality = quality, effort = effort)))
+            for (y in 0 until 128 step 64) for (x in 0 until 128 step 64) {
+                var kept = 0
+                for (v in y until y + 64) for (u in x until x + 64) {
+                    val sample = out.argb[v * 128 + u] and 0xFF
+                    kept += if ((u xor v) and 1 == 0) sample else -sample
+                }
+                val amplitude = kept / 4096.0
+                assertTrue(amplitude > contrast / 2.0, "$contrast at effort $effort and quality $quality: $amplitude left at ($x, $y)")
+            }
+        }
+    }
+
     @Test
     fun aReversingTileRunnerWritesTheSameBytes() {
         val bitmap = photo(150, 70, alpha = true)

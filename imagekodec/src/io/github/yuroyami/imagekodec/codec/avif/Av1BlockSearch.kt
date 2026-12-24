@@ -258,12 +258,18 @@ internal class Av1BlockSearch(
             val sub = Av1.partitionSubsize(p, bSize)
             when (p) {
                 Av1.PARTITION_NONE -> {
-                    j += block(r, c, bSize, depth + 1)
+                    val cost = block(r, c, bSize, depth + 1)
+                    j += cost
                     // A block that codes no residual at a small error seldom gains from a split, nor, in a still
                     // picture at effort 2, a block up to 32 by 32 that keeps the largest transform and whose source
-                    // varies by less than lambda a sample (#176).
+                    // varies by less than lambda a sample (#176). A transform of 64 codes only its lowest 32 by 32
+                    // frequencies, so what lies above them, as an even checkerboard does, leaves no residual whatever
+                    // its error, and the cost has to be under half of lambda a luma sample there (#329). A smaller transform
+                    // codes every frequency, and left them out because they did not pay.
                     val whole = chosen[record.key(r, c, bSize)]!!
-                    noneSkipped = whole.skip == 1 || (still && effort == 2 && bSize <= Av1.BLOCK_32X32 && smooth(r, c, bSize, whole))
+                    val close = maxOf(Av1.txWidth[whole.txSize], Av1.txHeight[whole.txSize]) < 64 ||
+                        cost <= (lambda256 * Av1.blockWidth[bSize] * Av1.blockHeight[bSize] shr 1)
+                    noneSkipped = (whole.skip == 1 && close) || (still && effort == 2 && bSize <= Av1.BLOCK_32X32 && smooth(r, c, bSize, whole))
                 }
                 Av1.PARTITION_SPLIT -> {
                     for (q in 0 until 4) {
