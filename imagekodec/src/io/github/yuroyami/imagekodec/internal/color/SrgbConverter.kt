@@ -238,15 +238,18 @@ internal class SrgbConverter private constructor(
             return curves to matrix
         }
 
+        /** The table of [profile] that converts for [intent]: the intent's own, else A2B0, or null when it has neither. */
+        private fun lut(profile: IccProfile, intent: RenderingIntent): IccLut? =
+            IccLut.read(profile, tagOf(intent)) ?: IccLut.read(profile, "A2B0")
+
         /**
          * [profile]'s device-to-PCS function for [intent], as lcms2's _cmsReadInputLUT picks it:
-         * the intent's A2B table, else A2B0, else the matrix/TRC tags. Null when it has none.
+         * its [lut], else the matrix/TRC tags. Null when it has none.
          */
-        private fun toPcs(profile: IccProfile, intent: RenderingIntent): Pair<Int, (DoubleArray) -> DoubleArray>? {
-            val lut = IccLut.read(profile, tagOf(intent)) ?: IccLut.read(profile, "A2B0")
-            if (lut != null) return lut.inputs to lut::toXyz
+        private fun toPcs(profile: IccProfile, intent: RenderingIntent): ((DoubleArray) -> DoubleArray)? {
+            lut(profile, intent)?.let { return it::toXyz }
             val (curves, matrix) = shaper(profile) ?: return null
-            return (if (matrix == null) 1 else 3) to { device -> matrixPcs(curves, matrix, device) }
+            return { device -> matrixPcs(curves, matrix, device) }
         }
 
         /**
@@ -256,10 +259,11 @@ internal class SrgbConverter private constructor(
         fun of(profile: IccProfile, intent: RenderingIntent): SrgbConverter? {
             if (profile.deviceClass == "link" || profile.deviceClass == "abst" || profile.deviceClass == "nmcl") return null
             if (profile.pcs != "XYZ " && profile.pcs != "Lab ") return null
-            val (channels, function) = toPcs(profile, intent) ?: return null
+            // The same choice as toPcs makes, with the matrix and curves kept apart.
+            val lut = lut(profile, intent)
+            val shaper = if (lut == null) shaper(profile) ?: return null else null
+            val channels = lut?.inputs ?: shaper!!.first.size
             if (channels == 2 || channels > 4) return null
-            val hasLut = IccLut.read(profile, "A2B0") != null
-            val shaper = if (hasLut) null else shaper(profile)
             var pcsMatrix = ColorMath.diagonal(1.0, 1.0, 1.0)
             var pcsOffset = doubleArrayOf(0.0, 0.0, 0.0)
             when (intent) {
@@ -293,11 +297,7 @@ internal class SrgbConverter private constructor(
                 pcsMatrix = identity
                 pcsOffset = doubleArrayOf(0.0, 0.0, 0.0)
             }
-            return if (shaper != null) {
-                SrgbConverter(channels, shaper.first, shaper.second, null, pcsMatrix, pcsOffset)
-            } else {
-                SrgbConverter(channels, null, null, function, pcsMatrix, pcsOffset)
-            }
+            return SrgbConverter(channels, shaper?.first, shaper?.second, lut?.let { it::toXyz }, pcsMatrix, pcsOffset)
         }
 
         private val IDENTITY = ColorMath.diagonal(1.0, 1.0, 1.0)
@@ -334,7 +334,7 @@ internal class SrgbConverter private constructor(
             val through = if (profile.version >= 4) RenderingIntent.RelativeColorimetric else intent
             // cmsIsIntentSupported: the intent's own table, or matrix/TRC tags; otherwise black is zero.
             if (!matrixShaper && IccLut.read(profile, tagOf(through)) == null) return DoubleArray(3)
-            val (_, function) = toPcs(profile, through) ?: return DoubleArray(3)
+            val function = toPcs(profile, through) ?: return DoubleArray(3)
             // _cmsEndPointsBySpace: the darkest colorant is no light, or for CMYK every ink full.
             val black = DoubleArray(channels) { if (channels == 4) 1.0 else 0.0 }
             val lab = ColorMath.xyzToLab(function(black))

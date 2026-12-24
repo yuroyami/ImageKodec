@@ -354,6 +354,49 @@ class ColorConversionTest {
         }
     }
 
+    /**
+     * A profile with matrix and curves beside tables converts through the intent's own table, else
+     * through A2B0, and only then through the matrix (#268), whichever call decodes the file. The
+     * colours are lcms2's: the tables give half the light of the matrix.
+     */
+    @Test
+    fun aTableCountsBeforeTheMatrixBesideIt() {
+        for (gray in listOf(false, true)) for (version4 in listOf(false, true)) {
+            val color = if (gray) 0xFFC8C8C8.toInt() else 0xFFC86432.toInt()
+            val matrix = if (gray) 0xFFE5E5E5.toInt() else 0xFFE5A87A.toInt()
+            val table = if (gray) 0xFFA8A8A8.toInt() else 0xFFA87A58.toInt()
+            for (tables in listOf(emptyList(), listOf("A2B0"), listOf("A2B1"), listOf("A2B2"), listOf("A2B1", "A2B2"))) {
+                val icc = IccProfiles.halvingTables(tables, gray, version4)
+                val png = ImageKodec.encodePng(KiteBitmap(8, 8, IntArray(64) { color }), PngEncodeOptions(), ImageMetadata(icc = icc))
+                for (intent in RenderingIntent.entries) {
+                    val own = when (intent) {
+                        RenderingIntent.Perceptual -> "A2B0"
+                        RenderingIntent.Saturation -> "A2B2"
+                        else -> "A2B1"
+                    }
+                    val want = if (own in tables || "A2B0" in tables) table else matrix
+                    val target = ColorTarget.Srgb(intent)
+                    val frames = ArrayList<KiteBitmap>()
+                    ImageKodec.decodeAnimationFrames(png, colorTarget = target) { frames += it.bitmap }
+                    for ((call, bitmap) in listOf(
+                        "decode" to ImageKodec.decode(png, colorTarget = target),
+                        "decode16" to ImageKodec.decode16(png, colorTarget = target).toBitmap(),
+                        "decodePage" to ImageKodec.decodePage(png, 0, colorTarget = target),
+                        "decodeReduced" to ImageKodec.decodeReduced(png, 2, colorTarget = target),
+                        "decodeScaled" to ImageKodec.decodeScaled(png, 4, 4, colorTarget = target),
+                        "decodeDownscaledTo" to ImageKodec.decodeDownscaledTo(png, 3, 3, colorTarget = target),
+                        "decodeAnimation" to ImageKodec.decodeAnimation(png, colorTarget = target).frames.single().bitmap,
+                        "decodeAnimationDownscaledTo" to ImageKodec.decodeAnimationDownscaledTo(png, 3, 3, colorTarget = target).frames.single().bitmap,
+                        "decodeAnimationFrames" to frames.single(),
+                    )) {
+                        val at = bitmap.argb.indexOfFirst { it != want }
+                        assertTrue(at < 0, "$call, tables $tables, gray $gray, v4 $version4, $intent: ${bitmap.argb[maxOf(at, 0)].toUInt().toString(16)} for ${want.toUInt().toString(16)}")
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     fun alphaIsKeptAndNothingDeclaredChangesNothing() {
         val bitmap = KiteBitmap(2, 1, intArrayOf(0x40FF0000, 0x80123456.toInt()))

@@ -30,6 +30,10 @@
  *   rgb-lut8-v2    an RGB input profile of lut8Type tables (mft1) with a Lab PCS
  *   rgb-xyz-v2     an RGB input profile of lut16Type tables with an XYZ PCS
  *   rgb-mab-v4     an RGB display profile of lutAToBType tables with a Lab PCS
+ *   mixed-T-v2, mixed-T-v4   matrix and curves beside the A2B tables that the digits T name,
+ *                  such as 1 or 02, with an XYZ PCS. The tables give other colours than the
+ *                  matrix, and that of A2B1 lifts black
+ *   mixed-gray-v4  a gray curve beside an A2B1 table, with a Lab PCS
  *
  * The two-way kinds hold an A2B0 and a B2A0 table of one colour space, wide primaries with a
  * gamma of 2.2, each the other's inverse, so a picture can be coded into the profile and read
@@ -413,6 +417,31 @@ static cmsHPROFILE ioProfile(const char *kind) {
     return h;
 }
 
+/* Matrix and curves beside the A2B tables that [digits] name, or a gray curve beside A2B1. */
+static cmsHPROFILE mixedProfile(const char *kind) {
+    if (!strcmp(kind, "mixed-gray-v4")) {
+        cmsHPROFILE h = cmsCreateGrayProfile(cmsD50_xyY(), cmsBuildGamma(NULL, 1.0));
+        cmsSetProfileVersion(h, 4.3);
+        cmsSetPCS(h, cmsSigLabData);
+        IoCargo c = { .toPcs = 1, .lab = 1, .gray = 1, .devCurves = 1, .pcsCurves = 1 };
+        cmsPipeline *p = ioTable(c, 33, 0, 0);
+        cmsWriteTag(h, cmsSigAToB1Tag, p);
+        cmsPipelineFree(p);
+        return h;
+    }
+    int v4 = strstr(kind, "-v4") != NULL;
+    cmsHPROFILE h = rgb(0.3127, 0.3290, P3, para(1, 2.2, 0, 0, 0, 0, 0, 0), v4 ? 4.3 : 2.1);
+    const cmsTagSignature tags[3] = { cmsSigAToB0Tag, cmsSigAToB1Tag, cmsSigAToB2Tag };
+    const int looks[3] = { 1, 0, 2 };
+    for (const char *t = kind + strlen("mixed-"); *t != '-'; t++) {
+        if (*t < '0' || *t > '2') return NULL;
+        cmsPipeline *p = table(3, 17, looks[*t - '0'], 0, 0, 1, 0);
+        cmsWriteTag(h, tags[*t - '0'], p);
+        cmsPipelineFree(p);
+    }
+    return h;
+}
+
 /* Writes [h] to stdout and closes it. */
 static int emit(cmsHPROFILE h) {
     cmsUInt32Number size = 0;
@@ -481,6 +510,8 @@ static int make(const char *kind) {
         h = lutProfile(cmsSigRgbData, cmsSigInputClass, cmsSigXYZData, 2.1, 17, 1, 0);
     } else if (!strcmp(kind, "rgb-mab-v4")) {
         h = lutProfile(cmsSigRgbData, cmsSigDisplayClass, cmsSigLabData, 4.3, 17, 1, 0);
+    } else if (!strncmp(kind, "mixed-", 6) && (h = mixedProfile(kind)) != NULL) {
+        return emit(h);
     } else if ((h = ioProfile(kind)) == NULL) {
         fprintf(stderr, "unknown profile kind %s\n", kind);
         return 2;

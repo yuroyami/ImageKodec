@@ -150,6 +150,19 @@ class IccOracleTest {
         }
     }
 
+    /**
+     * Profiles that hold matrix and curves beside tables (#268): the intent's own table counts,
+     * then A2B0, and only then the matrix, the black point of a v4 profile included.
+     */
+    @Test
+    fun profilesOfMatrixAndTablesMatchLcms2() {
+        assumeTrue("cc or lcms2 is not installed", Tools.hasAll("cc") && oracle != null)
+        val kinds = listOf("0", "1", "2", "12", "01").flatMap { listOf("mixed-$it-v2", "mixed-$it-v4") } + "mixed-gray-v4"
+        withProfiles(*kinds.toTypedArray()) { profiles ->
+            for ((kind, file) in profiles) check(kind, file.readBytes(), file, if (kind == "mixed-gray-v4") 1 else 3)
+        }
+    }
+
     /** The profiles of [kinds], made by the oracle in a temporary folder, to [body]. */
     private fun withProfiles(vararg kinds: String, body: (Map<String, File>) -> Unit) {
         val dir = kotlin.io.path.createTempDirectory("imagekodec-icc").toFile()
