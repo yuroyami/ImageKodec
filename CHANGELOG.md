@@ -39,6 +39,8 @@ reviewable in the diff.
 
 ### Changed
 
+- `Jbig2Decoder` takes about a third of the time for generic and refinement regions, and half the
+  memory for a page that is one region (#265).
 - An animation decode now runs two checks instead of one: the frames it keeps must fit the memory
   limit, and the pixels it decodes must fit a work limit of the input size, at most 2^30 pixels.
   `decodeAnimationDownscaledTo` counts its scaled frames against the memory limit, so it accepts

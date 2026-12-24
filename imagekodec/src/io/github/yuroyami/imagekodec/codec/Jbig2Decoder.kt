@@ -290,6 +290,86 @@ public object Jbig2Decoder {
 
     private class Point(val x: Int, val y: Int)
 
+    /** The pixels of each context bit but the adaptive ones, from bit 0 up, as x and y; 0, 0 marks an adaptive pixel. */
+    private val GENERIC_PIXELS = arrayOf(
+        intArrayOf(-1, 0, -2, 0, -3, 0, -4, 0, 0, 0, 2, -1, 1, -1, 0, -1, -1, -1, -2, -1, 0, 0, 0, 0, 1, -2, 0, -2, -1, -2, 0, 0),
+        intArrayOf(-1, 0, -2, 0, -3, 0, 0, 0, 2, -1, 1, -1, 0, -1, -1, -1, -2, -1, 2, -2, 1, -2, 0, -2, -1, -2),
+        intArrayOf(-1, 0, -2, 0, 0, 0, 1, -1, 0, -1, -1, -1, -2, -1, 1, -2, 0, -2, -1, -2),
+        intArrayOf(-1, 0, -2, 0, -3, 0, -4, 0, 0, 0, 1, -1, 0, -1, -1, -1, -2, -1, -3, -1),
+    )
+
+    /** The bits of A1 on in [GENERIC_PIXELS], by template. */
+    private val GENERIC_AT_BITS = arrayOf(intArrayOf(4, 10, 11, 15), intArrayOf(3), intArrayOf(2), intArrayOf(4))
+
+    /**
+     * The context of one pixel after another of [out], where bit k is the pixel ([px], [py]) away from
+     * the current one, in [out] or, from bit [refFrom] on, in [ref]. Most of those pixels were in the
+     * context of the pixel before, one bit lower, so a context is the last one shifted by a bit, with
+     * the few pixels that are new to it read from the bitmaps (6.2.5.7). Which ones are new follows from
+     * the places alone, so adaptive pixels cost a read only where they leave their neighbours.
+     *
+     * A place that is not decoded yet reads 0, which only a damaged adaptive pixel can name.
+     */
+    private class SlidingContext(
+        private val out: Bitmap, private val px: LongArray, private val py: LongArray, private val refFrom: Int = px.size, private val ref: Bitmap = out,
+    ) {
+        /** The bits that the shift moves into their place. */
+        val slides: Int
+
+        /** The bits read for every pixel, and in the row that [startRow] chose: the array of each, the place for column 0, and the columns that have one. */
+        val fresh: IntArray
+        val source: Array<ByteArray>
+        val base: IntArray
+        val from: IntArray
+        val until: IntArray
+
+        init {
+            var mask = 0
+            val read = ArrayList<Int>()
+            // Bit 0 is the pixel just decoded.
+            for (k in 1 until px.size) {
+                val later = k < refFrom && (py[k] > 0 || py[k] == 0L && px[k] >= 0)
+                val slid = k != refFrom && py[k - 1] == py[k] && px[k - 1] == px[k] + 1 &&
+                    // The pixel before this one was not decoded when the last context was made.
+                    !(k < refFrom && py[k] == 0L && px[k] == -1L)
+                if (slid) mask = mask or (1 shl k) else if (!later) read += k
+            }
+            slides = mask
+            fresh = read.toIntArray()
+            source = Array(fresh.size) { if (fresh[it] < refFrom) out.bits else ref.bits }
+            base = IntArray(fresh.size)
+            from = IntArray(fresh.size)
+            until = IntArray(fresh.size)
+        }
+
+        /** Prepares row [y] and gives the context that column 0 shifts from. */
+        fun startRow(y: Int): Int {
+            for (i in fresh.indices) {
+                val k = fresh[i]
+                val b = if (k < refFrom) out else ref
+                val row = y + py[k]
+                from[i] = maxOf(0L, minOf(-px[k], out.w.toLong())).toInt()
+                until[i] = if (row !in 0L until b.h) 0 else maxOf(0L, minOf(b.w - px[k], out.w.toLong())).toInt()
+                if (from[i] < until[i]) base[i] = (row * b.w + px[k]).toInt()
+            }
+            var c = 0
+            for (k in 1 until px.size - 1) {
+                val b = if (k < refFrom) out else ref
+                val x = px[k] - 1
+                val row = y + py[k]
+                if (x in 0L until b.w && row in 0L until b.h && !(k < refFrom && row >= y)) c = c or (b.bits[(row * b.w + x).toInt()].toInt() shl k)
+            }
+            return c
+        }
+
+        /** The context of column [x], from the one of the column before it, whose pixel is [last]. */
+        fun next(context: Int, last: Int, x: Int): Int {
+            var c = ((context shl 1) and slides) or last
+            for (i in fresh.indices) if (x >= from[i] && x < until[i]) c = c or (source[i][base[i] + x].toInt() shl fresh[i])
+            return c
+        }
+    }
+
     /**
      * Generic region decoding (6.2.5.7), arithmetic, templates 0-3 with TPGDON and SKIP. Template 0
      * with 12 adaptive pixels in [at] is the extended template of Amendment 2.
@@ -299,49 +379,56 @@ public object Jbig2Decoder {
         skip: Bitmap? = null, cancel: (() -> Unit)? = null,
     ): Bitmap {
         val bmp = Bitmap(w, h)
+        val pixels = GENERIC_PIXELS[template]
+        val px = LongArray(pixels.size / 2) { pixels[2 * it].toLong() }
+        val py = LongArray(pixels.size / 2) { pixels[2 * it + 1].toLong() }
+        val atBits = if (at.size == 12) EXTENDED_AT_BITS else GENERIC_AT_BITS[template]
+        for ((i, k) in atBits.withIndex()) { px[k] = at[i].x.toLong(); py[k] = at[i].y.toLong() }
+        val context = SlidingContext(bmp, px, py)
+        val bits = bmp.bits
+        // With every adaptive pixel at its nominal place one pixel of each row above is new, to the right.
+        val plain = skip == null && context.fresh.size in 1..2 && context.fresh.all { px[it] > 0 && py[it] < 0 }
         var ltp = 0
         for (y in 0 until h) {
             if ((y and 63) == 0) cancel?.invoke()
+            val row = y * w
             if (tpgdon) {
                 ltp = ltp xor mq.bit(cx, TPGDON_CONTEXTS[template])
                 if (ltp == 1) { // copy previous row
-                    if (y > 0) for (x in 0 until w) bmp.bits[y * w + x] = bmp.bits[(y - 1) * w + x]
+                    if (y > 0) bits.copyInto(bits, row, row - w, row)
                     continue
                 }
             }
-            for (x in 0 until w) {
-                if (skip != null && skip.get(x, y) == 1) { bmp.bits[y * w + x] = 0; continue }
-                val ctxLabel = if (at.size == 12) {
-                    var c = bmp.get(x - 1, y) or (bmp.get(x + 1, y - 1) shl 6) or (bmp.get(x, y - 1) shl 7) or (bmp.get(x - 1, y - 1) shl 8)
-                    for (k in 0 until 12) c = c or (bmp.get(x + at[k].x, y + at[k].y) shl EXTENDED_AT_BITS[k])
-                    c
-                } else when (template) {
-                    0 -> (bmp.get(x - 1, y) shl 0) or (bmp.get(x - 2, y) shl 1) or (bmp.get(x - 3, y) shl 2) or
-                        (bmp.get(x - 4, y) shl 3) or (bmp.get(x + at[0].x, y + at[0].y) shl 4) or
-                        (bmp.get(x + 2, y - 1) shl 5) or (bmp.get(x + 1, y - 1) shl 6) or (bmp.get(x, y - 1) shl 7) or
-                        (bmp.get(x - 1, y - 1) shl 8) or (bmp.get(x - 2, y - 1) shl 9) or
-                        (bmp.get(x + at[1].x, y + at[1].y) shl 10) or (bmp.get(x + at[2].x, y + at[2].y) shl 11) or
-                        (bmp.get(x + 1, y - 2) shl 12) or (bmp.get(x, y - 2) shl 13) or (bmp.get(x - 1, y - 2) shl 14) or
-                        (bmp.get(x + at[3].x, y + at[3].y) shl 15)
-                    1 -> (bmp.get(x - 1, y) shl 0) or (bmp.get(x - 2, y) shl 1) or (bmp.get(x - 3, y) shl 2) or
-                        (bmp.get(x + at[0].x, y + at[0].y) shl 3) or (bmp.get(x + 2, y - 1) shl 4) or
-                        (bmp.get(x + 1, y - 1) shl 5) or (bmp.get(x, y - 1) shl 6) or (bmp.get(x - 1, y - 1) shl 7) or
-                        (bmp.get(x - 2, y - 1) shl 8) or (bmp.get(x + 2, y - 2) shl 9) or (bmp.get(x + 1, y - 2) shl 10) or
-                        (bmp.get(x, y - 2) shl 11) or (bmp.get(x - 1, y - 2) shl 12)
-                    2 -> (bmp.get(x - 1, y) shl 0) or (bmp.get(x - 2, y) shl 1) or (bmp.get(x + at[0].x, y + at[0].y) shl 2) or
-                        (bmp.get(x + 1, y - 1) shl 3) or (bmp.get(x, y - 1) shl 4) or (bmp.get(x - 1, y - 1) shl 5) or
-                        (bmp.get(x - 2, y - 1) shl 6) or (bmp.get(x + 1, y - 2) shl 7) or (bmp.get(x, y - 2) shl 8) or
-                        (bmp.get(x - 1, y - 2) shl 9)
-                    else -> (bmp.get(x - 1, y) shl 0) or (bmp.get(x - 2, y) shl 1) or (bmp.get(x - 3, y) shl 2) or
-                        (bmp.get(x - 4, y) shl 3) or (bmp.get(x + at[0].x, y + at[0].y) shl 4) or
-                        (bmp.get(x + 1, y - 1) shl 5) or (bmp.get(x, y - 1) shl 6) or (bmp.get(x - 1, y - 1) shl 7) or
-                        (bmp.get(x - 2, y - 1) shl 8) or (bmp.get(x - 3, y - 1) shl 9)
+            var c = context.startRow(y)
+            var v = 0
+            if (plain) {
+                val slides = context.slides
+                val bit1 = context.fresh[0]; val base1 = context.base[0]; val until1 = context.until[0]
+                val second = context.fresh.size - 1
+                val bit2 = context.fresh[second]; val base2 = context.base[second]; val until2 = context.until[second]
+                for (x in 0 until w) {
+                    c = ((c shl 1) and slides) or v
+                    if (x < until1) c = c or (bits[base1 + x].toInt() shl bit1)
+                    if (x < until2) c = c or (bits[base2 + x].toInt() shl bit2)
+                    v = mq.bit(cx, c)
+                    bits[row + x] = v.toByte()
                 }
-                bmp.bits[y * w + x] = mq.bit(cx, ctxLabel).toByte()
+                continue
+            }
+            for (x in 0 until w) {
+                c = context.next(c, v, x)
+                v = if (skip != null && skip.get(x, y) == 1) 0 else mq.bit(cx, c)
+                bits[row + x] = v.toByte()
             }
         }
         return bmp
     }
+
+    /** The pixels of each refinement context bit, from bit 0 up, as x and y: the bitmap's first, then from bit 4 on the reference's. */
+    private val REFINEMENT_PIXELS = arrayOf(
+        intArrayOf(-1, 0, 1, -1, 0, -1, -1, -1, 1, 1, 0, 1, -1, 1, 1, 0, 0, 0, -1, 0, 1, -1, 0, -1, -1, -1),
+        intArrayOf(-1, 0, 1, -1, 0, -1, -1, -1, 1, 1, 0, 1, 1, 0, 0, 0, -1, 0, 0, -1),
+    )
 
     /**
      * Generic refinement region decoding (6.3.5), templates 0/1 with TPGRON.
@@ -352,42 +439,30 @@ public object Jbig2Decoder {
         ref: Bitmap, dx: Int, dy: Int, at: Array<Point>, tpgron: Boolean,
     ): Bitmap {
         val bmp = Bitmap(w, h)
-        val a0 = at.getOrNull(0) ?: Point(-1, -1)
-        val a1 = at.getOrNull(1) ?: Point(-1, -1)
-        fun mk(x: Int, y: Int): Int = if (template == 0) {
-            (bmp.get(x - 1, y) shl 0) or (bmp.get(x + 1, y - 1) shl 1) or (bmp.get(x, y - 1) shl 2) or
-                (bmp.get(x + a0.x, y + a0.y) shl 3) or
-                (ref.get(x - dx + 1, y - dy + 1) shl 4) or (ref.get(x - dx, y - dy + 1) shl 5) or
-                (ref.get(x - dx - 1, y - dy + 1) shl 6) or
-                (ref.get(x - dx + 1, y - dy) shl 7) or (ref.get(x - dx, y - dy) shl 8) or
-                (ref.get(x - dx - 1, y - dy) shl 9) or
-                (ref.get(x - dx + 1, y - dy - 1) shl 10) or (ref.get(x - dx, y - dy - 1) shl 11) or
-                (ref.get(x - dx + a1.x, y - dy + a1.y) shl 12)
-        } else {
-            (bmp.get(x - 1, y) shl 0) or (bmp.get(x + 1, y - 1) shl 1) or (bmp.get(x, y - 1) shl 2) or
-                (bmp.get(x - 1, y - 1) shl 3) or
-                (ref.get(x - dx + 1, y - dy + 1) shl 4) or (ref.get(x - dx, y - dy + 1) shl 5) or
-                (ref.get(x - dx + 1, y - dy) shl 6) or (ref.get(x - dx, y - dy) shl 7) or
-                (ref.get(x - dx - 1, y - dy) shl 8) or
-                (ref.get(x - dx, y - dy - 1) shl 9)
+        val pixels = REFINEMENT_PIXELS[template]
+        val px = LongArray(pixels.size / 2) { pixels[2 * it].toLong() }
+        val py = LongArray(pixels.size / 2) { pixels[2 * it + 1].toLong() }
+        // Template 0 has an adaptive pixel in each bitmap, both nominally at the top left.
+        if (template == 0) {
+            px[3] = at[0].x.toLong(); py[3] = at[0].y.toLong()
+            px[12] = at[1].x.toLong(); py[12] = at[1].y.toLong()
         }
-
+        for (k in 4 until px.size) { px[k] -= dx.toLong(); py[k] -= dy.toLong() }
+        val context = SlidingContext(bmp, px, py, 4, ref)
         // Every pixel 0 but the centre one of the reference (6.3.5.6, Figures 14 and 15). jbig2dec has
         // 0x0040 for template 1, the pixel right of the centre; PDFium and pdf.js follow the figure.
         val startCtx = if (template == 0) 0x0100 else 0x0080
         var ltp = 0
         for (y in 0 until h) {
-            if (tpgron) {
-                ltp = ltp xor mq.bit(cx, startCtx)
-                if (ltp == 1) {
-                    for (x in 0 until w) {
-                        val iv = implicitValue(ref, x - dx, y - dy)
-                        bmp.set(x, y, if (iv >= 0) iv else mq.bit(cx, mk(x, y)))
-                    }
-                    continue
-                }
+            if (tpgron) ltp = ltp xor mq.bit(cx, startCtx)
+            var c = context.startRow(y)
+            var v = 0
+            for (x in 0 until w) {
+                c = context.next(c, v, x)
+                val implicit = if (ltp == 1) implicitValue(ref, x - dx, y - dy) else -1
+                v = if (implicit >= 0) implicit else mq.bit(cx, c)
+                bmp.bits[y * w + x] = v.toByte()
             }
-            for (x in 0 until w) bmp.set(x, y, mq.bit(cx, mk(x, y)))
         }
         return bmp
     }
@@ -429,7 +504,11 @@ public object Jbig2Decoder {
         /** The regions that wait for a refinement and are not on the page (8.2), by segment. */
         private val regionsBySegment = HashMap<Long, Bitmap>()
         private var regionPixels = 0L
+        /** The page, or null until a segment draws on it or reads it. [hasPage] then says whether one is declared, with its size below. */
         private var page: Bitmap? = null
+        private var hasPage = false
+        private var pageWidth = 0
+        private var pageHeight = 0
         private var pageDefault = 0
 
         /** The caller's page: only these pixels are read out, so nothing past them is kept or decoded. */
@@ -441,14 +520,23 @@ public object Jbig2Decoder {
             outHeight = height
             globals?.let { for (s in parseSegments(it)) processSegment(s) }
             for (s in parseSegments(data)) processSegment(s)
-            val pg = page ?: return null
+            val pg = page ?: if (hasPage) ensurePage(0, 0) else return null
             // Pack the 1bpp page (JBIG2 1 = black) into a MSB-first bilevel buffer
             // matching a DeviceGray /Decode-less image: bit set => black (0), clear => white.
             val rowBytes = (width + 7) / 8
             val out = ByteArray(rowBytes * height)
-            for (y in 0 until height) for (x in 0 until width) {
-                // JBIG2 pixel 1 = foreground (black). PDF 1bpp DeviceGray: 0=black, so invert.
-                if (pg.get(x, y) == 0) out[y * rowBytes + (x ushr 3)] = (out[y * rowBytes + (x ushr 3)].toInt() or (0x80 ushr (x and 7))).toByte()
+            for (y in 0 until height) {
+                // The page may be smaller than the caller's, which is white there.
+                val drawn = if (y < pg.h) minOf(width, pg.w) else 0
+                val row = y * pg.w
+                var at = y * rowBytes
+                var acc = 0
+                for (x in 0 until width) {
+                    // JBIG2 pixel 1 = foreground (black). PDF 1bpp DeviceGray: 0=black, so invert.
+                    acc = (acc shl 1) or (if (x < drawn) pg.bits[row + x].toInt() xor 1 else 1)
+                    if (x and 7 == 7) { out[at++] = acc.toByte(); acc = 0 }
+                }
+                if (width and 7 != 0) out[at] = (acc shl (8 - (width and 7))).toByte()
             }
             return out
         }
@@ -477,9 +565,10 @@ public object Jbig2Decoder {
             // A height of -1 is unknown until the last stripe ends. The caller names the height, so the
             // page has every row of it from the start, and rows that no region reaches get the default pixel.
             val h = if (h0 < 0) outHeight else maxOf(1, h0)
-            page = Bitmap(minOf(w, outWidth), minOf(h, outHeight)).also {
-                if (pageDefault == 1) it.bits.fill(1)
-            }
+            hasPage = true
+            pageWidth = minOf(w, outWidth)
+            pageHeight = minOf(h, outHeight)
+            page = null
         }
 
         /**
@@ -491,10 +580,15 @@ public object Jbig2Decoder {
             val needW = minOf(w, outWidth)
             val needH = minOf(h, outHeight)
             var pg = page
+            if (pg == null && hasPage) {
+                pg = Bitmap(pageWidth, pageHeight)
+                if (pageDefault == 1) pg.bits.fill(1)
+                page = pg
+            }
             if (pg == null || pg.h < needH) {
                 val np = Bitmap(maxOf(needW, pg?.w ?: needW), maxOf(needH, pg?.h ?: needH))
                 if (pageDefault == 1) np.bits.fill(1)
-                pg?.let { old -> for (y in 0 until old.h) for (x in 0 until old.w) np.set(x, y, old.get(x, y)) }
+                pg?.let { old -> for (y in 0 until old.h) old.bits.copyInto(np.bits, y * np.w, y * old.w, (y + 1) * old.w) }
                 page = np; pg = np
             }
             return pg
@@ -538,14 +632,13 @@ public object Jbig2Decoder {
         }
 
         private fun blit(region: Bitmap, ri: RegionInfo) {
-            val pg = ensurePage(ri.x + ri.w, ri.y + ri.h)
-            for (y in 0 until region.h) for (x in 0 until region.w) {
-                val v = region.get(x, y)
-                val px = ri.x + x; val py = ri.y + y
-                val cur = pg.get(px, py)
-                val out = when (ri.combOp) { 0 -> cur or v; 1 -> cur and v; 2 -> cur xor v; 3 -> (cur xor v) xor 1; else -> v }
-                pg.set(px, py, out)
+            // Most files are one region over a white page, which then is the page, without a second copy of it.
+            val replaces = ri.combOp != 1 && ri.combOp != 3 && pageDefault == 0
+            if (page == null && hasPage && replaces && ri.x == 0 && ri.y == 0 && region.w == pageWidth && region.h == pageHeight) {
+                page = region
+                return
             }
+            drawInto(ensurePage(ri.x + ri.w, ri.y + ri.h), region, ri.x, ri.y, ri.combOp)
         }
 
         /** Draw [src] into [dst] at (x0,y0) with a T.88 composition operator. */
@@ -554,11 +647,16 @@ public object Jbig2Decoder {
             // the region costs the overlap, not its own area (#128).
             val yFrom = maxOf(0, -y0); val yTo = minOf(src.h, dst.h - y0)
             val xFrom = maxOf(0, -x0); val xTo = minOf(src.w, dst.w - x0)
-            for (yy in yFrom until yTo) for (xx in xFrom until xTo) {
-                val px = x0 + xx; val py = y0 + yy
-                val v = src.get(xx, yy)
-                val cur = dst.get(px, py)
-                dst.set(px, py, when (op) { 0 -> cur or v; 1 -> cur and v; 2 -> cur xor v; 3 -> (cur xor v) xor 1; else -> v })
+            val from = src.bits
+            val to = dst.bits
+            for (yy in yFrom until yTo) {
+                val fromRow = yy * src.w
+                val toRow = (y0 + yy) * dst.w + x0
+                for (xx in xFrom until xTo) {
+                    val v = from[fromRow + xx].toInt()
+                    val cur = to[toRow + xx].toInt()
+                    to[toRow + xx] = when (op) { 0 -> cur or v; 1 -> cur and v; 2 -> cur xor v; 3 -> (cur xor v) xor 1; else -> v }.toByte()
+                }
             }
         }
 
