@@ -52,6 +52,9 @@ reviewable in the diff.
 - `KiteImage(data)` decoded every frame of an animation at full size, whatever the size of its slot.
   It now decodes each frame at the slot size through `ImageKodec.decodeAnimationDownscaledTo`, as it
   does a still image (#196).
+- `encodeAvif` and `encodeHeic` padded a thin picture to square tiles. A grid's tiles now follow a
+  picture's short side, rounded up to a multiple of 64, so a 1500 by 24 banner codes as tiles of 512 by
+  64 in place of 512 by 512 (#253).
 - `encodeAvif` and `encodeHeic` of an animation throw `IllegalArgumentException` for a `loopCount` whose
   plays last more than `Long.MAX_VALUE` milliseconds. Before, the product wrapped, and the file held
   another count or a duration that libavif refuses (#254).

@@ -47,10 +47,11 @@ public enum class HeifChroma {
  *   rectangular partitions, a second split and every transform type throughout. In the inter frames of an
  *   AV1 sequence (#177), 1 predicts from the frame before alone, in a narrow motion search; 2 adds the frame
  *   before that, the two averaged, and a wider search; 3 searches wider still and codes more candidates.
- * @property tileSize the side of the square tiles of a grid, a multiple of 8 from 64 to 8192: a picture
+ * @property tileSize the longest side of the tiles of a grid, a multiple of 8 from 64 to 8192: a picture
  *   wider or taller than this is written as a `grid` of tiles of this size, which the tile runner of
  *   [ImageKodec.setTileRunner] encodes, and the edge tiles are padded by repeating the last row and
- *   column. 512 is what phones write. Null writes one coded picture of any size the codec's levels hold.
+ *   column. A picture that is shorter than a tile in one direction gets tiles that are shorter there, by
+ *   its own size rounded up to a multiple of 64. 512 is what phones write. Null writes one coded picture of any size the codec's levels hold.
  * @property thumbnailSize the longest side of a thumbnail item to write beside the image, scaled down
  *   from it, or null for none. A picture no larger than this gets no thumbnail.
  * @property orientation how to show the stored pixels, as `irot` and `imir` properties: a reader that

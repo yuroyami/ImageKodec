@@ -145,6 +145,7 @@ class AvifEncodeOracleTest {
         Case("grid of 129x129 4:2:2", grid(129, 129, HeifChroma.Yuv422)),
         Case("grid of 129x130 4:2:2 with alpha", grid(129, 130, HeifChroma.Yuv422, alpha = true)),
         Case("grid of 130x129 4:2:2", grid(130, 129, HeifChroma.Yuv422)),
+        Case("grid of a 200x9 banner", grid(200, 9, HeifChroma.Yuv420)),
         Case("AV1 tiles: one frame 4160 wide", ImageKodec.encodeAvif(photo(4160, 24), HeifEncodeOptions(quality = 60, tileSize = null, effort = 1))),
         Case("lossless 8 bits", ImageKodec.encodeAvif(photo(57, 33), HeifEncodeOptions(lossless = true)), exact = photo(57, 33)),
         Case("lossless 8 bits with alpha", ImageKodec.encodeAvif(photo(31, 20, alpha = true), HeifEncodeOptions(lossless = true)), exact = photo(31, 20, alpha = true)),

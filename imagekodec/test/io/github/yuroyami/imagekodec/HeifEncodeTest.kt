@@ -213,6 +213,25 @@ class HeifEncodeTest {
         assertEquals(null, even.property<AvifProperty.CleanAperture>())
     }
 
+    @Test
+    fun theTilesOfAThinPictureAreThin() {
+        // Picture, tile size, then the tiles' size and how many (#253).
+        for ((size, tile, want) in listOf(
+            Triple(1500 to 24, 512, Triple(512, 64, 3)), Triple(24 to 1500, 512, Triple(64, 512, 3)), Triple(600 to 130, 512, Triple(512, 192, 2)),
+            Triple(600 to 500, 512, Triple(512, 512, 2)), Triple(200 to 70, 72, Triple(72, 72, 3)), Triple(130 to 65, 64, Triple(64, 64, 6)),
+        )) {
+            val (w, h) = size
+            val file = ImageKodec.encodeHeic(photo(w, h, alpha = true), HeifEncodeOptions(tileSize = tile, chroma = HeifChroma.Yuv444))
+            val c = container(file)
+            val alpha = c.references.single { it.type == fourcc("auxl") }.from
+            for (grid in listOf(c.primary!!, alpha)) {
+                val tiles = c.refs("dimg", grid).map { c.items.getValue(it).property<AvifProperty.Extent>()!! }
+                assertEquals(List(want.third) { want.first.toLong() to want.second.toLong() }, tiles.map { it.width to it.height }, "${w}x$h")
+            }
+            assertEquals(w to h, ImageKodec.decode(file).let { it.width to it.height })
+        }
+    }
+
     /** MIAF 7.3.11.4.2 asks an even grid size in each subsampled direction, and libavif refuses a file without it (#242). */
     @Test
     fun aGridOfOddSizeIsEvenAndCroppedByItsCleanAperture() {

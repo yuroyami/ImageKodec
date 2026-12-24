@@ -179,7 +179,9 @@ What the file holds:
   straight, with `auxC` `urn:mpeg:hevc:2015:auxid:1` and an `auxl` reference, coded at the same
   quality. A grid's alpha is a grid of the same layout.
 - A picture wider or taller than `tileSize` is a `grid` item whose tiles are hidden `hvc1` items of
-  `tileSize` by `tileSize`, the edge tiles padded by repeating the last row and column. The tiles
+  `tileSize` by `tileSize`, the edge tiles padded by repeating the last row and column. Where the
+  whole picture is shorter than `tileSize` in one direction, the tiles are only as long there as the
+  picture, rounded up to a multiple of 64. The tiles
   share one `hvcC`, `ispe`, `pixi` and `colr` in `ipco`. They go through the tile runner of
   `setTileRunner`, so a pool of threads encodes them in parallel, and the bytes do not depend on
   the runner.

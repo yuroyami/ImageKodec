@@ -233,8 +233,8 @@ internal object HeifEncode {
     ) {
 
         /**
-         * Codes [source] as an image item, a grid of [tile] when not null, with its alpha as an auxiliary
-         * image, and returns the item's ID.
+         * Codes [source] as an image item, a grid of tiles of at most [tile] a side when not null, with its alpha as
+         * an auxiliary image, and returns the item's ID.
          */
         fun image(source: HeifRgbSource, depth: Int, tile: Int?): Int {
             val gray = source.gray
@@ -281,22 +281,26 @@ internal object HeifEncode {
             val columns = (cw + tile - 1) / tile
             val rows = (ch + tile - 1) / tile
             val description = gridDescription(rows, columns, cw, ch)
-            val tileProps = listOf(ispe(tile, tile) to false, pixi(channels, depth) to false, nclx to false) + listOfNotNull(prof?.let { it to false })
+            // The tiles of a grid share one size, which need not be square: a short side takes a tile just long enough
+            // for it, in steps of 64, which is also the least MIAF allows (7.3.11.4.2), and not a whole [tile] of padding (#253).
+            val tw = minOf(tile, (cw + 63) / 64 * 64)
+            val th = minOf(tile, (ch + 63) / 64 * 64)
+            val tileProps = listOf(ispe(tw, th) to false, pixi(channels, depth) to false, nclx to false) + listOfNotNull(prof?.let { it to false })
             // The grid's own properties: its output size, then its colour, then its geometry (MIAF, ISO/IEC 23000-22, orders
             // clean aperture, rotation, mirror). libheif 1.17.6 converts a grid by its tiles' colour, so the tiles
             // carry the same 'colr' boxes, stored once.
             val gridProps = listOf(ispe(cw, ch) to false, pixi(channels, depth) to false, nclx to false) +
                 listOfNotNull(prof?.let { it to false }, crop?.let { it to true }) + geometry
             val id = heif.addItem("grid", description, gridProps, inIdat = true)
-            val tiles = codeTiles(rows * columns) { k -> code(maker.colour((k % columns) * tile, (k / columns) * tile, tile, tile), colour) }
+            val tiles = codeTiles(rows * columns) { k -> code(maker.colour((k % columns) * tw, (k / columns) * th, tw, th), colour) }
             val tileIds = IntArray(tiles.size) { k -> heif.addItem(encoder.itemType, tiles[k].data, configured(tiles[k]) + tileProps, hidden = true) }
             heif.reference("dimg", id, tileIds)
             if (source.alpha) {
                 val alphaGridProps = listOf(ispe(cw, ch) to false, pixi(1, depth) to false, auxC() to false) + listOfNotNull(crop?.let { it to true })
                 val alphaGrid = heif.addItem("grid", description, alphaGridProps, hidden = true, inIdat = true)
-                val alphaTiles = codeTiles(rows * columns) { k -> code(maker.alpha((k % columns) * tile, (k / columns) * tile, tile, tile), alphaParameters) }
+                val alphaTiles = codeTiles(rows * columns) { k -> code(maker.alpha((k % columns) * tw, (k / columns) * th, tw, th), alphaParameters) }
                 val alphaIds = IntArray(alphaTiles.size) { k ->
-                    heif.addItem(encoder.itemType, alphaTiles[k].data, configured(alphaTiles[k]) + listOf(ispe(tile, tile) to false, pixi(1, depth) to false), hidden = true)
+                    heif.addItem(encoder.itemType, alphaTiles[k].data, configured(alphaTiles[k]) + listOf(ispe(tw, th) to false, pixi(1, depth) to false), hidden = true)
                 }
                 heif.reference("dimg", alphaGrid, alphaIds)
                 heif.reference("auxl", alphaGrid, intArrayOf(id))
