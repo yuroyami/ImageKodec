@@ -1,5 +1,8 @@
 package io.github.yuroyami.imagekodec.codec
 
+import io.github.yuroyami.archivekodec.ArchiveException
+import io.github.yuroyami.archivekodec.codec.Codecs
+import io.github.yuroyami.archivekodec.security.ArchiveLimits
 import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageMetadata
 import io.github.yuroyami.imagekodec.codec.avif.AvifContainer
@@ -7,8 +10,6 @@ import io.github.yuroyami.imagekodec.codec.avif.AvifProperty
 import io.github.yuroyami.imagekodec.codec.jxl.JxlContainer
 import io.github.yuroyami.imagekodec.codec.jxl.JxlDecoder
 import io.github.yuroyami.imagekodec.codec.jxr.JxrContainerWriter
-import io.github.yuroyami.imagekodec.internal.brotli.Brotli
-import io.github.yuroyami.imagekodec.internal.brotli.BrotliException
 import io.github.yuroyami.imagekodec.internal.flate.ByteArrayBuilder
 import io.github.yuroyami.imagekodec.internal.flate.Zlib
 
@@ -26,6 +27,12 @@ internal object MetadataIo {
     private const val XMP_SIGNATURE = "http://ns.adobe.com/xap/1.0/\u0000"
     private const val XMP_KEYWORD = "XML:com.adobe.xmp"
     private const val MAX_TEXT = 16L shl 20
+
+    /** The size alone bounds a `brob` box: a padded XMP packet can pass any ratio of a small file. */
+    private val BROTLI_LIMITS = ArchiveLimits {
+        maxUncompressedBytes = MAX_TEXT
+        maxCompressionRatio = Int.MAX_VALUE
+    }
 
     /** The application identifier and authentication code of the XMP and ICC extensions of a GIF file. */
     const val GIF_XMP = "XMP DataXMP"
@@ -131,8 +138,8 @@ internal object MetadataIo {
                         val inner = ascii(body, 0, 4)
                         if ((inner == "Exif" && exif == null) || (inner == "xml " && xmp == null)) {
                             try {
-                                box(inner, Brotli.decompress(body.copyOfRange(4, body.size), MAX_TEXT.toInt()))
-                            } catch (_: BrotliException) {
+                                box(inner, Codecs.BROTLI.decompress(body.copyOfRange(4, body.size), BROTLI_LIMITS))
+                            } catch (_: ArchiveException) {
                                 // A damaged compressed box is left out, as a damaged chunk is.
                             }
                         }

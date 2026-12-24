@@ -1,16 +1,16 @@
 package io.github.yuroyami.imagekodec
 
-import io.github.yuroyami.imagekodec.internal.brotli.Brotli
-import io.github.yuroyami.imagekodec.internal.brotli.BrotliDictionary
-import io.github.yuroyami.imagekodec.internal.brotli.BrotliException
+import io.github.yuroyami.archivekodec.ArchiveException
 import io.github.yuroyami.archivekodec.checksum.Crc32
+import io.github.yuroyami.archivekodec.codec.Codecs
+import io.github.yuroyami.archivekodec.security.ArchiveLimits
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 /**
- * The Brotli decoder that reads the `brob` boxes of a JPEG XL file (#186), against streams that
+ * ArchiveKodec's Brotli decoder, which reads the `brob` boxes of a JPEG XL file (#186), against streams that
  * libbrotlienc 1.1 wrote with `BrotliEncoderCompress(quality, lgwin, mode, ...)` through
  * Python's ctypes: an XMP packet and English words at quality 11, which use the static
  * dictionary and its transforms, a 1 KiB window, binary data at qualities 1 and 9, and nothing.
@@ -31,16 +31,13 @@ class BrotliTest {
 
     private fun crc(data: ByteArray): Long = Crc32().also { it.update(data) }.value()
 
-    @Test
-    fun the_dictionary_is_rfc_7932s() {
-        assertEquals(BrotliDictionary.SIZE, BrotliDictionary.data.size)
-        assertEquals(BrotliDictionary.CRC32, crc(BrotliDictionary.data))
-    }
+    private fun decompress(stream: ByteArray, limit: Int): ByteArray =
+        Codecs.BROTLI.decompress(stream, ArchiveLimits { maxUncompressedBytes = limit.toLong() })
 
     @Test
     fun every_vector_decodes_to_its_data() {
         for (v in vectors) {
-            val out = Brotli.decompress(Base64.decode(v.stream), 1 shl 20)
+            val out = decompress(Base64.decode(v.stream), 1 shl 20)
             assertEquals(v.size, out.size, "${v.name}: size")
             assertEquals(v.crc, crc(out), "${v.name}: CRC-32")
         }
@@ -50,21 +47,21 @@ class BrotliTest {
     fun a_cut_stream_or_a_small_ceiling_throws() {
         val stream = Base64.decode(vectors[0].stream)
         for (cut in intArrayOf(0, 1, 7, stream.size / 2, stream.size - 1)) {
-            assertFailsWith<BrotliException>("cut at $cut") { Brotli.decompress(stream.copyOf(cut), 1 shl 20) }
+            assertFailsWith<ArchiveException>("cut at $cut") { decompress(stream.copyOf(cut), 1 shl 20) }
         }
-        assertFailsWith<BrotliException> { Brotli.decompress(stream, vectors[0].size - 1) }
+        assertFailsWith<ArchiveException> { decompress(stream, vectors[0].size - 1) }
     }
 
     @Test
-    fun a_damaged_stream_throws_brotli_exception_or_decodes() {
+    fun a_damaged_stream_throws_archive_exception_or_decodes() {
         for (v in vectors) {
             val stream = Base64.decode(v.stream)
             for (at in stream.indices) for (bit in 0 until 8 step 3) {
                 val bad = stream.copyOf()
                 bad[at] = (bad[at].toInt() xor (1 shl bit)).toByte()
                 try {
-                    Brotli.decompress(bad, 1 shl 16)
-                } catch (_: BrotliException) {
+                    decompress(bad, 1 shl 16)
+                } catch (_: ArchiveException) {
                     // The one fault a damaged stream may give.
                 }
             }

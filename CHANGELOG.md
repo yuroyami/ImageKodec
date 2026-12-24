@@ -75,6 +75,8 @@ reviewable in the diff.
   one 81. A 12 megapixel photo encodes on a heap of 700 MB (#308).
 - `encodeJxl` of an animation converts a frame when its turn comes and keeps only the one before, so its memory no
   longer grows with the number of frames (#309).
+- The compressed EXIF and XMP boxes of a JPEG XL file are read by ArchiveKodec's Brotli decoder. ImageKodec no longer
+  ships a decoder and a dictionary of its own, 1,315 lines (#302).
 
 ### Fixed
 

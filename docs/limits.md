@@ -50,8 +50,9 @@ ImageKodec does not do, and the bounds it puts on hostile input.
   apart. Values are copied as their types say, so a maker note with offsets of its own points to the
   wrong place once moved. A hostile directory whose values overlap stops being copied at twice the
   file's size.
-- A JPEG XL `brob` box is decompressed up to 16 MB, as an XMP packet in a PNG is. The Brotli decoder
-  refuses the large-window extension, which RFC 7932 does not define.
+- A JPEG XL `brob` box is decompressed up to 16 MB, as an XMP packet in a PNG is. The Brotli decoder,
+  ArchiveKodec's, refuses the large-window extension, which RFC 7932 does not define, and a stream
+  whose padding is not zero or that bytes follow. Such a box is left out.
 - GIF keeps no EXIF and BMP neither EXIF nor XMP, so their encoders leave those blocks out. A JPEG
   segment holds at most about 64 KB, so a longer EXIF block or XMP packet is left out of a JPEG; the
   extended XMP of XMP Part 3 is not written or read.

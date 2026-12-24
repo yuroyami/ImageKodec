@@ -178,6 +178,20 @@ class MetadataEveryFormatTest {
         assertContentEquals(bitmap.argb, ImageKodec.decode(file).argb)
     }
 
+    /** An XMP packet padded with spaces to 8 MiB, which libbrotlienc writes in 33 bytes: more than 250,000:1 (#302). */
+    @Test
+    fun jpeg_xl_reads_a_box_of_any_ratio() {
+        val compressed = Base64.decode("n///f/iNlKrbowbh8cHTLzptcGqWzwqBinDvKLbe/xEA")
+        val codestream = ImageKodec.encodeJxl(bitmap, JxlEncodeOptions(lossless = true))
+        val file = byteArrayOf(0, 0, 0, 12) + "JXL ".encodeToByteArray() + byteArrayOf(0x0D, 0x0A, 0x87.toByte(), 0x0A) +
+            byteArrayOf(0, 0, 0, 20) + "ftypjxl ".encodeToByteArray() + ByteArray(4) + "jxl ".encodeToByteArray() +
+            byteArrayOf(0, 0, 0, (12 + compressed.size).toByte()) + "brobxml ".encodeToByteArray() + compressed +
+            byteArrayOf(0, 0, 0, 0) + "jxlc".encodeToByteArray() + codestream
+        val xmp = assertNotNull(ImageKodec.readMetadata(file).xmp)
+        assertEquals(8 shl 20, xmp.length)
+        assertEquals("<x:xmpmeta/>", xmp.trimEnd())
+    }
+
     @Test
     fun cut_and_damaged_files_never_throw() {
         val files = listOf(
