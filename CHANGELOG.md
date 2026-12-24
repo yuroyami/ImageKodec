@@ -127,6 +127,9 @@ reviewable in the diff.
   and stray bytes between segments no longer throw. Blocks that are not in the file are mid-gray in a
   baseline file, softer in a progressive one, and in drifting colours in a sequential file with
   arithmetic coding. `repackJpeg` still leaves a file without its end marker unchanged (#209).
+- A TIFF with subsampled YCbCr samples (4:2:0 and the other forms that halve or quarter the rows)
+  decodes in any number of strips. Before, more than one uncompressed strip gave a scrambled picture,
+  and compressed strips were refused (#211).
 - A JPEG that lost one or two restart intervals keeps the rest of its picture in place. The decoder
   reads the number of each restart marker, as libjpeg does. Before, everything after the gap moved
   up (#208).

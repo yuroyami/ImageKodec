@@ -399,7 +399,15 @@ internal object TiffDecoder {
         } else {
             rowBytes(width, samplesPerPlane, layoutBits).toInt()
         }
-        val planeRows = if (ycbcrUnits) (height + subV - 1) / subV else height
+        // RowsPerStrip counts rows of pixels, and a strip whose rows do not fill its last row of
+        // units pads it, so the next strip starts on a unit of its own (TIFF 6.0 section 21).
+        val rowsPerStrip = if (tiled || oldJpeg != null) height
+            else single(278, 0xFFFFFFFFL).coerceAtMost(height.toLong()).toInt()
+        if (rowsPerStrip <= 0) err("rows per strip is zero")
+        val stripsPerPlane = (height + rowsPerStrip - 1) / rowsPerStrip
+        fun unitRows(rows: Int) = if (ycbcrUnits) (rows + subV - 1) / subV else rows
+        val planeRowsPerStrip = unitRows(rowsPerStrip)
+        val planeRows = (stripsPerPlane - 1) * planeRowsPerStrip + unitRows(height - (stripsPerPlane - 1) * rowsPerStrip)
         if (planeRowBytes.toLong() * planeRows * planes > MAX_BUFFER_BYTES) {
             err("sample buffer of ${planeRowBytes.toLong() * planeRows * planes} bytes exceeds safety limits")
         }
@@ -427,11 +435,9 @@ internal object TiffDecoder {
         if (offsets.size != counts.size) err("block offset/count mismatch")
 
         // Reject missing/out-of-range blocks before reserving the sample plane.
-        val rowsPerStrip = if (tiled) 0 else single(278, 0xFFFFFFFFL).coerceAtMost(planeRows.toLong()).toInt()
-        if (!tiled && rowsPerStrip <= 0) err("rows per strip is zero")
         val blocksPerPlane = if (tiled) {
             ((width + tileWidth - 1) / tileWidth).toLong() * ((height + tileLength - 1) / tileLength)
-        } else ((planeRows + rowsPerStrip - 1) / rowsPerStrip).toLong()
+        } else stripsPerPlane.toLong()
         val requiredBlocks = blocksPerPlane * planes
         if (requiredBlocks > offsets.size) err("need $requiredBlocks blocks, only ${offsets.size} declared")
         // An old-style JPEG reads its blocks as libtiff does, skipping an empty or missing one.
@@ -562,8 +568,7 @@ internal object TiffDecoder {
                 blocks.add(plane)
             }
         } else {
-            val stripsPerPlane = (planeRows + rowsPerStrip - 1) / rowsPerStrip
-            if (jpegPlanes && rowsPerStrip < planeRows && rowsPerStrip % subV != 0) {
+            if (jpegPlanes && rowsPerStrip < height && rowsPerStrip % subV != 0) {
                 err("strips of $rowsPerStrip rows do not hold whole rows of ${subH}x$subV chroma")
             }
             for (p in 0 until planes) {
@@ -573,9 +578,8 @@ internal object TiffDecoder {
                 val chroma = jpegPlanes && p > 0
                 val columns = if (chroma) (width + subH - 1) / subH else width
                 for (s in 0 until stripsPerPlane) {
-                    val fullRows = minOf(rowsPerStrip, planeRows - s * rowsPerStrip)
-                    if (fullRows <= 0) break
-                    val stripRows = if (chroma) (fullRows + subV - 1) / subV else fullRows
+                    val pixelRows = minOf(rowsPerStrip, height - s * rowsPerStrip)
+                    val stripRows = if (chroma) (pixelRows + subV - 1) / subV else unitRows(pixelRows)
                     val expect = if (chroma) columns * stripRows else planeRowBytes * stripRows
                     val strip = block(p * stripsPerPlane + s, expect, stripRows, columns)
                     restorePredictor(strip, planeRowBytes, stripRows)
@@ -705,9 +709,10 @@ internal object TiffDecoder {
                         if (ycbcrUnits) {
                             // Chunky subsampled layout: each unit is subH×subV luma
                             // samples followed by one Cb and one Cr for the whole unit.
-                            val unit = (y / subV) * unitsAcross + (x / subH)
-                            val base = unit * unitBytes
-                            val within = (y % subV) * subH + (x % subH)
+                            val rowInStrip = y % rowsPerStrip
+                            val unitRow = y / rowsPerStrip * planeRowsPerStrip + rowInStrip / subV
+                            val base = (unitRow * unitsAcross + x / subH) * unitBytes
+                            val within = (rowInStrip % subV) * subH + (x % subH)
                             val plane = blocks[0]
                             if (base + unitBytes > plane.size) err("YCbCr unit past the data")
                             yy = plane[base + within].toInt() and 0xFF

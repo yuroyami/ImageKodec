@@ -143,6 +143,7 @@ class FuzzTest {
         // and CCITT's uncompressed mode (#189).
         *TiffSamplesTest().seeds().toTypedArray(),
         "tiff-ccitt-uncompressed" to CcittUncompressedTest().seed(),
+        "tiff-ycbcr-strips" to TiffBlocksTest.Subsampled(11, 9, 2, 2, rows = 5).file,
         "jp2-small-irreversible" to Jp2SingletonTest().encoded("corner"),
         "jp2-partial-reversible" to Jp2ReconstructionTest().encoded(),
         "jp2-derived-quantization" to Jp2DerivedQuantTest().encoded(),
