@@ -1,7 +1,7 @@
 package io.github.yuroyami.imagekodec.codec
 
 import io.github.yuroyami.imagekodec.ColorProfile
-import io.github.yuroyami.imagekodec.internal.flate.Zlib
+import io.github.yuroyami.imagekodec.internal.UnpackBudget
 
 /**
  * Reads what each format declares about its color space for [ColorProfile]. A damaged
@@ -10,9 +10,6 @@ import io.github.yuroyami.imagekodec.internal.flate.Zlib
  * whether an image decodes.
  */
 internal object ColorChunks {
-
-    /** Largest profile a PNG `iCCP` may inflate to; real profiles are a few kilobytes to a few megabytes. */
-    private const val MAX_ICC = 16L shl 20
 
     /** PNG's color chunks, gathered as the probe walks past them. */
     class Png {
@@ -24,6 +21,7 @@ internal object ColorChunks {
         var cicp: IntArray? = null
         var contentLight: IntArray? = null
         var masteringDisplay: IntArray? = null
+        private val budget = UnpackBudget()
 
         /** Takes [body] of chunk [type] if it is a color chunk; the first of each kind counts. */
         fun take(type: String, body: ByteArray) {
@@ -43,11 +41,7 @@ internal object ColorChunks {
         private fun iccp(body: ByteArray) {
             val nul = body.indexOf(0)
             if (nul !in 1..79 || nul + 2 > body.size || body[nul + 1].toInt() != 0) return
-            val profile = try {
-                Zlib.decompress(body.copyOfRange(nul + 2, body.size), maximumSize = MAX_ICC, sizeHint = 0, checkAdler = false)
-            } catch (_: Exception) {
-                return
-            }
+            val profile = budget.unzip(body.copyOfRange(nul + 2, body.size)) ?: return
             // libpng refuses a profile whose header disagrees with its length, and so do browsers.
             if (profile.size < 132 || u32be(profile, 0) != profile.size.toLong()) return
             icc = profile

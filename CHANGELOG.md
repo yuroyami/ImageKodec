@@ -373,6 +373,9 @@ reviewable in the diff.
   megapixels, because a tile size did not fit its three bits (#292).
 - `encodeWebp` failed on a large detailed picture at a high quality, whose prediction modes did not fit
   the 512 KB that a VP8 file has for them. It now codes such a picture with cheaper modes (#293).
+- `readMetadata`, `probe` and a decode to a colour target unpacked every damaged or useless `iTXt` or `iCCP` chunk
+  of a PNG up to 16 MB each, so a file of 17 MB could keep them busy for 10 seconds. The chunks of a file now
+  share 16 MB.
 
 ## [0.5.0] - 2026-12-14
 

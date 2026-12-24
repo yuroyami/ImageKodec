@@ -1,6 +1,5 @@
 package io.github.yuroyami.imagekodec.codec
 
-import io.github.yuroyami.archivekodec.ArchiveException
 import io.github.yuroyami.archivekodec.codec.Codecs
 import io.github.yuroyami.archivekodec.security.ArchiveLimits
 import io.github.yuroyami.imagekodec.ImageDecodeException
@@ -10,6 +9,7 @@ import io.github.yuroyami.imagekodec.codec.avif.AvifProperty
 import io.github.yuroyami.imagekodec.codec.jxl.JxlContainer
 import io.github.yuroyami.imagekodec.codec.jxl.JxlDecoder
 import io.github.yuroyami.imagekodec.codec.jxr.JxrContainerWriter
+import io.github.yuroyami.imagekodec.internal.UnpackBudget
 import io.github.yuroyami.imagekodec.internal.flate.ByteArrayBuilder
 import io.github.yuroyami.imagekodec.internal.flate.Zlib
 
@@ -26,7 +26,6 @@ internal object MetadataIo {
     private val EXIF_SIGNATURE = byteArrayOf(0x45, 0x78, 0x69, 0x66, 0, 0) // "Exif\0\0"
     private const val XMP_SIGNATURE = "http://ns.adobe.com/xap/1.0/\u0000"
     private const val XMP_KEYWORD = "XML:com.adobe.xmp"
-    private const val MAX_TEXT = 16L shl 20
 
     /** The size alone bounds a `brob` box: a padded XMP packet can pass any ratio of a small file. */
     private fun brotliLimits(room: Long) = ArchiveLimits {
@@ -132,9 +131,7 @@ internal object MetadataIo {
     private fun readJxl(data: ByteArray): ImageMetadata {
         var exif: ByteArray? = null
         var xmp: String? = null
-        // One budget for the file: a box that gives no metadata does not stop the next from being unpacked,
-        // and 16 MB takes 26 bytes.
-        var room = MAX_TEXT
+        val budget = UnpackBudget()
         fun box(type: String, body: ByteArray) {
             when (type) {
                 // A 4-byte offset from its end to the TIFF header (18181-2, 9.1).
@@ -164,17 +161,9 @@ internal object MetadataIo {
                         box(type, body)
                     } else if (body.size >= 4) {
                         val inner = ascii(body, 0, 4)
-                        if (room > 0 && ((inner == "Exif" && exif == null) || (inner == "xml " && xmp == null))) {
-                            try {
-                                val unpacked = Codecs.BROTLI.decompress(body.copyOfRange(4, body.size), brotliLimits(room))
-                                room -= unpacked.size
-                                box(inner, unpacked)
-                            } catch (_: ArchiveException) {
-                                // A damaged compressed box is left out, as a damaged chunk is. How much of it was
-                                // unpacked is not known, so it costs half the budget: a good box after it is still
-                                // read, and all the damaged ones together unpack at most twice the budget.
-                                room /= 2
-                            }
+                        if ((inner == "Exif" && exif == null) || (inner == "xml " && xmp == null)) {
+                            budget.unpack { room -> Codecs.BROTLI.decompress(body.copyOfRange(4, body.size), brotliLimits(room)) }
+                                ?.let { box(inner, it) }
                         }
                     }
                 }
@@ -365,6 +354,7 @@ internal object MetadataIo {
     private fun readPng(data: ByteArray): ImageMetadata {
         var xmp: String? = null
         var icc: ByteArray? = null
+        val budget = UnpackBudget()
         var at = 8
         while (at + 12 <= data.size) {
             val length = be32(data, at)
@@ -374,8 +364,8 @@ internal object MetadataIo {
             val start = at + 8
             fun body() = data.copyOfRange(start, start + length)
             when (type) {
-                "iTXt" -> if (xmp == null) xmp = pngXmp(body())
-                "iCCP" -> if (icc == null) icc = pngIcc(body())
+                "iTXt" -> if (xmp == null) xmp = pngXmp(body(), budget)
+                "iCCP" -> if (icc == null) icc = pngIcc(body(), budget)
                 "IEND" -> break
             }
             at += 12 + length
@@ -383,7 +373,7 @@ internal object MetadataIo {
         return ImageMetadata(pngExif(data), xmp, icc)
     }
 
-    private fun pngXmp(body: ByteArray): String? {
+    private fun pngXmp(body: ByteArray, budget: UnpackBudget): String? {
         val nul = body.indexOf(0)
         if (nul < 0 || body.copyOfRange(0, nul).decodeToString() != XMP_KEYWORD || nul + 3 > body.size) return null
         val compressed = body[nul + 1].toInt() != 0
@@ -395,13 +385,13 @@ internal object MetadataIo {
         }
         if (at > body.size) return null
         val text = body.copyOfRange(at, body.size)
-        return runCatching { if (compressed) Zlib.decompress(text, MAX_TEXT, 0, checkAdler = false).decodeToString() else text.decodeToString() }.getOrNull()
+        return (if (compressed) budget.unzip(text) else text)?.decodeToString()
     }
 
-    private fun pngIcc(body: ByteArray): ByteArray? {
+    private fun pngIcc(body: ByteArray, budget: UnpackBudget): ByteArray? {
         val nul = body.indexOf(0)
         if (nul !in 1..79 || nul + 2 > body.size || body[nul + 1].toInt() != 0) return null
-        return runCatching { Zlib.decompress(body.copyOfRange(nul + 2, body.size), MAX_TEXT, 0, checkAdler = false) }.getOrNull()
+        return budget.unzip(body.copyOfRange(nul + 2, body.size))
     }
 
     /** The EXIF block in the first `EXIF` chunk of the WebP [data], which stands after the image, or null. */

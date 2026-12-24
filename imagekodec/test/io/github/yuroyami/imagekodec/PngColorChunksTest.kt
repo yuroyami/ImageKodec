@@ -7,6 +7,7 @@ import io.github.yuroyami.imagekodec.PngColorFiles.iccp
 import io.github.yuroyami.imagekodec.PngColorFiles.mdcv
 import io.github.yuroyami.imagekodec.PngColorFiles.png
 import io.github.yuroyami.imagekodec.PngColorFiles.srgb
+import io.github.yuroyami.imagekodec.internal.flate.Zlib
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
@@ -18,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -60,6 +62,37 @@ class PngColorChunksTest {
         assertContentEquals(plain, decode(gama(0)))
         // Without a target, nothing converts.
         assertContentEquals(plain, ImageKodec.decode(png(w, h, 3, 8, rgb8, cicp(9, 13))).argb)
+    }
+
+    /**
+     * The 16 MB for unpacked chunks count for the file: each of these chunks took 16 MB of its own, so 100 of them
+     * kept each reader busy for a second. A good chunk after them shows what is left of the budget.
+     */
+    @Test
+    fun compressedMetadataChunksShareOneBudget() {
+        val p3 = ColorConversionTest().displayP3
+        fun after(count: Int, bad: ByteArray, good: ByteArray) = png(w, h, 3, 8, rgb8, *Array(count) { bad }, good)
+
+        // Refused at the limit, whatever its header says.
+        val refused = iccp(ByteArray(17 shl 20))
+        val one = after(1, refused, iccp(p3))
+        assertContentEquals(p3, ImageKodec.readMetadata(one).icc, "a refused chunk leaves room for a good one")
+        assertContentEquals(p3, ImageKodec.probe(one).colorProfile?.icc)
+        val many = after(25, refused, iccp(p3))
+        assertNull(ImageKodec.readMetadata(many).icc, "refused chunks use the budget up")
+        assertNull(ImageKodec.probe(many).colorProfile)
+        assertContentEquals(decode(), ImageKodec.decode(many, colorTarget = target).argb)
+
+        // Unpacked whole, but its header gives another length, so the colour reader drops it.
+        assertNull(ImageKodec.probe(after(1, iccp(ByteArray(16 shl 20)), iccp(p3))).colorProfile)
+        assertContentEquals(p3, ImageKodec.probe(after(1, iccp(ByteArray(8 shl 20)), iccp(p3))).colorProfile?.icc)
+
+        fun xmp(text: ByteArray) =
+            pngChunk("iTXt", "XML:com.adobe.xmp".encodeToByteArray() + byteArrayOf(0, 1, 0, 0, 0) + Zlib.compress(text))
+        val packet = "<x:xmpmeta/>"
+        val good = xmp(packet.encodeToByteArray())
+        assertEquals(packet, ImageKodec.readMetadata(after(1, xmp(ByteArray(17 shl 20)), good)).xmp)
+        assertNull(ImageKodec.readMetadata(after(25, xmp(ByteArray(17 shl 20)), good)).xmp)
     }
 
     @Test
