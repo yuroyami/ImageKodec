@@ -1354,7 +1354,8 @@ public object ImageKodec {
      * It reads the images a row at a time and keeps only the half-size image of the next scale,
      * so a 12-megapixel photo takes about 70 MB besides the two bitmaps.
      *
-     * @throws IllegalArgumentException if the two bitmaps are not of one size
+     * @throws IllegalArgumentException if the two bitmaps are not of one size, or are under 8 pixels
+     *   wide or high: the metric has no scale for them, and libjxl's tool refuses them too
      */
     @Throws(IllegalArgumentException::class)
     public fun ssimulacra2(reference: KiteBitmap, distorted: KiteBitmap): Double = Ssimulacra2.score(reference, distorted)

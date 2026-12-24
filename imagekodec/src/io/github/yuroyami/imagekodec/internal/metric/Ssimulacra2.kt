@@ -42,6 +42,9 @@ internal object Ssimulacra2 {
     private const val C2 = 0.0009f
     private const val SCALES = 6
 
+    /** The shortest side of an image that a scale runs on. */
+    private const val MIN_SIDE = 8
+
     // Opsin absorbance of lib/jxl/cms/opsin_params.h, at an intensity target of 255.
     private const val M00 = 0.30f
     private const val M02 = 0.078f
@@ -138,6 +141,11 @@ internal object Ssimulacra2 {
         require(reference.width == distorted.width && reference.height == distorted.height) {
             "SSIMULACRA 2 compares images of one size: ${reference.width}x${reference.height} and ${distorted.width}x${distorted.height}"
         }
+        // With no scale to run, the weighted sum is empty and reads as a perfect score (#270). The
+        // tool refuses such images as well ("Minimum image size is 8x8 pixels").
+        require(reference.width >= MIN_SIDE && reference.height >= MIN_SIDE) {
+            "SSIMULACRA 2 compares images of at least ${MIN_SIDE}x$MIN_SIDE pixels, not ${reference.width}x${reference.height}"
+        }
         // The tool asks whether the original has an alpha channel. An opaque one blends to itself
         // on any background, so asking whether a pixel is not opaque gives the same score.
         if (reference.argb.all { (it ushr 24) == 0xFF }) return score(reference, distorted, 0.5f)
@@ -172,7 +180,7 @@ internal object Ssimulacra2 {
         val sums = ArrayList<DoubleArray>()
         var pending: Planes? = null
         for (scale in 0 until SCALES) {
-            if (width < 8 || height < 8) break
+            if (width < MIN_SIDE || height < MIN_SIDE) break
             if (scale > 0) {
                 // The previous pass left the half-size linear image of this scale.
                 val half = pending!!
@@ -180,7 +188,7 @@ internal object Ssimulacra2 {
                 width = half.width
                 height = half.height
             }
-            val keepNext = scale + 1 < SCALES && width >= 8 && height >= 8
+            val keepNext = scale + 1 < SCALES && width >= MIN_SIDE && height >= MIN_SIDE
             val (averages, next) = scale(width, height, rows, keepNext)
             sums += averages
             pending = next

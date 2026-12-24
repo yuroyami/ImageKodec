@@ -35,8 +35,9 @@ The call is a port of `tools/ssimulacra2.cc` of libjxl:
   compares local means, variances and edges of the two images.
 - The 108 sums are weighed with the reference's weights and mapped to the score.
 
-The two bitmaps must be of one size, or the call throws `IllegalArgumentException`. An image
-smaller than 8 pixels on a side scores 100, as in the reference, because no scale runs.
+The two bitmaps must be of one size, at least 8 pixels wide and high, or the call throws
+`IllegalArgumentException`. The metric has no scale for a smaller image, and libjxl's `ssimulacra2`
+tool refuses it too. To score a small icon, pad both images alike first.
 
 ## Memory and time
 

@@ -381,6 +381,8 @@ reviewable in the diff.
 - A conversion to sRGB ignored the A2B1 or A2B2 table of an ICC profile that has matrix and curves but no A2B0
   table, so the colorimetric and saturation intents gave other colours than lcms2. The intent's own table now
   counts first (#268).
+- `ssimulacra2` scored any two images under 8 pixels on a side as identical, white against black included. It now
+  throws `IllegalArgumentException` for them, as libjxl's tool refuses them (#270).
 
 ## [0.5.0] - 2026-12-14
 

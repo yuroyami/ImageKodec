@@ -24,9 +24,22 @@ class Ssimulacra2Test {
         val image = scene(161, 97)
         assertEquals(100.0, ImageKodec.ssimulacra2(image, image))
         assertEquals(100.0, ImageKodec.ssimulacra2(image, KiteBitmap(161, 97, image.argb.copyOf())))
-        // Below 8 pixels no scale runs, as in the reference, and the score is 100.
-        val tiny = scene(7, 30)
-        assertEquals(100.0, ImageKodec.ssimulacra2(tiny, KiteBitmap(7, 30, IntArray(210))))
+    }
+
+    /**
+     * No scale of the metric runs under 8 pixels, so such images have no score, and the call must not
+     * pass them off as identical (#270). libjxl's tool stops with "Minimum image size is 8x8 pixels",
+     * and gives white against black at 8 by 8 a score of 63.54196893.
+     */
+    @Test
+    fun an_image_under_8_pixels_on_a_side_has_no_score() {
+        fun flat(width: Int, height: Int, color: Int) = KiteBitmap(width, height, IntArray(width * height) { color })
+        for ((w, h) in listOf(1 to 1, 7 to 7, 500 to 7, 7 to 30)) {
+            assertFailsWith<IllegalArgumentException>("${w}x$h") { ImageKodec.ssimulacra2(flat(w, h, -1), flat(w, h, 0xFF000000.toInt())) }
+            assertFailsWith<IllegalArgumentException>("${w}x$h") { ImageKodec.ssimulacra2(flat(w, h, -1), flat(w, h, -1)) }
+        }
+        assertEquals(63.542, ImageKodec.ssimulacra2(flat(8, 8, -1), flat(8, 8, 0xFF000000.toInt())), 0.01)
+        assertEquals(100.0, ImageKodec.ssimulacra2(flat(8, 9, -1), flat(8, 9, -1)))
     }
 
     @Test
