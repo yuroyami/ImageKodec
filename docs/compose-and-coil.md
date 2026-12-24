@@ -87,6 +87,11 @@ The module exports `coil-core` and the ImageKodec core, so their types are on yo
 classpath. `imagekodec-compose` and the other Coil artifacts arrive at runtime only, so declare
 `imagekodec-compose` yourself when you call `KiteImage` or `KiteAnimatedImage` directly.
 
+`KiteAsyncImage` compares models as the `AsyncImage` of Coil does, so a request that you build in
+composition loads once. While it loads, `KiteAsyncImage` draws its `placeholder` painter, or the
+placeholder of the request. After a failure it draws its `error` painter, or the error image of the
+request. It does not use the `crossfade` of a request.
+
 ### Which files the decoder claims
 
 `KiteImageDecoder.Factory` probes the first 64 KiB for supported features.

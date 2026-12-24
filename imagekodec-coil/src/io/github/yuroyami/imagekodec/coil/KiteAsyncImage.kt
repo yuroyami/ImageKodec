@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import coil3.Image
 import coil3.ImageLoader
+import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImageModelEqualityDelegate
 import coil3.compose.LocalAsyncImageModelEqualityDelegate
@@ -75,8 +76,10 @@ import io.github.yuroyami.imagekodec.compose.KiteAnimatedImage
  * own, so a grid of paused thumbnails decodes one frame of each. Turning it on
  * requests every frame while the pinned one stays up; turning it off once every
  * frame is there pins the first without another request. [placeholder]
- * shows while the request is in flight. On failure, [error] overrides the
- * request's error image; when absent, that image is displayed. [onSuccess] /
+ * shows while the request is in flight and overrides the request's placeholder
+ * image; when absent, that image is displayed. On failure, [error] overrides the
+ * request's error image in the same way. The image replaces the placeholder at once:
+ * the `crossfade` of a request is not used. [onSuccess] /
  * [onError] fire once per completed request.
  *
  * An image already in the memory cache draws in the first frame. To find it, the
@@ -182,8 +185,30 @@ public fun KiteAsyncImage(
         }
         r is ErrorResult -> PainterOrEmpty(error ?: r.image?.asPainter(context, filterQuality),
             contentDescription, chainedModifier, alignment, contentScale, alpha, colorFilter)
-        else -> PainterOrEmpty(placeholder, contentDescription, chainedModifier, alignment, contentScale, alpha, colorFilter)
+        else -> PainterOrEmpty(
+            placeholder ?: remember(request, imageLoader) { imageLoader.placeholder(request) }?.let { rememberPainter(it, context, filterQuality) },
+            contentDescription, chainedModifier, alignment, contentScale, alpha, colorFilter,
+        )
     }
+}
+
+/**
+ * The painter of [image], kept from one composition to the next: on Android the painter of a
+ * drawable attaches to it and starts its animation once `remember` keeps it.
+ */
+@Composable
+internal fun rememberPainter(image: Image, context: PlatformContext, filterQuality: FilterQuality): Painter =
+    remember(image, context, filterQuality) { image.asPainter(context, filterQuality) }
+
+/**
+ * What Coil shows for [request] while it loads, which it hands only to a request with a target: the
+ * image of its placeholder cache key, or its placeholder. One that throws gives nothing to draw.
+ */
+private fun ImageLoader.placeholder(request: ImageRequest): Image? = try {
+    val r = request.newBuilder().defaults(defaults).build()
+    r.placeholderMemoryCacheKey?.let { memoryCache?.get(it) }?.image ?: r.placeholder()
+} catch (_: Throwable) {
+    null
 }
 
 /** [model] as a key of `remember`, equal to another when [equality] says that both give the same picture. */

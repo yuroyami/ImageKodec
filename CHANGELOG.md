@@ -73,6 +73,8 @@ reviewable in the diff.
 - `KiteAsyncImage` loaded again at every recomposition when its `ImageRequest` had an inline listener.
   It now compares models with Coil's `LocalAsyncImageModelEqualityDelegate`, as `AsyncImage` does, and
   the newest listener hears the result (#216).
+- `KiteAsyncImage` draws the placeholder of its `ImageRequest` or `ImageLoader`, also one named by
+  `placeholderMemoryCacheKey`, when it has no `placeholder` painter of its own (#222).
 
 ## [0.5.0] - 2026-12-14
 
