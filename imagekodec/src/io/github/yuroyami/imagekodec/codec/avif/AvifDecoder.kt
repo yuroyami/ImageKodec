@@ -86,7 +86,12 @@ internal object AvifDecoder {
         val masteringDisplay: IntArray? = null,
         /** What the plan's item is made of, for an item. */
         val shown: Shown? = null,
-    )
+        /** Whether the canvas of an overlay is not opaque where no input covers it (#249). */
+        val clearCanvas: Boolean = false,
+    ) {
+        /** What the file declares: an alpha image or track, or a canvas that is not opaque. An input's alpha shows the canvas. */
+        val hasAlpha: Boolean get() = alphaItem != null || alphaTrack != null || clearCanvas
+    }
 
     /**
      * An item and what stands between it and its samples. A derived image takes the output images of its inputs, which
@@ -179,7 +184,7 @@ internal object AvifDecoder {
             width = p.crop?.get(2) ?: p.width,
             height = p.crop?.get(3) ?: p.height,
             bitDepth = p.bitDepth,
-            hasAlpha = p.alphaItem != null || p.alphaTrack != null,
+            hasAlpha = p.hasAlpha,
             frameCount = p.frameCount,
             loopCount = p.loopCount,
             orientation = p.orientation,
@@ -724,6 +729,7 @@ internal object AvifDecoder {
             contentLight = itemProperty<AvifProperty.ContentLight>(c, item)?.let { intArrayOf(it.maxContent * 10000, it.maxFrameAverage * 10000) },
             masteringDisplay = itemProperty<AvifProperty.MasteringDisplay>(c, item)?.values,
             shown = shown,
+            clearCanvas = shown.core.type == IOVL && c.itemDataOrNull(shown.core)?.let { AvifOverlay.read(it, 0).fill[3] != 65535 } == true,
         )
     }
 
@@ -1009,7 +1015,7 @@ internal object AvifDecoder {
         p.unsupported?.let { throw UnsupportedImageException(it) }
         val c = p.c
         val out = if (p.shown?.core?.type == IOVL) {
-            overlay(c, p.shown.core, alphaPlanes(c, p.shown, p.width, p.height, 0, cancel), p.premultiplied, cancel)
+            overlay(c, p.shown.core, alphaPlanes(c, p.shown, p.width, p.height, 0, cancel), p.premultiplied, p.hasAlpha, cancel)
         } else {
             val color = if (p.track != null) trackPlanes(c, p.track, cancel) else planes(c, p.shown!!.core, 0, cancel)
             val alpha = if (p.alphaTrack != null) trackPlanes(c, p.alphaTrack, cancel) else p.shown?.let { alphaPlanes(c, it, p.width, p.height, 0, cancel) }
@@ -1271,8 +1277,9 @@ internal object AvifDecoder {
      * order, over what is under it. The inputs are converted to RGB with their own colour
      * properties first, so this works in 16 bits and narrows once. The overlay's own [alpha] image
      * then multiplies the canvas's opacity (#248), and divides its colour when that is [premultiplied].
+     * The result has an alpha channel when the file declares one, [hasAlpha].
      */
-    private fun overlay(c: AvifContainer, item: AvifItem, alpha: AvifPlanes?, premultiplied: Boolean, cancel: (() -> Unit)?): Rendered {
+    private fun overlay(c: AvifContainer, item: AvifItem, alpha: AvifPlanes?, premultiplied: Boolean, hasAlpha: Boolean, cancel: (() -> Unit)?): Rendered {
         val sources = inputs(c, item)
         val ov = AvifOverlay.read(c.itemData(item), sources.size)
         val w = ov.width
@@ -1288,9 +1295,8 @@ internal object AvifDecoder {
             draw(rendered.wide!!, crop ?: intArrayOf(0, 0, color.width, color.height), orientation, canvas, w, h, ov.offsets[index])
         }
         if (alpha != null) mask(canvas, w, h, alpha, premultiplied)
-        val opaque = (0 until w * h).all { canvas[it * 4 + 3] == (-1).toShort() }
-        val channels = if (opaque) 3 else 4
-        val samples = if (opaque) ShortArray(w * h * 3) { canvas[(it / 3) * 4 + it % 3] } else canvas
+        val channels = if (hasAlpha) 4 else 3
+        val samples = if (hasAlpha) canvas else ShortArray(w * h * 3) { canvas[(it / 3) * 4 + it % 3] }
         val wideBitmap = KiteBitmap16(w, h, channels, samples)
         return Rendered(wideBitmap.toBitmap(), wideBitmap)
     }

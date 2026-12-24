@@ -270,4 +270,25 @@ class HeifDerivedTest {
         assertFailsWith<ImageDecodeException> { ImageKodec.decode(bad) }
         assertFailsWith<ImageDecodeException> { ImageKodec.decode16(bad) }
     }
+
+    @Test
+    fun probeReportsTheAlphaOfAnOverlaysCanvas() {
+        fun overlay(fillAlpha: Int, inputAlpha: Boolean) = file {
+            add(1, "iovl", HeifParts.overlay(100, 100, listOf(0, 0, 0, fillAlpha), 0 to 0), listOf(ispe(100, 100)))
+            add(2, lossless(scene))
+            references += Triple("dimg", 1L, longArrayOf(2))
+            if (inputAlpha) {
+                add(3, alpha(64, 32) { x, _ -> x * 4 })
+                references += Triple("auxl", 3L, longArrayOf(2))
+            }
+        }
+        for (fillAlpha in listOf(0, 32768, 65535)) for (inputAlpha in listOf(false, true)) {
+            val f = overlay(fillAlpha, inputAlpha)
+            val what = "canvas alpha $fillAlpha, input alpha $inputAlpha"
+            // Over an opaque canvas the picture stays opaque, whatever its inputs are.
+            assertEquals(fillAlpha < 65535, ImageKodec.probe(f).hasAlpha, what)
+            assertEquals(fillAlpha < 65535, ImageKodec.decode(f).hasTransparency(), what)
+            assertEquals(if (fillAlpha < 65535) 4 else 3, ImageKodec.decode16(f).channels, what)
+        }
+    }
 }
