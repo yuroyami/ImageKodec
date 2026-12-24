@@ -39,7 +39,9 @@ class CcittReferenceTest {
     @Test
     fun verticalModesCannotMoveBackwardsOrPastTheEdge() {
         for (bits in listOf("011", "0011011011" + "0000011" + "0000010")) {
-            val error = assertFailsWith<ImageDecodeException> { decode(bits, 8, 2) }
+            val error = assertFailsWith<ImageDecodeException> {
+                CcittFax.decodeStrict(faxBits(bits), -1, CcittOptions(8, 2, false, true, false, false))
+            }
             assertTrue(error.message.orEmpty().contains("vertical"))
         }
     }

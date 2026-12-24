@@ -1014,6 +1014,7 @@ sealed class io.github.yuroyami.imagekodec/ColorTarget { // io.github.yuroyami.i
 
 final object io.github.yuroyami.imagekodec.codec/CcittFax { // io.github.yuroyami.imagekodec.codec/CcittFax|null[0]
     final fun decode(kotlin/ByteArray, kotlin/Int, io.github.yuroyami.imagekodec.codec/CcittOptions): kotlin/ByteArray // io.github.yuroyami.imagekodec.codec/CcittFax.decode|decode(kotlin.ByteArray;kotlin.Int;io.github.yuroyami.imagekodec.codec.CcittOptions){}[0]
+    final fun decodeStrict(kotlin/ByteArray, kotlin/Int, io.github.yuroyami.imagekodec.codec/CcittOptions): kotlin/ByteArray // io.github.yuroyami.imagekodec.codec/CcittFax.decodeStrict|decodeStrict(kotlin.ByteArray;kotlin.Int;io.github.yuroyami.imagekodec.codec.CcittOptions){}[0]
     final fun encode(kotlin/ByteArray, kotlin/Int, io.github.yuroyami.imagekodec.codec/CcittOptions): kotlin/ByteArray // io.github.yuroyami.imagekodec.codec/CcittFax.encode|encode(kotlin.ByteArray;kotlin.Int;io.github.yuroyami.imagekodec.codec.CcittOptions){}[0]
 }
 

@@ -25,7 +25,8 @@ being true.
 - `FuzzTest` stops at a PNG chunk's checksum and cannot make two fields agree, so
   a fault that needs either has to be found with a test built by hand (#28, #29).
 - `ImageKodec.decode` reaches `CcittFax` through TIFF compressions 2, 3 and 4, so
-  the `FuzzTest` corpus fuzzes it through its fax TIFF seeds. It never reaches
+  the `FuzzTest` corpus fuzzes it through its fax TIFF seeds. A TIFF refuses damaged fax data, so what
+  `CcittFax.decode` does after damage has a fuzz test of its own (#203). The facade never reaches
   `Jbig2Decoder`, and the facade turns any exception from `JpxDecoder` into a
   decode error, so `FuzzTest` also drives both decoders through internal entry
   points that let a fault escape (#102).

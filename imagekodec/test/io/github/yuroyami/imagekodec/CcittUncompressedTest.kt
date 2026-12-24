@@ -124,7 +124,7 @@ class CcittUncompressedTest {
             "0000001111" + "1".repeat(width + 1) + "00000010",
             "000000001111" + "000000000001",
         )) {
-            assertFailsWith<ImageDecodeException>(bits) { CcittFax.decode(faxBits(bits), if (bits.startsWith("00000000")) 0 else -1, options(1)) }
+            assertFailsWith<ImageDecodeException>(bits) { CcittFax.decodeStrict(faxBits(bits), if (bits.startsWith("00000000")) 0 else -1, options(1)) }
         }
     }
 }

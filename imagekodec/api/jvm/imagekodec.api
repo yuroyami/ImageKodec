@@ -871,6 +871,7 @@ public final class io/github/yuroyami/imagekodec/WebpEncodeOptions {
 public final class io/github/yuroyami/imagekodec/codec/CcittFax {
 	public static final field INSTANCE Lio/github/yuroyami/imagekodec/codec/CcittFax;
 	public final fun decode ([BILio/github/yuroyami/imagekodec/codec/CcittOptions;)[B
+	public final fun decodeStrict ([BILio/github/yuroyami/imagekodec/codec/CcittOptions;)[B
 	public final fun encode ([BILio/github/yuroyami/imagekodec/codec/CcittOptions;)[B
 }
 

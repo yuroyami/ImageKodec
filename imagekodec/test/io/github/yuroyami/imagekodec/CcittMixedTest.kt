@@ -54,7 +54,7 @@ class CcittMixedTest {
     @Test
     fun modeTagsWithoutEolsAreAllowedWhenTheHintIsFalse() {
         assertContentEquals(expected, CcittFax.decode(stream(framed = false), 2, options(endOfLine = false)))
-        assertFailsWith<ImageDecodeException> { CcittFax.decode(stream(framed = false), 2, options()) }
+        assertFailsWith<ImageDecodeException> { CcittFax.decodeStrict(stream(framed = false), 2, options()) }
     }
 
     @Test
@@ -98,20 +98,20 @@ class CcittMixedTest {
     fun incompleteRowsAndMissingModeTagsThrow() {
         val bytes = stream()
         for (cut in bytes.indices) {
-            assertFailsWith<ImageDecodeException>("cut=$cut") { CcittFax.decode(bytes.copyOf(cut), 2, options()) }
+            assertFailsWith<ImageDecodeException>("cut=$cut") { CcittFax.decodeStrict(bytes.copyOf(cut), 2, options()) }
         }
-        assertFailsWith<ImageDecodeException> { CcittFax.decode(faxBits(eol + "1" + "000111"), 2, options(1)) }
-        assertFailsWith<ImageDecodeException> { CcittFax.decode(faxBits(eol), 2, options(1)) }
+        assertFailsWith<ImageDecodeException> { CcittFax.decodeStrict(faxBits(eol + "1" + "000111"), 2, options(1)) }
+        assertFailsWith<ImageDecodeException> { CcittFax.decodeStrict(faxBits(eol), 2, options(1)) }
     }
 
     @Test
     fun invalidRunLengthsAndUncompressedEscapesAreTypedFaults() {
         for (line in listOf("1" + "10100", "0" + "00110011000101")) {
-            assertFailsWith<ImageDecodeException> { CcittFax.decode(faxBits(eol + line), 2, options(1)) }
+            assertFailsWith<ImageDecodeException> { CcittFax.decodeStrict(faxBits(eol + line), 2, options(1)) }
         }
         // An extension cut off, and one that T.4 Table 4 does not define (only 111, uncompressed, is).
-        assertFailsWith<ImageDecodeException> { CcittFax.decode(faxBits(eol + "0" + "0000001"), 2, options(1)) }
-        assertFailsWith<ImageDecodeException> { CcittFax.decode(faxBits(eol + "0" + "0000001" + "001" + "1"), 2, options(1)) }
+        assertFailsWith<ImageDecodeException> { CcittFax.decodeStrict(faxBits(eol + "0" + "0000001"), 2, options(1)) }
+        assertFailsWith<ImageDecodeException> { CcittFax.decodeStrict(faxBits(eol + "0" + "0000001" + "001" + "1"), 2, options(1)) }
     }
 
     @Test
@@ -148,7 +148,7 @@ class CcittMixedTest {
         for (words in 1..5) {
             val data = stream() + faxBits((eol + "1").repeat(words))
             assertFailsWith<ImageDecodeException>("RTC words=$words") {
-                CcittFax.decode(data, 2, options(0, endOfBlock = true))
+                CcittFax.decodeStrict(data, 2, options(0, endOfBlock = true))
             }
         }
     }
@@ -163,7 +163,10 @@ class CcittMixedTest {
                 val at = random.nextInt(data.size)
                 data[at] = (data[at].toInt() xor (1 shl random.nextInt(8))).toByte()
             }
+            // Damage is no reason to throw but in the strict decode (#203).
             try { CcittFax.decode(data, 2, options()) }
+            catch (e: Throwable) { throw AssertionError("mixed mutation $iteration raised ${e::class.simpleName}", e) }
+            try { CcittFax.decodeStrict(data, 2, options()) }
             catch (_: ImageDecodeException) { }
             catch (e: Throwable) { throw AssertionError("mixed mutation $iteration raised ${e::class.simpleName}", e) }
         }

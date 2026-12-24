@@ -740,7 +740,7 @@ public object Jbig2Decoder {
             return decodeMmrRows(BitReader(data.copyOfRange(start, end)), w, h)
         }
 
-        /** The next [w] by [h] bitmap of [reader]. The G4 core ends early at a code it does not know, which is damage here. */
+        /** The next [w] by [h] bitmap of [reader]. */
         private fun decodeMmrRows(reader: BitReader, w: Int, h: Int): Bitmap {
             val packed = decodeGroup4(
                 reader,
@@ -748,10 +748,9 @@ public object Jbig2Decoder {
                     columns = w, rows = h, endOfBlock = false,
                     blackIs1 = true, encodedByteAlign = false, endOfLine = false,
                 ),
+                strict = true,
             )
             val bpr = (w + 7) / 8
-            val rows = packed.size / bpr
-            if (rows < h) throw ImageDecodeException("JBIG2: an MMR bitmap ends after $rows of $h rows")
             val bmp = Bitmap(w, h)
             for (y in 0 until h) {
                 for (x in 0 until w) {

@@ -233,3 +233,5 @@ refine its symbols and aggregate several instances into one (T.88 6.5.8.2), and 
 coding contexts that an earlier one kept (7.4.2.2). An immediate generic region may leave its length
 unknown and end with a row count (7.2.7). A generic region may use the extended template of T.88
 Amendment 2. `CcittFax` reads Group 3 and Group 4 data, the uncompressed mode of T.4 4.2.3 included.
+From damaged data `CcittFax.decode` gives the rows it can read: Group 4 data those above the damage,
+and Group 3 data with EOL codes also the rows after the next one. `CcittFax.decodeStrict` throws instead.

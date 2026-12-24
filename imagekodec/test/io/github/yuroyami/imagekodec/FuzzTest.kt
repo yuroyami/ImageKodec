@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.codec.CcittFax
+import io.github.yuroyami.imagekodec.codec.CcittOptions
 import io.github.yuroyami.imagekodec.codec.Jbig2Decoder
 import io.github.yuroyami.imagekodec.codec.JpegRepack
 import io.github.yuroyami.imagekodec.codec.JpxDecoder
@@ -504,6 +506,33 @@ class FuzzTest {
             }
             repeat(mutants * FuzzSettings.rounds) { run("$name mutant $it", damaged(data, it), globals) }
             if (globals != null) repeat(mutants / 2 * FuzzSettings.rounds) { run("$name dictionary mutant $it", data, damaged(globals, it)) }
+        }
+    }
+
+    /**
+     * A TIFF refuses damaged fax data, so the facade never goes on after damage. The public fax decoder
+     * does, and only a page past the pixel ceiling may make it throw, which these small ones are not (#203).
+     */
+    @Test
+    fun ccittMutantsNeverThrow() {
+        val rng = Rng(FuzzSettings.mix(0x7403_0203))
+        val page = ByteArray(24 * 8) { if (it % 5 == 0) (it * 37 xor it / 24 * 91).toByte() else 0 }
+        for (k in listOf(-1, 0, 4)) for (eol in if (k < 0) listOf(false) else listOf(false, true)) for (aligned in listOf(false, true)) {
+            fun options(rows: Int, endOfBlock: Boolean) = CcittOptions(64, rows, endOfBlock, blackIs1 = true, encodedByteAlign = aligned, endOfLine = eol)
+            val data = CcittFax.encode(page, k, options(24, endOfBlock = true))
+            val name = "ccitt k=$k eol=$eol aligned=$aligned"
+            fun run(label: String, stream: ByteArray, i: Int) {
+                if (!shard.takesNext()) return
+                withDeadline(label + FuzzSettings.replay, DEADLINE_MILLIS) {
+                    CcittFax.decode(stream, k, options(if (i % 2 == 0) 24 else 0, endOfBlock = i % 4 < 2))
+                }
+            }
+            for (cut in 0..data.size step maxOf(1, data.size / 100)) run("$name cut@$cut", data.copyOf(cut), cut)
+            repeat(400 * FuzzSettings.rounds) { i ->
+                val bytes = data.copyOf()
+                repeat(1 + rng.nextInt(8)) { bytes[rng.nextInt(bytes.size)] = (rng.next() and 0xFF).toByte() }
+                run("$name mutant $i", bytes, i)
+            }
         }
     }
 

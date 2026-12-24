@@ -26,17 +26,36 @@ public object CcittFax {
      * 1D/2D (Group 3, T.4). Positive values share the per-row mode-tag
      * interpretation specified by PDF; their numerical cadence is not enforced.
      *
+     * Damaged data gives the rows that could be read. In Group 4, and in Group 3 data without EOL
+     * codes, those are the rows before the damage. Group 3 data with EOL codes goes on at the next
+     * EOL, or in mixed coding at the next one-dimensional row after it, and each row lost before that
+     * repeats the row above it, or is white at the top of the page. The result can therefore hold
+     * fewer rows than [CcittOptions.rows]: its size over the bytes of a row says how many. Fax data
+     * has no checksum, so damage can also give wrong pixels, or a row too many or too few, that nothing
+     * shows. [decodeStrict] refuses damaged data instead.
+     *
      * @throws ImageDecodeException if [CcittOptions.columns] is outside 1 to 2^24, if
-     *   [CcittOptions.rows] is negative, the decoded image would pass 2^28 pixels,
-     *   or a Group 3 row is invalid or incomplete
+     *   [CcittOptions.rows] is negative, or if the decoded image would pass 2^28 pixels
      */
     @Throws(ImageDecodeException::class)
-    public fun decode(input: ByteArray, k: Int, options: CcittOptions): ByteArray {
+    public fun decode(input: ByteArray, k: Int, options: CcittOptions): ByteArray = decode(input, k, options, strict = false)
+
+    /**
+     * [decode] for a caller that must know about damage: it throws where [decode] would leave a row
+     * out or fill it in.
+     *
+     * @throws ImageDecodeException as [decode] does, and if a row is invalid or incomplete, or if the
+     *   data ends, other than at an end of block that [CcittOptions.endOfBlock] asks for, before
+     *   [CcittOptions.rows] rows
+     */
+    @Throws(ImageDecodeException::class)
+    public fun decodeStrict(input: ByteArray, k: Int, options: CcittOptions): ByteArray = decode(input, k, options, strict = true)
+
+    private fun decode(input: ByteArray, k: Int, options: CcittOptions, strict: Boolean): ByteArray {
         val reader = BitReader(input)
         return when {
-            k < 0 -> decodeGroup4(reader, options)
-            k == 0 -> decodeGroup3OneD(reader, options)
-            else -> decodeGroup3Mixed(reader, options)
+            k < 0 -> decodeGroup4(reader, options, strict)
+            else -> decodeGroup3(reader, options, mixed = k > 0, strict)
         }
     }
 
@@ -586,6 +605,19 @@ private class PackedRows(cols: Int, private val blackIs1: Boolean, declaredRows:
         rows++
     }
 
+    /** Adds the last row once more in place of a lost one, or a white row at the top of the page. */
+    fun repeatLast(cols: Int) {
+        if (rows == 0) {
+            val white = Changes(cols)
+            white.start()
+            return add(white.finish())
+        }
+        val base = rows * bytesPerRow
+        if (base + bytesPerRow > buffer.size) buffer = buffer.copyOf(maxOf(buffer.size * 2, base + bytesPerRow))
+        buffer.copyInto(buffer, base, base - bytesPerRow, base)
+        rows++
+    }
+
     fun result(): ByteArray = if (buffer.size == rows * bytesPerRow) buffer else buffer.copyOf(rows * bytesPerRow)
 }
 
@@ -633,9 +665,10 @@ private fun checkRoomForRow(rows: Int, cols: Int) {
 
 /**
  * Decode Group 4 (T.6) 2D-only encoding. Output is `rows × bytesPerRow`
- * bytes; rows are MSB-packed and zero-padded at the line end.
+ * bytes; rows are MSB-packed and zero-padded at the line end. Every row is coded against the one
+ * above it, so damage ends the page, or with [strict] throws.
  */
-internal fun decodeGroup4(reader: BitReader, opts: CcittOptions): ByteArray {
+internal fun decodeGroup4(reader: BitReader, opts: CcittOptions, strict: Boolean): ByteArray {
     checkGeometry(opts)
     val cols = opts.columns
     // Reference line: implicit all-white (a virtual change at column = cols).
@@ -650,10 +683,14 @@ internal fun decodeGroup4(reader: BitReader, opts: CcittOptions): ByteArray {
         // EOFB detection: two consecutive EOLs (T.6 §2.2.1). Each EOL is 12 bits.
         if (opts.endOfBlock && peekEofb(reader)) {
             reader.skipBits(24)
-            break
+            return output.result()
         }
         checkRoomForRow(row, cols)
-        if (!decodeOneG4Row(reader, reference, coding)) break
+        val fault = decodeOneG4Row(reader, reference, coding)
+        if (fault != null) {
+            if (strict) throw ImageDecodeException("CCITT: row $row $fault")
+            break
+        }
         output.add(coding)
         val decoded = coding
         coding = reference
@@ -661,6 +698,7 @@ internal fun decodeGroup4(reader: BitReader, opts: CcittOptions): ByteArray {
         row++
         if (opts.encodedByteAlign) reader.alignToByte()
     }
+    if (strict && row < opts.rows) throw ImageDecodeException("CCITT: decoded $row of ${opts.rows} rows")
     return output.result()
 }
 
@@ -670,8 +708,8 @@ private fun peekEofb(reader: BitReader): Boolean {
 }
 
 /**
- * Decode one Group 4 row into [coding] against [reference], the previous row, and return whether it
- * decoded. Both rows are lists of changing elements ([Changes]).
+ * Decode one Group 4 row into [coding] against [reference], the previous row, and return null, or
+ * what is wrong with it. [exact] also refuses runs past the row and undefined extensions. Both rows are lists of changing elements ([Changes]).
  *
  * The decoder walks `a0` (current position on coding line) left-to-right.
  * `b1` is the next changing element on the ref line to the right of `a0`
@@ -679,7 +717,7 @@ private fun peekEofb(reader: BitReader): Boolean {
  * `a0` never moves left, so neither does the index of the first reference
  * change right of it, and each row reads its reference changes once.
  */
-private fun decodeOneG4Row(reader: BitReader, reference: Changes, coding: Changes, strict: Boolean = false): Boolean {
+private fun decodeOneG4Row(reader: BitReader, reference: Changes, coding: Changes, exact: Boolean = false): String? {
     val cols = coding.cols
     val ref = reference.at
     coding.start()
@@ -689,7 +727,7 @@ private fun decodeOneG4Row(reader: BitReader, reference: Changes, coding: Change
     var next = 0     // the first reference change right of a0
 
     while (a0 < cols) {
-        if (safetyHops++ > cols * 4) return false  // pathological; bail
+        if (safetyHops++ > cols * 4) return "does not end"
 
         while (ref[next] <= a0) next++
         // A change at an even index turns the row black, so b1 has the parity of a0's colour.
@@ -707,11 +745,9 @@ private fun decodeOneG4Row(reader: BitReader, reference: Changes, coding: Change
             CcittFaxTables.MODE_HORIZONTAL -> {
                 val r1 = decodeRun(reader, a0Color == 0)
                 val r2 = decodeRun(reader, a0Color != 0)
-                if (r1 < 0 || r2 < 0) return false
+                if (r1 < 0 || r2 < 0) return "has an invalid run"
                 val start1 = maxOf(a0, 0)
-                if (strict && (r1 > cols - start1 || r2 > cols - start1 - r1)) {
-                    throw ImageDecodeException("CCITT: horizontal runs exceed $cols pixels")
-                }
+                if (exact && (r1 > cols - start1 || r2 > cols - start1 - r1)) return "has horizontal runs past $cols pixels"
                 val end1 = minOf(cols, start1 + r1)
                 coding.fill(end1, a0Color)
                 val end2 = minOf(cols, end1 + r2)
@@ -732,9 +768,7 @@ private fun decodeOneG4Row(reader: BitReader, reference: Changes, coding: Change
                     else -> -3
                 }
                 val a1 = b1 + offset
-                if (a1 < maxOf(a0, 0) || a1 > cols) {
-                    throw ImageDecodeException("CCITT: vertical code moves outside the remaining row")
-                }
+                if (a1 < maxOf(a0, 0) || a1 > cols) return "has a vertical code outside the remaining pixels"
                 coding.fill(a1, a0Color)
                 a0 = a1
                 a0Color = 1 - a0Color
@@ -745,89 +779,233 @@ private fun decodeOneG4Row(reader: BitReader, reference: Changes, coding: Change
                 if (reader.hasBits(3) && reader.peekBits(3) == 0b111) {
                     reader.skipBits(3)
                     val exit = readUncompressed(reader, coding, maxOf(a0, 0))
+                    if (exit < 0) return "is damaged in the uncompressed mode"
                     a0 = exit shr 1
                     a0Color = exit and 1
                     continue
                 }
-                if (strict) throw ImageDecodeException("CCITT: an undefined 2D extension")
+                if (exact) return "has an undefined 2D extension"
                 // Extension codes signal end-of-page-block or escape sequences.
                 // Treat as end of row: emit what we have.
                 coding.fill(cols, a0Color)
                 coding.finish()
-                return true
+                return null
             }
-            else -> return false
+            else -> return "has an undefined code"
         }
     }
     coding.finish()
-    return true
+    return null
 }
 
 /* ─── Group 3 1D decoder ──────────────────────────────────────────────────── */
 
-internal fun decodeGroup3OneD(reader: BitReader, opts: CcittOptions): ByteArray {
-    checkGeometry(opts)
-    val cols = opts.columns
-    val line = Changes(cols)
-    val output = PackedRows(cols, opts.blackIs1, opts.rows, reader.bitsLeft)
-    var rowIndex = 0
-
-    while (true) {
-        if (opts.rows > 0 && rowIndex >= opts.rows) break
-        if (reader.atEnd() || (opts.rows == 0 && reader.onlyBytePadding())) break
-        if (opts.encodedByteAlign) reader.alignToByte()
-        if (reader.atEnd()) break
-        // An EOL starts with at least eleven zeros; no run code has that prefix.
-        // Accept recognizable T.4 framing even without an EndOfLine hint.
-        if (opts.endOfLine || reader.peekBits(12) <= 1) consumeOptionalEol(reader)
-        checkRoomForRow(rowIndex, cols)
-        if (!decodeOneG3Row(reader, line, rowIndex, opts.rows == 0 && opts.endOfBlock)) return output.result()
-        output.add(line)
-        rowIndex++
-    }
-    if (opts.rows > 0 && rowIndex != opts.rows) {
-        throw ImageDecodeException("CCITT: decoded $rowIndex of ${opts.rows} rows")
-    }
-    return output.result()
-}
-
-/** T.4 EOL tags select a row decoder; PDF does not distinguish positive K values. */
-private fun decodeGroup3Mixed(reader: BitReader, opts: CcittOptions): ByteArray {
+/**
+ * Decode Group 3 (T.4), one-dimensional or [mixed]. In mixed data the tag bit after each EOL selects the
+ * coding of its row; PDF does not distinguish positive K values. A row that does not decode throws with
+ * [strict]; otherwise the decoder goes on at the next EOL.
+ */
+private fun decodeGroup3(reader: BitReader, opts: CcittOptions, mixed: Boolean, strict: Boolean): ByteArray {
     checkGeometry(opts)
     val cols = opts.columns
     var reference = Changes(cols).finish()
     var coding = Changes(cols)
     val output = PackedRows(cols, opts.blackIs1, opts.rows, reader.bitsLeft)
     var row = 0
+    var eolRead = false             // the EOL of the next row is already read
+    var eols = 0                    // the rows that had an EOL
+    var everyRowHasEol: Boolean? = null
+    var lost = false                // the row above was lost, so a row coded against it is lost as well
     while (true) {
-        if (!opts.endOfBlock && opts.rows > 0 && row >= opts.rows) break
-        if (reader.atEnd() || reader.onlyBytePadding()) break
-        if (opts.encodedByteAlign) reader.alignToByte()
-        if (reader.atEnd()) break
-        if (opts.endOfBlock && consumeMixedRtc(reader)) return output.result()
-        if (!consumeOptionalEol(reader) && opts.endOfLine) {
-            throw ImageDecodeException("CCITT: mixed row $row is missing its EOL")
+        if (opts.rows > 0 && row >= opts.rows && !(mixed && opts.endOfBlock)) break
+        if (!eolRead) {
+            if (reader.atEnd() || (mixed || opts.rows == 0) && reader.onlyBytePadding()) break
+            if (opts.encodedByteAlign) reader.alignToByte()
+            if (reader.atEnd()) break
+            if (mixed && opts.endOfBlock && consumeMixedRtc(reader)) return output.result()
         }
-        if (!reader.hasBits(1)) throw ImageDecodeException("CCITT: mixed row $row is missing its mode tag")
-        val oneDimensional = reader.readBit() == 1
+        // An EOL starts with at least eleven zeros; no run code has that prefix.
+        // Accept recognizable T.4 framing even without an EndOfLine hint.
+        val hadEol = eolRead || (mixed || opts.endOfLine || reader.peekBits(12) <= 1) && consumeOptionalEol(reader)
+        eolRead = false
         checkRoomForRow(row, cols)
-        val decoded = if (oneDimensional) decodeOneG3Row(reader, coding, row)
-            else decodeOneG4Row(reader, reference, coding, strict = true)
-        if (!decoded) throw ImageDecodeException("CCITT: mixed row $row is invalid or incomplete")
-        output.add(coding)
-        val previous = reference
-        reference = coding
-        coding = previous
-        row++
+        val start = reader.bitsConsumed
+        // What is left of a damaged row or EOL can read as a row, in mixed data easily, since a tag and
+        // the code 1 for an unchanged row are two bits. So a missing EOL is damage where rows have them,
+        // which one EOL at the top of the page does not show.
+        val missing = if (strict) mixed && opts.endOfLine && !hadEol else !hadEol && when {
+            row == 0 -> opts.endOfLine && !startsWithRow(reader, coding, mixed) && consumeDamagedEol(reader)
+            eols == 0 -> false
+            else -> everyRowHasEol ?: (eols > 1 || eolAhead(reader, coding, mixed)).also { everyRowHasEol = it }
+        }
+        if (hadEol) eols++
+        val fault = when {
+            missing -> "is missing its EOL"
+            !mixed -> decodeOneG3Row(reader, coding)
+            !reader.hasBits(1) -> "is missing its mode tag"
+            reader.readBit() == 1 -> decodeOneG3Row(reader, coding)
+            lost -> "is coded against a lost row"
+            else -> decodeOneG4Row(reader, reference, coding, exact = true)
+        }
+        if (fault == null) {
+            output.add(coding)
+            val previous = reference
+            reference = coding
+            coding = previous
+            lost = false
+            row++
+            continue
+        }
+        reader.rewindTo(start)
+        if (strict) {
+            // Two EOLs with nothing between them start the return to control.
+            if (!mixed && opts.rows == 0 && opts.endOfBlock && consumeOptionalEol(reader)) return output.result()
+            throw ImageDecodeException("CCITT: row $row $fault")
+        }
+        // Rows padded to a byte can hold eleven zeros without an EOL, so there it takes the caller's word.
+        if (eols == 0 && (opts.encodedByteAlign && !opts.endOfLine || !eolAhead(reader, coding, mixed))) break
+        val next = resume(reader, coding, hadEol, row == 0, mixed)
+        eolRead = next == Resume.EolRead
+        if (!eolRead) lost = true
+        if (next == Resume.LostRow || next == Resume.LostLastRow) {
+            output.repeatLast(cols)
+            row++
+        }
+        if (next == Resume.End || next == Resume.LostLastRow) break
     }
-    if (opts.rows > 0 && row < opts.rows) {
-        throw ImageDecodeException("CCITT: decoded $row of ${opts.rows} mixed rows")
-    }
+    if (strict && row < opts.rows) throw ImageDecodeException("CCITT: decoded $row of ${opts.rows} rows")
     return output.result()
 }
 
-/** Decode one 1D row into [line]; false only at an EOL that [allowEol] lets end the data. */
-private fun decodeOneG3Row(reader: BitReader, line: Changes, row: Int, allowEol: Boolean = false): Boolean {
+/* ─── Resuming Group 3 after damage ───────────────────────────────────────── */
+
+/** What to do after a Group 3 row that did not decode. */
+private enum class Resume {
+    /** The data has no more rows. */
+    End,
+
+    /** The row is lost, and the reader is at the EOL after it. */
+    LostRow,
+
+    /** The row is lost, and no EOL follows it. */
+    LostLastRow,
+
+    /** What did not decode was the rest of a row that seemed to end early. The reader is at the EOL after it. */
+    Rest,
+
+    /** What did not decode was a damaged EOL. The reader is past it, at the row it announces. */
+    EolRead,
+}
+
+/**
+ * Finds where to go on after the row that starts at the reader did not decode. [hadEol] says whether an
+ * EOL came right before it, and [first] whether it is the first row. [line] is overwritten. No run code or mode code can hold an
+ * EOL (T.4 4.1.2), so the next one ends the damage.
+ */
+private fun resume(reader: BitReader, line: Changes, hadEol: Boolean, first: Boolean, mixed: Boolean): Resume {
+    val start = reader.bitsConsumed
+    if (hadEol) {
+        if (atReturnToControl(reader, line, mixed)) return Resume.End
+        if (reader.atEnd() || reader.onlyBytePadding()) return Resume.End
+        return if (skipToEol(reader)) Resume.LostRow else Resume.LostLastRow
+    }
+    // The row above may have ended in the zeros of the EOL.
+    while (reader.bitsConsumed > 0 && start - reader.bitsConsumed < 11) {
+        reader.rewindBits(1)
+        if (reader.readBit() == 1) break
+        reader.rewindBits(1)
+    }
+    if (consumeOptionalEol(reader)) return Resume.EolRead
+    reader.rewindTo(start)
+    if (consumeDamagedEol(reader)) return Resume.EolRead
+    return if (!skipToEol(reader)) Resume.End else if (first) Resume.LostRow else Resume.Rest
+}
+
+/**
+ * Whether the reader, which is past an EOL, is in the return to control: three more EOLs follow with no row
+ * between them, or fewer up to the end of the data. Two are not enough, as one flipped bit can make an EOL
+ * of a row that starts with zeros. In [mixed] data each has the tag 1, since a row of the tag 0 and the code
+ * 1 leaves the same bits as an EOL with a tag. One of the tags or EOLs may be damaged, the EOL only where no
+ * row decodes, into [line], with an EOL after it. The reader does not move.
+ */
+private fun atReturnToControl(reader: BitReader, line: Changes, mixed: Boolean): Boolean {
+    val start = reader.bitsConsumed
+    var damaged = false
+    var found = true
+    for (i in 0..2) {
+        if (mixed && reader.hasBits(1) && reader.readBit() == 0) {
+            // The tag may have become the one of the EOL before it, and this zero is one of the next.
+            reader.rewindBits(1)
+            found = !damaged
+            damaged = true
+        }
+        if (i > 0 && (reader.atEnd() || reader.onlyBytePadding())) break
+        if (found && !consumeOptionalEol(reader)) {
+            found = !damaged && !rowThenEol(reader, line) && consumeDamagedEol(reader)
+            damaged = true
+        }
+        if (!found) break
+    }
+    reader.rewindTo(start)
+    return found
+}
+
+/** Whether a one-dimensional row that decodes, into [line], and an EOL are next. The reader does not move. */
+private fun rowThenEol(reader: BitReader, line: Changes): Boolean {
+    val start = reader.bitsConsumed
+    val found = decodeOneG3Row(reader, line) == null && consumeOptionalEol(reader)
+    reader.rewindTo(start)
+    return found
+}
+
+/** Whether another EOL with a row after it, so not a return to control, is ahead. The reader does not move. */
+private fun eolAhead(reader: BitReader, line: Changes, mixed: Boolean): Boolean {
+    val saved = reader.bitsConsumed
+    val found = skipToEol(reader) && consumeOptionalEol(reader) && !atReturnToControl(reader, line, mixed)
+    reader.rewindTo(saved)
+    return found
+}
+
+/**
+ * Whether a one-dimensional row starts at the reader, at the top of data that has no EOL there: one that
+ * decodes, into [line], and has the EOL of the next row after it if there is one. The codes of a row can
+ * look like a damaged EOL. The reader does not move.
+ */
+private fun startsWithRow(reader: BitReader, line: Changes, mixed: Boolean): Boolean {
+    val start = reader.bitsConsumed
+    val found = (!mixed || reader.hasBits(1) && reader.readBit() == 1) && decodeOneG3Row(reader, line) == null &&
+        (consumeOptionalEol(reader) || !eolAhead(reader, line, mixed))
+    reader.rewindTo(start)
+    return found
+}
+
+/** Reads the zeros and the one of an EOL in which one zero, or a fill bit close to it, has become a one. */
+private fun consumeDamagedEol(reader: BitReader): Boolean {
+    val saved = reader.bitsConsumed
+    for (ones in 0..1) {
+        while (reader.hasBits(1)) if (reader.readBit() == 1) break
+    }
+    if (reader.bitsConsumed - saved >= 12 && !reader.atEnd()) return true
+    reader.rewindTo(saved)
+    return false
+}
+
+/** Moves the reader to the zeros of the next EOL. False, at the end of the data, when there is none. */
+private fun skipToEol(reader: BitReader): Boolean {
+    var zeros = 0
+    while (reader.hasBits(1)) {
+        if (reader.readBit() == 0) { zeros++; continue }
+        if (zeros >= 11) {
+            reader.rewindBits(zeros + 1)
+            return true
+        }
+        zeros = 0
+    }
+    return false
+}
+
+/** Decode one 1D row into [line], and return null, or what is wrong with it. */
+private fun decodeOneG3Row(reader: BitReader, line: Changes): String? {
     val cols = line.cols
     line.start()
     var pos = 0
@@ -837,20 +1015,20 @@ private fun decodeOneG3Row(reader: BitReader, line: Changes, row: Int, allowEol:
         if (reader.hasBits(12) && reader.peekBits(12) == UNCOMPRESSED_1D) {
             reader.skipBits(12)
             val exit = readUncompressed(reader, line, pos)
+            if (exit < 0) return "is damaged in the uncompressed mode"
             pos = exit shr 1
             color = exit and 1
             continue
         }
         val run = decodeRun(reader, color == 0)
-        if (run == Int.MIN_VALUE && pos == 0 && allowEol) return false
-        if (run < 0) throw ImageDecodeException("CCITT: row $row ends after $pos of $cols pixels")
-        if (run > cols - pos) throw ImageDecodeException("CCITT: row $row run exceeds $cols pixels")
+        if (run < 0) return "ends after $pos of $cols pixels"
+        if (run > cols - pos) return "has a run past $cols pixels"
         line.fill(pos + run, color)
         pos += run
         color = 1 - color
     }
     line.finish()
-    return true
+    return null
 }
 
 /** The entrance to the uncompressed mode in one-dimensional coding (T.4 Table 5). */
@@ -861,29 +1039,30 @@ private const val UNCOMPRESSED_1D = 0b000000001111
  * code, painting [line] from column [from]. Each image pattern is n zeros and a one: n white pixels
  * then one black for n of 0 to 4, and five white pixels for n of 5. An exit code is n zeros, a one
  * and a bit T, for n of 6 to 10: n - 6 white pixels, then coding resumes in its own mode with the
- * colour T (0 white, 1 black) at the next pixel. Returns that column shifted left once, or'ed with T.
+ * colour T (0 white, 1 black) at the next pixel. Returns that column shifted left once, or'ed with T,
+ * or -1 where the data ends in the mode, has a code of more than ten zeros or passes the row.
  */
 private fun readUncompressed(reader: BitReader, line: Changes, from: Int): Int {
     val cols = line.cols
     var pos = from
-    fun paint(n: Int, color: Int) {
-        if (n > cols - pos) throw ImageDecodeException("CCITT: uncompressed pixels pass the $cols columns")
+    fun paint(n: Int, color: Int): Boolean {
+        if (n > cols - pos) return false
         line.fill(pos + n, color)
         pos += n
+        return true
     }
     while (true) {
         var zeros = 0
         while (true) {
-            if (!reader.hasBits(1)) throw ImageDecodeException("CCITT: the data ends in the uncompressed mode")
+            if (!reader.hasBits(1)) return -1
             if (reader.readBit() == 1) break
-            if (++zeros > 10) throw ImageDecodeException("CCITT: an invalid code in the uncompressed mode")
+            if (++zeros > 10) return -1
         }
         when {
-            zeros <= 4 -> { paint(zeros, 0); paint(1, 1) }
-            zeros == 5 -> paint(5, 0)
+            zeros <= 4 -> if (!paint(zeros, 0) || !paint(1, 1)) return -1
+            zeros == 5 -> if (!paint(5, 0)) return -1
             else -> {
-                paint(zeros - 6, 0)
-                if (!reader.hasBits(1)) throw ImageDecodeException("CCITT: the data ends in the uncompressed mode")
+                if (!paint(zeros - 6, 0) || !reader.hasBits(1)) return -1
                 return (pos shl 1) or reader.readBit()
             }
         }

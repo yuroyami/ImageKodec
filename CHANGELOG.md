@@ -40,6 +40,10 @@ reviewable in the diff.
 
 ### Changed
 
+- `CcittFax.decode` returns the rows it can read from damaged data, where it threw. Group 4 keeps the
+  rows above the damage. Group 3 with EOL codes goes on at the next EOL and repeats the last good row
+  in place of a lost one. `CcittFax.decodeStrict`, which is new, refuses such data as before. TIFF
+  files still refuse it (#203).
 - `Jbig2Decoder` takes about a third of the time for generic and refinement regions, and half the
   memory for a page that is one region (#265).
 - An animation decode now runs two checks instead of one: the frames it keeps must fit the memory

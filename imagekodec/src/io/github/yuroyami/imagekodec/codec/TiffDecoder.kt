@@ -1168,7 +1168,7 @@ internal object TiffDecoder {
             columns = width, rows = rows, endOfBlock = false,
             blackIs1 = true, encodedByteAlign = byteAligned, endOfLine = endOfLine,
         )
-        return CcittFax.decode(comp, k, opts)
+        return CcittFax.decodeStrict(comp, k, opts)
     }
 
     /** TIFF LZW (MSB-first codes with early change), decoded by ArchiveKodec. */
