@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec.compose
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.ContentScale
 import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.KiteAnimation
@@ -23,25 +25,26 @@ class DisplayDecoderTest {
     fun anAnimationInASmallSlotDecodesEachFrameAtTheSlotSize() {
         val shown = decodeForDisplay(gif, Int.MAX_VALUE, DrawBounds(32, 32, ContentScale.Fit)) {}
         assertTrue(shown.reduced, "the frames should be smaller than the image")
-        assertEquals(3, shown.animation.frames.size)
-        assertEquals(32 to 32, shown.animation.width to shown.animation.height)
-        for (frame in shown.animation.frames) assertEquals(32 to 32, frame.bitmap.width to frame.bitmap.height)
+        assertEquals(3, shown.frames.frameCount)
+        assertEquals(32 to 32, shown.frames.width to shown.frames.height)
+        assertEquals(3, shown.frames.ready, "every frame is ready to draw")
+        for (i in 0 until 3) assertEquals(32 to 32, shown.frames[i]?.let { it.width to it.height })
         // The scaled frames keep their colours.
-        assertEquals(0xFF0000FF.toInt(), shown.animation.frames[1].bitmap.argb[16 * 32 + 16])
+        assertEquals(Color.Blue, shown.frames[1]!!.toPixelMap()[16, 16])
     }
 
     @Test
     fun anAnimationInALargeSlotDecodesAtFullSize() {
         val shown = decodeForDisplay(gif, Int.MAX_VALUE, DrawBounds(200, 200, ContentScale.Fit)) {}
         assertFalse(shown.reduced)
-        assertEquals(96 to 96, shown.animation.width to shown.animation.height)
+        assertEquals(96 to 96, shown.frames.width to shown.frames.height)
     }
 
     @Test
     fun aPinnedAnimationInASmallSlotDecodesOneScaledFrame() {
         val shown = decodeForDisplay(gif, 1, DrawBounds(32, 32, ContentScale.Fit)) {}
         assertTrue(shown.reduced)
-        assertEquals(1, shown.animation.frames.size)
-        assertEquals(32, shown.animation.frames[0].bitmap.width)
+        assertEquals(1, shown.frames.frameCount)
+        assertEquals(32, shown.frames[0]?.width)
     }
 }

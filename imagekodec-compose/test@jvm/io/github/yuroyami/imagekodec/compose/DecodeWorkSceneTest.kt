@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
+import io.github.yuroyami.imagekodec.ColorTarget
 import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.KiteAnimation
@@ -29,13 +30,11 @@ import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -185,7 +184,7 @@ class DecodeWorkSceneTest {
         ImageComposeScene(width = 64, height = 64) {
             FramePlayer(
                 frames = remember {
-                    KiteAnimationBitmaps(animation, convert = { threads += Thread.currentThread(); it.toPreparedImageBitmap() })
+                    KiteAnimationBitmaps(animation, convert = { threads += Thread.currentThread(); it.toImageBitmap() })
                 },
                 contentDescription = null,
                 modifier = Modifier.size(64.dp),
@@ -236,25 +235,24 @@ class DecodeWorkSceneTest {
     }
 
     @Test
-    fun aStillOnScreenDoesNotKeepItsDecodedPixels() {
+    fun anImageOnScreenDoesNotKeepItsDecodedPixels() {
         // 300 by 300 is past the 65,536 pixels that may convert in composition.
         val still = ImageKodec.encodeBmp(solid(300, red))
         val pinned = ImageKodec.encodeGif(KiteAnimation(300, 300, List(2) { KiteFrame(solid(300, red), 100, 10) }, 0))
-        for (data in listOf(still, pinned)) {
-            val pixels = AtomicReference<WeakReference<KiteBitmap>>()
-            val decode: AnimationDecoder = { bytes, maxFrames, bounds, check ->
-                decodeForDisplay(bytes, maxFrames, bounds, check).also { pixels.set(WeakReference(it.animation.frames[0].bitmap)) }
-            }
+        for ((data, animate) in listOf(still to false, pinned to false, pinned to true)) {
+            val pixels = Collections.synchronizedList(ArrayList<WeakReference<KiteBitmap>>())
+            val decode = displayDecoder(ColorTarget.Srgb(), convert = { pixels += WeakReference(it); it.toImageBitmap() })
             ImageComposeScene(width = 64, height = 64) {
-                Decoded(data, animate = false, decode = decode)
+                Decoded(data, animate = animate, decode = decode)
             }.use { scene ->
                 scene.renderUntil(what = "the image") { it.red > 0.5f }
                 repeat(50) {
-                    if (pixels.get().get() == null) return@repeat
+                    if (pixels.all { it.get() == null }) return@repeat
                     System.gc()
                     Thread.sleep(10)
                 }
-                assertNull(pixels.get().get(), "the decoded pixels stayed beside the bitmap that draws")
+                assertEquals(if (animate) 2 else 1, pixels.size)
+                assertTrue(pixels.all { it.get() == null }, "the decoded pixels stayed beside the bitmaps that draw")
                 assertTrue(scene.pixel().red > 0.5f)
             }
         }

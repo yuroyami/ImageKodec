@@ -171,10 +171,10 @@ class KiteImageFactoryClaimTest {
         val registered = ImageLoader.Builder(context).components { add(KiteImageDecoder.Factory()) }.build()
         try {
             fun load(loader: ImageLoader) = assertIs<SuccessResult>(runBlocking {
-                loader.execute(ImageRequest.Builder(context).data(bytes).build())
+                loader.execute(ImageRequest.Builder(context).data(bytes).decodedAnimation().build())
             })
             val reference = assertIs<BitmapImage>(load(stock).image)
-            val result = assertIs<KiteAnimationImage>(load(registered).image)
+            val result = assertIs<KiteAnimationImage.Decoded>(load(registered).image)
             assertEquals(1 to 1, result.width to result.height)
             assertEquals(listOf(100, 200), result.animation.frames.map { it.delayMillis })
             assertEquals(0xffff0000.toInt(), reference.bitmap.getColor(0, 0))
@@ -217,13 +217,13 @@ class KiteImageFactoryClaimTest {
         val loader = ImageLoader.Builder(context).components { add(KiteImageDecoder.Factory()) }.build()
         try {
             fun load(bytes: ByteArray) = assertIs<SuccessResult>(runBlocking {
-                loader.execute(ImageRequest.Builder(context).data(bytes).build())
+                loader.execute(ImageRequest.Builder(context).data(bytes).decodedAnimation().build())
             }).image
             val still = assertIs<BitmapImage>(load(jxlStill))
             val want = ImageKodec.decode(jxlStill)
             assertEquals(20 to 12, still.width to still.height)
             for ((x, y) in listOf(0 to 0, 7 to 3, 19 to 11)) assertEquals(want[x, y], still.bitmap.getColor(x, y), "pixel $x, $y")
-            val moving = assertIs<KiteAnimationImage>(load(jxlAnimation))
+            val moving = assertIs<KiteAnimationImage.Decoded>(load(jxlAnimation))
             assertEquals(16 to 12, moving.width to moving.height)
             assertEquals(listOf(40, 120, 300), moving.animation.frames.map { it.delayMillis })
         } finally { loader.shutdown() }
@@ -238,9 +238,9 @@ class KiteImageFactoryClaimTest {
         val loader = ImageLoader.Builder(context).components { add(KiteImageDecoder.Factory()) }.build()
         try {
             val result = assertIs<SuccessResult>(runBlocking {
-                loader.execute(ImageRequest.Builder(context).data(bytes).build())
+                loader.execute(ImageRequest.Builder(context).data(bytes).decodedAnimation().build())
             })
-            val image = assertIs<KiteAnimationImage>(result.image)
+            val image = assertIs<KiteAnimationImage.Decoded>(result.image)
             assertEquals(1 to 1, image.width to image.height)
             assertEquals(0L, image.animation.loopCount)
             assertEquals(listOf(100, 100), image.animation.frames.map { it.delayMillis })
@@ -291,7 +291,7 @@ class KiteImageFactoryClaimTest {
     fun aGifCutInsideAColourTablePlaysThroughThePipeline() {
         val bytes = gifWithLocalPalettes(65_536 - 100)
         assertNull(ImageKodec.probeOrNull(bytes.copyOf(65_536)), "the peek of this file should not probe")
-        val image = assertIs<KiteAnimationImage>(load(bytes))
+        val image = assertIs<KiteAnimationImage.Decoded>(load(bytes))
         assertEquals(3, image.animation.frames.size)
     }
 
@@ -327,7 +327,7 @@ class KiteImageFactoryClaimTest {
     private fun load(bytes: ByteArray): coil3.Image {
         val loader = ImageLoader.Builder(context).components { add(KiteImageDecoder.Factory()) }.build()
         return try {
-            assertIs<SuccessResult>(runBlocking { loader.execute(ImageRequest.Builder(context).data(bytes).build()) }).image
+            assertIs<SuccessResult>(runBlocking { loader.execute(ImageRequest.Builder(context).data(bytes).decodedAnimation().build()) }).image
         } finally {
             loader.shutdown()
         }

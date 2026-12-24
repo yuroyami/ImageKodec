@@ -6,23 +6,6 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.yuroyami:imagekodec-coil>
-final class io.github.yuroyami.imagekodec.coil/KiteAnimationImage : coil3/Image { // io.github.yuroyami.imagekodec.coil/KiteAnimationImage|null[0]
-    constructor <init>(io.github.yuroyami.imagekodec/KiteAnimation, kotlin/Boolean = ...) // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.<init>|<init>(io.github.yuroyami.imagekodec.KiteAnimation;kotlin.Boolean){}[0]
-
-    final val animation // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.animation|{}animation[0]
-        final fun <get-animation>(): io.github.yuroyami.imagekodec/KiteAnimation // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.animation.<get-animation>|<get-animation>(){}[0]
-    final val height // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.height|{}height[0]
-        final fun <get-height>(): kotlin/Int // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.height.<get-height>|<get-height>(){}[0]
-    final val shareable // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.shareable|{}shareable[0]
-        final fun <get-shareable>(): kotlin/Boolean // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.shareable.<get-shareable>|<get-shareable>(){}[0]
-    final val size // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.size|{}size[0]
-        final fun <get-size>(): kotlin/Long // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.size.<get-size>|<get-size>(){}[0]
-    final val width // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.width|{}width[0]
-        final fun <get-width>(): kotlin/Int // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.width.<get-width>|<get-width>(){}[0]
-
-    final fun draw(org.jetbrains.skia/Canvas) // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.draw|draw(org.jetbrains.skia.Canvas){}[0]
-}
-
 final class io.github.yuroyami.imagekodec.coil/KiteImageDecoder : coil3.decode/Decoder { // io.github.yuroyami.imagekodec.coil/KiteImageDecoder|null[0]
     constructor <init>(coil3.decode/ImageSource, coil3.request/Options, kotlin/Long = ..., io.github.yuroyami.imagekodec/ColorTarget = ...) // io.github.yuroyami.imagekodec.coil/KiteImageDecoder.<init>|<init>(coil3.decode.ImageSource;coil3.request.Options;kotlin.Long;io.github.yuroyami.imagekodec.ColorTarget){}[0]
 
@@ -42,7 +25,60 @@ final class io.github.yuroyami.imagekodec.coil/KiteImageDecoder : coil3.decode/D
     }
 }
 
+sealed class io.github.yuroyami.imagekodec.coil/KiteAnimationImage : coil3/Image { // io.github.yuroyami.imagekodec.coil/KiteAnimationImage|null[0]
+    abstract val delaysMillis // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.delaysMillis|{}delaysMillis[0]
+        abstract fun <get-delaysMillis>(): kotlin.collections/List<kotlin/Int> // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.delaysMillis.<get-delaysMillis>|<get-delaysMillis>(){}[0]
+    abstract val loopCount // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.loopCount|{}loopCount[0]
+        abstract fun <get-loopCount>(): kotlin/Long // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.loopCount.<get-loopCount>|<get-loopCount>(){}[0]
+    final val frameCount // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.frameCount|{}frameCount[0]
+        final fun <get-frameCount>(): kotlin/Int // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.frameCount.<get-frameCount>|<get-frameCount>(){}[0]
+
+    final fun draw(org.jetbrains.skia/Canvas) // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.draw|draw(org.jetbrains.skia.Canvas){}[0]
+
+    final class Decoded : io.github.yuroyami.imagekodec.coil/KiteAnimationImage { // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded|null[0]
+        constructor <init>(io.github.yuroyami.imagekodec/KiteAnimation, kotlin/Boolean = ...) // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.<init>|<init>(io.github.yuroyami.imagekodec.KiteAnimation;kotlin.Boolean){}[0]
+
+        final val animation // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.animation|{}animation[0]
+            final fun <get-animation>(): io.github.yuroyami.imagekodec/KiteAnimation // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.animation.<get-animation>|<get-animation>(){}[0]
+        final val delaysMillis // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.delaysMillis|{}delaysMillis[0]
+            final fun <get-delaysMillis>(): kotlin.collections/List<kotlin/Int> // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.delaysMillis.<get-delaysMillis>|<get-delaysMillis>(){}[0]
+        final val height // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.height|{}height[0]
+            final fun <get-height>(): kotlin/Int // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.height.<get-height>|<get-height>(){}[0]
+        final val loopCount // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.loopCount|{}loopCount[0]
+            final fun <get-loopCount>(): kotlin/Long // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.loopCount.<get-loopCount>|<get-loopCount>(){}[0]
+        final val shareable // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.shareable|{}shareable[0]
+            final fun <get-shareable>(): kotlin/Boolean // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.shareable.<get-shareable>|<get-shareable>(){}[0]
+        final val size // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.size|{}size[0]
+            final fun <get-size>(): kotlin/Long // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.size.<get-size>|<get-size>(){}[0]
+        final val width // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.width|{}width[0]
+            final fun <get-width>(): kotlin/Int // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Decoded.width.<get-width>|<get-width>(){}[0]
+    }
+
+    final class Display : io.github.yuroyami.imagekodec.coil/KiteAnimationImage { // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display|null[0]
+        final val delaysMillis // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display.delaysMillis|{}delaysMillis[0]
+            final fun <get-delaysMillis>(): kotlin.collections/List<kotlin/Int> // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display.delaysMillis.<get-delaysMillis>|<get-delaysMillis>(){}[0]
+        final val frames // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display.frames|{}frames[0]
+            final fun <get-frames>(): kotlin.collections/List<androidx.compose.ui.graphics/ImageBitmap> // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display.frames.<get-frames>|<get-frames>(){}[0]
+        final val height // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display.height|{}height[0]
+            final fun <get-height>(): kotlin/Int // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display.height.<get-height>|<get-height>(){}[0]
+        final val loopCount // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display.loopCount|{}loopCount[0]
+            final fun <get-loopCount>(): kotlin/Long // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display.loopCount.<get-loopCount>|<get-loopCount>(){}[0]
+        final val shareable // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display.shareable|{}shareable[0]
+            final fun <get-shareable>(): kotlin/Boolean // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display.shareable.<get-shareable>|<get-shareable>(){}[0]
+        final val size // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display.size|{}size[0]
+            final fun <get-size>(): kotlin/Long // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display.size.<get-size>|<get-size>(){}[0]
+        final val width // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display.width|{}width[0]
+            final fun <get-width>(): kotlin/Int // io.github.yuroyami.imagekodec.coil/KiteAnimationImage.Display.width.<get-width>|<get-width>(){}[0]
+    }
+}
+
+final val io.github.yuroyami.imagekodec.coil/decodedAnimation // io.github.yuroyami.imagekodec.coil/decodedAnimation|@coil3.request.ImageRequest{}decodedAnimation[0]
+    final fun (coil3.request/ImageRequest).<get-decodedAnimation>(): kotlin/Boolean // io.github.yuroyami.imagekodec.coil/decodedAnimation.<get-decodedAnimation>|<get-decodedAnimation>@coil3.request.ImageRequest(){}[0]
+final val io.github.yuroyami.imagekodec.coil/decodedAnimation // io.github.yuroyami.imagekodec.coil/decodedAnimation|@coil3.request.Options{}decodedAnimation[0]
+    final fun (coil3.request/Options).<get-decodedAnimation>(): kotlin/Boolean // io.github.yuroyami.imagekodec.coil/decodedAnimation.<get-decodedAnimation>|<get-decodedAnimation>@coil3.request.Options(){}[0]
 final val io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteAnimationImage$stableprop // io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteAnimationImage$stableprop|#static{}io_github_yuroyami_imagekodec_coil_KiteAnimationImage$stableprop[0]
+final val io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteAnimationImage_Decoded$stableprop // io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteAnimationImage_Decoded$stableprop|#static{}io_github_yuroyami_imagekodec_coil_KiteAnimationImage_Decoded$stableprop[0]
+final val io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteAnimationImage_Display$stableprop // io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteAnimationImage_Display$stableprop|#static{}io_github_yuroyami_imagekodec_coil_KiteAnimationImage_Display$stableprop[0]
 final val io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteImageDecoder$stableprop // io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteImageDecoder$stableprop|#static{}io_github_yuroyami_imagekodec_coil_KiteImageDecoder$stableprop[0]
 final val io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteImageDecoder_Factory$stableprop // io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteImageDecoder_Factory$stableprop|#static{}io_github_yuroyami_imagekodec_coil_KiteImageDecoder_Factory$stableprop[0]
 final val io.github.yuroyami.imagekodec.coil/maxFrames // io.github.yuroyami.imagekodec.coil/maxFrames|@coil3.request.ImageRequest{}maxFrames[0]
@@ -50,10 +86,14 @@ final val io.github.yuroyami.imagekodec.coil/maxFrames // io.github.yuroyami.ima
 final val io.github.yuroyami.imagekodec.coil/maxFrames // io.github.yuroyami.imagekodec.coil/maxFrames|@coil3.request.Options{}maxFrames[0]
     final fun (coil3.request/Options).<get-maxFrames>(): kotlin/Int // io.github.yuroyami.imagekodec.coil/maxFrames.<get-maxFrames>|<get-maxFrames>@coil3.request.Options(){}[0]
 
+final fun (coil3.request/ImageRequest.Builder).io.github.yuroyami.imagekodec.coil/decodedAnimation(kotlin/Boolean = ...): coil3.request/ImageRequest.Builder // io.github.yuroyami.imagekodec.coil/decodedAnimation|decodedAnimation@coil3.request.ImageRequest.Builder(kotlin.Boolean){}[0]
 final fun (coil3.request/ImageRequest.Builder).io.github.yuroyami.imagekodec.coil/maxFrames(kotlin/Int): coil3.request/ImageRequest.Builder // io.github.yuroyami.imagekodec.coil/maxFrames|maxFrames@coil3.request.ImageRequest.Builder(kotlin.Int){}[0]
+final fun (coil3/Extras.Builder).io.github.yuroyami.imagekodec.coil/decodedAnimation(kotlin/Boolean = ...): coil3/Extras.Builder // io.github.yuroyami.imagekodec.coil/decodedAnimation|decodedAnimation@coil3.Extras.Builder(kotlin.Boolean){}[0]
 final fun (coil3/Extras.Builder).io.github.yuroyami.imagekodec.coil/maxFrames(kotlin/Int): coil3/Extras.Builder // io.github.yuroyami.imagekodec.coil/maxFrames|maxFrames@coil3.Extras.Builder(kotlin.Int){}[0]
 final fun io.github.yuroyami.imagekodec.coil/KiteAsyncImage(kotlin/Any?, kotlin/String?, androidx.compose.ui/Modifier?, coil3/ImageLoader?, androidx.compose.ui/Alignment?, androidx.compose.ui.layout/ContentScale?, kotlin/Float, androidx.compose.ui.graphics/ColorFilter?, androidx.compose.ui.graphics/FilterQuality, kotlin/Boolean, androidx.compose.ui.graphics.painter/Painter?, androidx.compose.ui.graphics.painter/Painter?, kotlin/Function1<coil3.request/SuccessResult, kotlin/Unit>?, kotlin/Function1<coil3.request/ErrorResult, kotlin/Unit>?, androidx.compose.runtime/Composer?, kotlin/Int, kotlin/Int, kotlin/Int) // io.github.yuroyami.imagekodec.coil/KiteAsyncImage|KiteAsyncImage(kotlin.Any?;kotlin.String?;androidx.compose.ui.Modifier?;coil3.ImageLoader?;androidx.compose.ui.Alignment?;androidx.compose.ui.layout.ContentScale?;kotlin.Float;androidx.compose.ui.graphics.ColorFilter?;androidx.compose.ui.graphics.FilterQuality;kotlin.Boolean;androidx.compose.ui.graphics.painter.Painter?;androidx.compose.ui.graphics.painter.Painter?;kotlin.Function1<coil3.request.SuccessResult,kotlin.Unit>?;kotlin.Function1<coil3.request.ErrorResult,kotlin.Unit>?;androidx.compose.runtime.Composer?;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
 final fun io.github.yuroyami.imagekodec.coil/KiteAsyncImage(kotlin/Any?, kotlin/String?, androidx.compose.ui/Modifier?, coil3/ImageLoader?, androidx.compose.ui/Alignment?, androidx.compose.ui.layout/ContentScale?, kotlin/Float, androidx.compose.ui.graphics/ColorFilter?, androidx.compose.ui.graphics/FilterQuality?, kotlin/Boolean, androidx.compose.ui.graphics.painter/Painter?, androidx.compose.ui.graphics.painter/Painter?, kotlin/Function1<coil3.request/SuccessResult, kotlin/Unit>?, kotlin/Function1<coil3.request/ErrorResult, kotlin/Unit>?, androidx.compose.runtime/Composer?, kotlin/Int, kotlin/Int, kotlin/Int) // io.github.yuroyami.imagekodec.coil/KiteAsyncImage|KiteAsyncImage(kotlin.Any?;kotlin.String?;androidx.compose.ui.Modifier?;coil3.ImageLoader?;androidx.compose.ui.Alignment?;androidx.compose.ui.layout.ContentScale?;kotlin.Float;androidx.compose.ui.graphics.ColorFilter?;androidx.compose.ui.graphics.FilterQuality?;kotlin.Boolean;androidx.compose.ui.graphics.painter.Painter?;androidx.compose.ui.graphics.painter.Painter?;kotlin.Function1<coil3.request.SuccessResult,kotlin.Unit>?;kotlin.Function1<coil3.request.ErrorResult,kotlin.Unit>?;androidx.compose.runtime.Composer?;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
 final fun io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteAnimationImage$stableprop_getter(): kotlin/Int // io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteAnimationImage$stableprop_getter|io_github_yuroyami_imagekodec_coil_KiteAnimationImage$stableprop_getter(){}[0]
+final fun io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteAnimationImage_Decoded$stableprop_getter(): kotlin/Int // io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteAnimationImage_Decoded$stableprop_getter|io_github_yuroyami_imagekodec_coil_KiteAnimationImage_Decoded$stableprop_getter(){}[0]
+final fun io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteAnimationImage_Display$stableprop_getter(): kotlin/Int // io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteAnimationImage_Display$stableprop_getter|io_github_yuroyami_imagekodec_coil_KiteAnimationImage_Display$stableprop_getter(){}[0]
 final fun io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteImageDecoder$stableprop_getter(): kotlin/Int // io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteImageDecoder$stableprop_getter|io_github_yuroyami_imagekodec_coil_KiteImageDecoder$stableprop_getter(){}[0]
 final fun io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteImageDecoder_Factory$stableprop_getter(): kotlin/Int // io.github.yuroyami.imagekodec.coil/io_github_yuroyami_imagekodec_coil_KiteImageDecoder_Factory$stableprop_getter|io_github_yuroyami_imagekodec_coil_KiteImageDecoder_Factory$stableprop_getter(){}[0]

@@ -39,6 +39,8 @@ import kotlinx.coroutines.delay
  * frame of a 120 Hz screen. Honors per-frame delays, the NETSCAPE loop count
  * (0 = forever), and holds the last frame once a finite loop completes.
  *
+ * The player asks for the upload of each frame to the GPU while the frame before it is up.
+ *
  * Frames convert to [ImageBitmap] on `Dispatchers.Default`, in order and ahead of
  * playback, once each per call, so the thread that draws never pays for the copy.
  * Several players of one animation share their conversions through the overload that
@@ -77,7 +79,8 @@ public fun KiteAnimatedImage(
 
 /**
  * Play the frames of [bitmaps], as the overload that takes a [KiteAnimation] does. Players
- * that share one [KiteAnimationBitmaps] convert each frame once between them.
+ * that share one [KiteAnimationBitmaps] convert each frame once between them, and bitmaps
+ * that were ready from the start never convert.
  */
 @Composable
 public fun KiteAnimatedImage(
@@ -170,6 +173,7 @@ internal suspend fun play(frames: KiteAnimationBitmaps, show: (Int) -> Unit) {
     val loopMillis = acc
     val sleep: suspend (Long) -> Unit = currentCoroutineContext()[PlaybackDelay]?.sleep ?: { delay(it) }
 
+    var prepared = 0
     val startNanos = withFrameNanos { it }
     while (true) {
         // Time left until the shown frame ends, or 0 to look again at the next display frame.
@@ -191,6 +195,9 @@ internal suspend fun play(frames: KiteAnimationBitmaps, show: (Int) -> Unit) {
             }
             val shown = minOf(due, frames.ready - 1)
             show(shown)   // same value writes don't recompose
+            // On Android this starts the upload on the render thread, so the switch does not wait for it.
+            val next = (shown + 1) % frames.frameCount
+            if (!holding && next != prepared) frames[next]?.let { it.prepareToDraw(); prepared = next }
             // A frame still converting can become ready at any display frame.
             if (shown != due) leftMillis = 0L
             holding && shown == due

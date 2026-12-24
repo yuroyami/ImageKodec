@@ -38,9 +38,10 @@ it has. `ContentScale.None` decodes the full size, and so does a PNG, as before.
 
 The decode stops once the composable leaves composition: a still at the decoder's next step, such
 as a row of JPEG blocks or a HEIC tile, and an animation at the next frame. A list scrolled past
-large images does not keep decoding them. Frames become `ImageBitmap`s on `Dispatchers.Default` too, ahead of playback,
-so the thread that draws never copies a frame. The composable holds its layout slot and draws
-nothing until the first frame is ready.
+large images does not keep decoding them. Each frame becomes an `ImageBitmap` on
+`Dispatchers.Default` too, as soon as it is decoded, and its decoded pixels go. So the thread that
+draws never copies a frame, and an animation holds each frame once. The composable holds its layout
+slot and draws nothing until the decode ends.
 
 Every failure of the decode reaches `onError`. One that is not an `ImageDecodeException`, such as an
 image that does not fit in memory, arrives as the cause of one. Kotlin/Native cannot catch a failed
@@ -64,9 +65,11 @@ Four more declarations are public, for code that runs its own decode:
 - an overload of `KiteImage` that takes a `KiteBitmap`
 - `KiteAnimatedImage`, which takes a `KiteAnimation` or a `KiteAnimationBitmaps`
 - `KiteBitmap.toImageBitmap()`
-- `KiteAnimationBitmaps`, the converted frames of one animation. Players that share one instance
-  convert each frame once. When the last of them leaves the composition, every frame but the first
-  is dropped.
+- `KiteAnimationBitmaps`, the converted frames of one animation, for players that share them. Give it
+  bitmaps that are ready, with their delays and the play count, and it holds them as they are. That
+  is the form for an app that converts frames as `ImageKodec.decodeAnimationFrames` hands them out.
+  Give it a `KiteAnimation`, and it converts each frame once while a player shows it. When the last
+  player leaves the composition, it drops every frame but the first.
 
 ## Use it with Coil
 
@@ -131,8 +134,18 @@ larger animation decodes again from the disk cache instead of evicting everythin
 An image that is already in the memory cache draws in the first frame of `KiteAsyncImage`, with no
 placeholder frame before it. To find it, `KiteAsyncImage` runs the mappers and keyers of the loader
 in composition, on the thread that composes, so keep them fast. A request with a `memoryCacheKey`
-skips them. Every `KiteAsyncImage` that shows one cached animation shares one set
-of converted frames. The cache counts the decoded frames and one converted frame.
+skips them.
+
+An animated result is a `KiteAnimationImage.Display`. Its `frames` are bitmaps that are ready to
+draw, and each frame exists once: the decoder converts it as soon as it is decoded and lets the
+decoded pixels go. Every `KiteAsyncImage` that shows a cached animation draws the same bitmaps, and
+the cache counts exactly their bytes. The `AsyncImage` of Coil draws the first frame. A screen that
+never plays its animations should ask for `maxFrames(1)`, so that it holds one frame of each.
+
+`ImageRequest.Builder.decodedAnimation()` asks for the decoded pixels instead. The result is then a
+`KiteAnimationImage.Decoded` with the `KiteAnimation`, under a memory cache entry of its own. Its
+frames exist twice while it plays. A `Decoder.Factory` that wraps `KiteImageDecoder` asks for it with
+`Extras.Builder.decodedAnimation()` on the options.
 
 `ImageRequest.Builder.maxFrames(n)` decodes at most `n` frames of an animation, and `maxFrames(1)`
 returns its first frame as a still. The count is part of the memory cache key, so a still never
@@ -155,6 +168,6 @@ KiteImageDecoder.Factory().create(result, fewer, imageLoader)
 `Scale.FILL`. A size and a scale set on the request take precedence. The decoder follows the sizing
 rules of Coil, including one defined side and `maxBitmapSize`. It box-filters still images and
 every animation frame to those dimensions, and it never upscales. An animation goes through
-`ImageKodec.decodeAnimationDownscaledTo`, so its full-size frames never all exist at once. A still goes through
+`ImageKodec.decodeAnimationFrames`, so its full-size frames never all exist at once. A still goes through
 `ImageKodec.decodeDownscaledTo` at that size, so a JPEG, JPEG 2000, JPEG XR or HEIC or AVIF grid
 reduces while it decodes, and a cancelled request stops it at the decoder's next step.

@@ -1,10 +1,39 @@
-public final class io/github/yuroyami/imagekodec/coil/KiteAnimationImage : coil3/Image {
+public final class io/github/yuroyami/imagekodec/coil/DecodedAnimationKt {
+	public static final fun decodedAnimation (Lcoil3/Extras$Builder;Z)Lcoil3/Extras$Builder;
+	public static final fun decodedAnimation (Lcoil3/request/ImageRequest$Builder;Z)Lcoil3/request/ImageRequest$Builder;
+	public static synthetic fun decodedAnimation$default (Lcoil3/Extras$Builder;ZILjava/lang/Object;)Lcoil3/Extras$Builder;
+	public static synthetic fun decodedAnimation$default (Lcoil3/request/ImageRequest$Builder;ZILjava/lang/Object;)Lcoil3/request/ImageRequest$Builder;
+	public static final fun getDecodedAnimation (Lcoil3/request/ImageRequest;)Z
+	public static final fun getDecodedAnimation (Lcoil3/request/Options;)Z
+}
+
+public abstract class io/github/yuroyami/imagekodec/coil/KiteAnimationImage : coil3/Image {
+	public static final field $stable I
+	public final fun draw (Lorg/jetbrains/skia/Canvas;)V
+	public abstract fun getDelaysMillis ()Ljava/util/List;
+	public final fun getFrameCount ()I
+	public abstract fun getLoopCount ()J
+}
+
+public final class io/github/yuroyami/imagekodec/coil/KiteAnimationImage$Decoded : io/github/yuroyami/imagekodec/coil/KiteAnimationImage {
 	public static final field $stable I
 	public fun <init> (Lio/github/yuroyami/imagekodec/KiteAnimation;Z)V
 	public synthetic fun <init> (Lio/github/yuroyami/imagekodec/KiteAnimation;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun draw (Lorg/jetbrains/skia/Canvas;)V
 	public final fun getAnimation ()Lio/github/yuroyami/imagekodec/KiteAnimation;
+	public fun getDelaysMillis ()Ljava/util/List;
 	public fun getHeight ()I
+	public fun getLoopCount ()J
+	public fun getShareable ()Z
+	public fun getSize ()J
+	public fun getWidth ()I
+}
+
+public final class io/github/yuroyami/imagekodec/coil/KiteAnimationImage$Display : io/github/yuroyami/imagekodec/coil/KiteAnimationImage {
+	public static final field $stable I
+	public fun getDelaysMillis ()Ljava/util/List;
+	public final fun getFrames ()Ljava/util/List;
+	public fun getHeight ()I
+	public fun getLoopCount ()J
 	public fun getShareable ()Z
 	public fun getSize ()J
 	public fun getWidth ()I

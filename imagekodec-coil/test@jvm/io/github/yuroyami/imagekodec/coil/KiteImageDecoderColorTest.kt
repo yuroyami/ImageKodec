@@ -43,7 +43,7 @@ class KiteImageDecoderColorTest {
 
     private fun load(bytes: ByteArray, factory: KiteImageDecoder.Factory): SuccessResult {
         val loader = ImageLoader.Builder(context).components { add(factory) }.build()
-        return assertIs<SuccessResult>(runBlocking { loader.execute(ImageRequest.Builder(context).data(bytes).build()) })
+        return assertIs<SuccessResult>(runBlocking { loader.execute(ImageRequest.Builder(context).data(bytes).decodedAnimation().build()) })
     }
 
     @Test
@@ -60,9 +60,9 @@ class KiteImageDecoderColorTest {
     fun everyFrameOfAnAnimationConverts() {
         val frames = List(3) { KiteFrame(solid(), 100, 10) }
         val bytes = linear(ImageKodec.encodePng(KiteAnimation(8, 8, frames, 0)))
-        val byDefault = assertIs<KiteAnimationImage>(load(bytes, KiteImageDecoder.Factory()).image)
+        val byDefault = assertIs<KiteAnimationImage.Decoded>(load(bytes, KiteImageDecoder.Factory()).image)
         assertEquals(List(3) { converted }, byDefault.animation.frames.map { it.bitmap[3, 3] })
-        val asStored = assertIs<KiteAnimationImage>(load(bytes, KiteImageDecoder.Factory(colorTarget = ColorTarget.Source)).image)
+        val asStored = assertIs<KiteAnimationImage.Decoded>(load(bytes, KiteImageDecoder.Factory(colorTarget = ColorTarget.Source)).image)
         assertEquals(List(3) { gray }, asStored.animation.frames.map { it.bitmap[3, 3] })
     }
 }

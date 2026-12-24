@@ -8,6 +8,7 @@
 // Library unique name: <io.github.yuroyami:imagekodec-compose>
 final class io.github.yuroyami.imagekodec.compose/KiteAnimationBitmaps { // io.github.yuroyami.imagekodec.compose/KiteAnimationBitmaps|null[0]
     constructor <init>(io.github.yuroyami.imagekodec/KiteAnimation) // io.github.yuroyami.imagekodec.compose/KiteAnimationBitmaps.<init>|<init>(io.github.yuroyami.imagekodec.KiteAnimation){}[0]
+    constructor <init>(kotlin.collections/List<androidx.compose.ui.graphics/ImageBitmap>, kotlin.collections/List<kotlin/Int>, kotlin/Long) // io.github.yuroyami.imagekodec.compose/KiteAnimationBitmaps.<init>|<init>(kotlin.collections.List<androidx.compose.ui.graphics.ImageBitmap>;kotlin.collections.List<kotlin.Int>;kotlin.Long){}[0]
 }
 
 final val io.github.yuroyami.imagekodec.compose/io_github_yuroyami_imagekodec_compose_DecodeState_Failed$stableprop // io.github.yuroyami.imagekodec.compose/io_github_yuroyami_imagekodec_compose_DecodeState_Failed$stableprop|#static{}io_github_yuroyami_imagekodec_compose_DecodeState_Failed$stableprop[0]

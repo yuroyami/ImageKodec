@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -87,5 +88,41 @@ class KiteAnimationBitmapsTest {
             assertEquals(side to side, bitmaps.width to bitmaps.height)
             assertEquals(side, bitmaps[0]?.width)
         }
+    }
+
+    private fun ready(count: Int, side: Int = 4): List<ImageBitmap> = List(count) { ImageBitmap(side, side) }
+
+    @Test
+    fun framesThatAreReadyStayWhenTheLastPlayerLeaves() {
+        val frames = ready(3).toMutableList()
+        val delays = mutableListOf(10, 20, 30)
+        val given = frames.toList()
+        val bitmaps = KiteAnimationBitmaps(frames, delays, loopCount = 2)
+        // It keeps its own lists.
+        frames.clear()
+        delays.clear()
+        assertEquals(3, bitmaps.ready)
+        assertEquals(listOf(10, 20, 30), bitmaps.delaysMillis)
+        assertEquals(2L, bitmaps.loopCount)
+        assertEquals(4 to 4, bitmaps.width to bitmaps.height)
+        bitmaps.attach()
+        bitmaps.detach()
+        assertEquals(3, bitmaps.ready)
+        for (i in 0 until 3) assertEquals(given[i], bitmaps[i])
+        runBlocking { bitmaps.fill(3) }
+    }
+
+    @Test
+    fun framesThatDoNotFitTogetherAreRefused() {
+        fun refused(frames: List<ImageBitmap>, delays: List<Int>, loopCount: Long = 0) {
+            assertFailsWith<IllegalArgumentException> { KiteAnimationBitmaps(frames, delays, loopCount) }
+        }
+        refused(emptyList(), emptyList())
+        refused(emptyList(), listOf(10))
+        refused(ready(1) + ready(1, side = 5), listOf(10, 10))
+        refused(ready(2), listOf(10))
+        refused(ready(1), listOf(10, 10))
+        refused(ready(2), listOf(10, -1))
+        refused(ready(2), listOf(10, 10), loopCount = -1)
     }
 }

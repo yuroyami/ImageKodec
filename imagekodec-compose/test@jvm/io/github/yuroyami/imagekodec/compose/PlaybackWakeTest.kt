@@ -1,6 +1,7 @@
 package io.github.yuroyami.imagekodec.compose
 
 import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.ui.graphics.ImageBitmap
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteFrame
@@ -12,6 +13,8 @@ import kotlin.test.assertTrue
 /**
  * The player sleeps while a frame stays up (#197). A fake display clock ticks at a fixed
  * rate and the fake sleep moves it, so the test counts every display frame the player asks for.
+ *
+ * It also asks for the upload of the next frame while one is up (#198).
  */
 class PlaybackWakeTest {
 
@@ -75,4 +78,27 @@ class PlaybackWakeTest {
 
     @Test
     fun at60HzEachFrameShowsOnTimeAndTheLoopSleepsBetween() = check(16_666_667)
+
+    @Test
+    fun eachFrameIsPreparedWhileTheOneBeforeItIsUp() {
+        val display = Display(16_666_667)
+        val log = ArrayList<String>()
+        val frames = List(3) { i ->
+            object : ImageBitmap by ImageBitmap(4, 4) {
+                override fun prepareToDraw() {
+                    log += "prepare $i"
+                }
+            }
+        }
+        var shown = -1
+        runBlocking(display + PlaybackDelay { millis -> display.now += millis * 1_000_000 }) {
+            play(KiteAnimationBitmaps(frames, listOf(100, 100, 100), loopCount = 2)) {
+                if (it != shown) log += "show $it"
+                shown = it
+            }
+        }
+        // The first frame is prepared by whoever makes it.
+        val loop = listOf("show 0", "prepare 1", "show 1", "prepare 2", "show 2")
+        assertEquals(loop + "prepare 0" + loop + "prepare 0", log)
+    }
 }

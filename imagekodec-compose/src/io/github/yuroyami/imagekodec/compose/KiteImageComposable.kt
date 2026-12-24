@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.DefaultAlpha
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -46,7 +47,7 @@ import kotlin.math.ceil
  * a JPEG, JPEG 2000 or JPEG XR reduces inside its inverse transform, and a HEIC
  * or AVIF grid one row of tiles at a time, so a large photo shown small never
  * exists at full size. An animation decodes at that size too, through
- * `ImageKodec.decodeAnimationDownscaledTo`, which scales each frame as it is made.
+ * `ImageKodec.decodeAnimationFrames`, which scales each frame as it is made.
  * When the layout later gives an image a larger box, it decodes again at the new
  * size, and an animation then starts again from its first frame. A decode stops
  * once the composable leaves composition or [data] changes: a still at the
@@ -59,10 +60,9 @@ import kotlin.math.ceil
  * it a HEIC file fails with an `UnsupportedImageException` that [onError]
  * receives. AVIF needs nothing more.
  *
- * The first frame converts to an
- * `ImageBitmap` in the same background step, and the rest convert there ahead of
- * playback, as [KiteAnimatedImage] describes. Until the first frame is ready (or
- * on failure) the composable occupies its layout slot but draws nothing;
+ * Each frame converts to an `ImageBitmap` in the same background step, as soon as it
+ * is decoded, and its decoded pixels go, so an animation holds each frame once. Until
+ * the decode ends (or on failure) the composable occupies its layout slot but draws nothing;
  * failures also reach [onError] if provided. A failure that is not an
  * [ImageDecodeException], such as an image that does not fit in memory, arrives
  * wrapped in one, as its cause. Kotlin/Native cannot catch a failed allocation, so
@@ -175,8 +175,8 @@ internal class DrawBounds(maxWidth: Int, maxHeight: Int, val contentScale: Conte
     override fun hashCode(): Int = (maxWidth * 31 + maxHeight) * 31 + contentScale.hashCode()
 }
 
-/** What an [AnimationDecoder] gives: the frames, and whether they are smaller than the image. */
-internal class DisplayImage(val animation: KiteAnimation, val reduced: Boolean)
+/** What an [AnimationDecoder] gives: the frames, ready to draw, and whether they are smaller than the image. */
+internal class DisplayImage(val frames: KiteAnimationBitmaps, val reduced: Boolean)
 
 /**
  * Decodes at most `maxFrames` frames of `data` for drawing in `bounds` and calls
@@ -185,7 +185,11 @@ internal class DisplayImage(val animation: KiteAnimation, val reduced: Boolean)
 internal typealias AnimationDecoder =
     (data: ByteArray, maxFrames: Int, bounds: DrawBounds, cancellationCheck: () -> Unit) -> DisplayImage
 
-internal fun displayDecoder(colorTarget: ColorTarget): AnimationDecoder = { data, maxFrames, bounds, cancellationCheck ->
+internal fun displayDecoder(
+    colorTarget: ColorTarget,
+    // Tests pass their own, to watch the decoded frames.
+    convert: (KiteBitmap) -> ImageBitmap = KiteBitmap::toImageBitmap,
+): AnimationDecoder = { data, maxFrames, bounds, cancellationCheck ->
     // Orientation is applied here, unlike the raw `ImageKodec.decode` default:
     // this composable draws for a human, and a phone photo whose EXIF tag says
     // "rotate me" is simply sideways without it.
@@ -199,24 +203,33 @@ internal fun displayDecoder(colorTarget: ColorTarget): AnimationDecoder = { data
         val bitmap = ImageKodec.decodeDownscaledTo(
             data, size.width, size.height, applyOrientation = true, colorTarget = colorTarget, cancellationCheck = cancellationCheck,
         )
-        val still = KiteAnimation(bitmap.width, bitmap.height, listOf(KiteFrame(bitmap, delayMillis = 0, delayRawCentiseconds = 0)), loopCount = 1)
-        DisplayImage(still, reduced = size.width < info.displayWidth || size.height < info.displayHeight)
+        DisplayImage(prepared(listOf(convert(bitmap)), listOf(0), loopCount = 1), reduced = size.width < info.displayWidth || size.height < info.displayHeight)
     } else {
         // An animation also decodes at the size it draws at, one frame at a time (#196).
         val size = info?.let { bounds.sizeFor(it.displayWidth, it.displayHeight) }
         val reduced = info != null && size != null && (size.width < info.displayWidth || size.height < info.displayHeight)
-        val animation = if (reduced) {
-            ImageKodec.decodeAnimationDownscaledTo(
+        // Each frame converts as it comes and its decoded pixels go, so no frame exists twice (#198).
+        val bitmaps = ArrayList<ImageBitmap>()
+        val onFrame = { frame: KiteFrame -> bitmaps += convert(frame.bitmap) }
+        val timing = if (reduced) {
+            ImageKodec.decodeAnimationFrames(
                 data, size.width, size.height, applyOrientation = true, maxFrames = maxFrames,
-                colorTarget = colorTarget, cancellationCheck = cancellationCheck,
+                colorTarget = colorTarget, cancellationCheck = cancellationCheck, onFrame = onFrame,
             )
         } else {
-            ImageKodec.decodeAnimation(
-                data, applyOrientation = true, maxFrames = maxFrames, colorTarget = colorTarget, cancellationCheck = cancellationCheck,
+            ImageKodec.decodeAnimationFrames(
+                data, applyOrientation = true, maxFrames = maxFrames, colorTarget = colorTarget,
+                cancellationCheck = cancellationCheck, onFrame = onFrame,
             )
         }
-        DisplayImage(animation, reduced)
+        DisplayImage(prepared(bitmaps, timing.delaysMillis, timing.loopCount), reduced)
     }
+}
+
+/** The complete frames, with the first one, which draws next, on its way to the GPU. */
+private fun prepared(bitmaps: List<ImageBitmap>, delaysMillis: List<Int>, loopCount: Long): KiteAnimationBitmaps {
+    bitmaps[0].prepareToDraw()
+    return KiteAnimationBitmaps(bitmaps, delaysMillis, loopCount)
 }
 
 /** What [KiteImage] decodes with by default: colours converted to sRGB. */
@@ -255,8 +268,7 @@ internal fun DecodedImage(
         suspend fun load(bounds: DrawBounds): DecodeState.Ready? = try {
             withContext(Dispatchers.Default) {
                 val decoded = decode(data, if (animate) Int.MAX_VALUE else 1, bounds) { ensureActive() }
-                val first = decoded.animation.frames[0].bitmap.toPreparedImageBitmap()
-                DecodeState.Ready(data, decode, KiteAnimationBitmaps(decoded.animation, first), complete = animate, bounds, decoded.reduced)
+                DecodeState.Ready(data, decode, decoded.frames, complete = animate, bounds, decoded.reduced)
             }.also {
                 value = it
                 shown = it

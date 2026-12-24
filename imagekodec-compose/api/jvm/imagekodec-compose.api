@@ -6,6 +6,7 @@ public final class io/github/yuroyami/imagekodec/compose/KiteAnimatedImageKt {
 public final class io/github/yuroyami/imagekodec/compose/KiteAnimationBitmaps {
 	public static final field $stable I
 	public fun <init> (Lio/github/yuroyami/imagekodec/KiteAnimation;)V
+	public fun <init> (Ljava/util/List;Ljava/util/List;J)V
 }
 
 public final class io/github/yuroyami/imagekodec/compose/KiteImageComposableKt {

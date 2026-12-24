@@ -90,7 +90,7 @@ class HeifSceneTest {
         val data = codec.grid(rows = 8, columns = 8, tileWidth = 64, tileHeight = 64)
         val sizes = Collections.synchronizedList(ArrayList<IntSize>())
         val decode: AnimationDecoder = { bytes, maxFrames, bounds, check ->
-            decodeForDisplay(bytes, maxFrames, bounds, check).also { sizes += IntSize(it.animation.width, it.animation.height) }
+            decodeForDisplay(bytes, maxFrames, bounds, check).also { sizes += IntSize(it.frames.width, it.frames.height) }
         }
         var side by mutableStateOf(64)
         ImageComposeScene(width = 300, height = 300) {

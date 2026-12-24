@@ -29,7 +29,7 @@ class KiteImageDecoderSizingTest {
             .apply { if (!stock) components { add(KiteImageDecoder.Factory()) } }.build()
         try {
             return assertIs<SuccessResult>(runBlocking {
-                loader.execute(ImageRequest.Builder(context).data(bytes).size(size).scale(scale)
+                loader.execute(ImageRequest.Builder(context).data(bytes).decodedAnimation().size(size).scale(scale)
                     .precision(Precision.INEXACT).maxBitmapSize(maxSize).build())
             })
         } finally { loader.shutdown() }
@@ -130,7 +130,7 @@ class KiteImageDecoderSizingTest {
         for ((size, scale, maxSize) in cases) {
             val stock = load(ImageKodec.encodePng(source), size, scale, stock = true, maxSize)
             val success = load(bytes, size, scale, stock = false, maxSize)
-            val image = assertIs<KiteAnimationImage>(success.image)
+            val image = assertIs<KiteAnimationImage.Decoded>(success.image)
             assertEquals(stock.image.width to stock.image.height, image.width to image.height)
             assertEquals(stock.isSampled, success.isSampled)
             assertEquals(3L, image.animation.loopCount)

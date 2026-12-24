@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec.coil
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import coil3.BitmapImage
 import coil3.Extras
 import coil3.ImageLoader
@@ -47,9 +49,9 @@ class KiteImageDecoderTest {
     fun animatedGifComesBackAsKiteAnimationImage() {
         val result = execute(hex(ANIM_KEEP_2F))
         val success = assertIs<SuccessResult>(result)
-        val image = assertIs<KiteAnimationImage>(success.image)
-        assertEquals(2, image.animation.frames.size)
-        assertEquals(4L, image.animation.loopCount)
+        val image = assertIs<KiteAnimationImage.Display>(success.image)
+        assertEquals(2, image.frames.size)
+        assertEquals(4L, image.loopCount)
         assertEquals(2, image.width)
         assertEquals(2, image.height)
         // KiteAnimationImage is stateless (playback state lives in the
@@ -57,8 +59,8 @@ class KiteImageDecoderTest {
         // is a cache hit, not a full re-decode.
         assertTrue(image.shareable, "small animations must be memory-cacheable")
         // Frame pixels survived the whole pipeline.
-        assertEquals(0xFFFF0000.toInt(), image.animation.frames[0].bitmap[0, 0])
-        assertEquals(0xFF0000FF.toInt(), image.animation.frames[1].bitmap[0, 0])
+        assertEquals(Color.Red, image.frames[0].toPixelMap()[0, 0])
+        assertEquals(Color.Blue, image.frames[1].toPixelMap()[0, 0])
     }
 
     @Test
@@ -73,12 +75,12 @@ class KiteImageDecoderTest {
             .build()
 
         val first = assertIs<SuccessResult>(runBlocking { loader.execute(request()) })
-        assertIs<KiteAnimationImage>(first.image)
+        assertIs<KiteAnimationImage.Display>(first.image)
 
         val second = assertIs<SuccessResult>(runBlocking { loader.execute(request()) })
-        val image = assertIs<KiteAnimationImage>(second.image)
+        val image = assertIs<KiteAnimationImage.Display>(second.image)
         assertEquals(coil3.decode.DataSource.MEMORY_CACHE, second.dataSource)
-        assertEquals(2, image.animation.frames.size)
+        assertEquals(2, image.frames.size)
     }
 
     @Test
@@ -99,7 +101,7 @@ class KiteImageDecoderTest {
         // The full request must not get that still from the memory cache.
         val playing = assertIs<SuccessResult>(runBlocking { loader.execute(request(null)) })
         assertNotEquals(DataSource.MEMORY_CACHE, playing.dataSource)
-        assertEquals(2, assertIs<KiteAnimationImage>(playing.image).animation.frames.size)
+        assertEquals(2, assertIs<KiteAnimationImage.Display>(playing.image).frames.size)
 
         // Each keeps its own entry.
         val pausedAgain = assertIs<SuccessResult>(runBlocking { loader.execute(request(1)) })
@@ -107,7 +109,7 @@ class KiteImageDecoderTest {
         assertIs<BitmapImage>(pausedAgain.image)
         val playingAgain = assertIs<SuccessResult>(runBlocking { loader.execute(request(Int.MAX_VALUE)) })
         assertEquals(DataSource.MEMORY_CACHE, playingAgain.dataSource)
-        assertIs<KiteAnimationImage>(playingAgain.image)
+        assertIs<KiteAnimationImage.Display>(playingAgain.image)
 
         assertFailsWith<IllegalArgumentException> { ImageRequest.Builder(context).maxFrames(0) }
     }
@@ -143,7 +145,7 @@ class KiteImageDecoderTest {
             loader.execute(ImageRequest.Builder(context).data(hex(ANIM_KEEP_2F)).build())
         }
         val success = assertIs<SuccessResult>(result)
-        val image = assertIs<KiteAnimationImage>(success.image)
+        val image = assertIs<KiteAnimationImage.Display>(success.image)
         assertTrue(!image.shareable, "over-limit animations must skip the memory cache")
     }
 
@@ -157,11 +159,11 @@ class KiteImageDecoderTest {
             )
         }
         val success = assertIs<SuccessResult>(result)
-        val image = assertIs<KiteAnimationImage>(success.image)
+        val image = assertIs<KiteAnimationImage.Display>(success.image)
         assertEquals(1, image.width)
         assertEquals(1, image.height)
-        assertEquals(2, image.animation.frames.size)
-        assertEquals(1, image.animation.frames[0].bitmap.width)
+        assertEquals(2, image.frames.size)
+        assertEquals(1, image.frames[0].width)
     }
 
     @Test

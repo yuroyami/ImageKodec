@@ -95,7 +95,7 @@ class KiteAsyncImagePauseTest {
                     pixel.blue > 0.5f
                 }
                 assertEquals(listOf(1, Int.MAX_VALUE), successes.map { it.request.maxFrames })
-                assertIs<KiteAnimationImage>(successes[1].image)
+                assertIs<KiteAnimationImage.Display>(successes[1].image)
 
                 // Every frame is there, so pausing again needs no request.
                 animate = false

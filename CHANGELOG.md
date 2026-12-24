@@ -25,6 +25,10 @@ reviewable in the diff.
 - `ImageKodec.decodeAnimationFrames` hands each frame of an animation to a callback instead of keeping
   it, at full size or scaled, and returns a `KiteAnimationTiming` with the delays and the loop count
   (#200).
+- `KiteAnimationBitmaps(frames, delaysMillis, loopCount)` takes bitmaps that are ready to draw, so an
+  app that converts frames itself holds each one once (#198).
+- `ImageRequest.Builder.decodedAnimation()` and `Extras.Builder.decodedAnimation()` ask
+  `KiteImageDecoder` for the decoded pixels of an animation (#198).
 - `KiteImageDecoder.Factory(maxParallelism = ...)` sets how many images one factory decodes at the
   same time. Code compiled against an earlier version must be recompiled (#221).
 
@@ -43,6 +47,14 @@ reviewable in the diff.
   artifact ID breaks.
 - `imagekodec-coil` depends on Coil 3.7.0, up from 3.6.3. `imagekodec-compose` and `imagekodec-coil`
   depend on KiteCanvas 0.2.2, up from 0.1.0.
+- **Breaking:** `KiteAnimationImage` is a sealed class, and an animated result of `KiteImageDecoder` is
+  a `KiteAnimationImage.Display`, whose `frames` are bitmaps that are ready to draw. The `animation`
+  property and the constructor moved to `KiteAnimationImage.Decoded`. Code that read `animation` can
+  read `Display.frames`, or set `decodedAnimation()` on the request and use `Decoded`. A plain
+  `AsyncImage` that never plays an animation should set `maxFrames(1)` (#198).
+- An animation that plays in `KiteAsyncImage` or `KiteImage(data)` holds each frame once instead of
+  twice, and Coil's memory cache counts exactly the bytes it holds. A cached animation that shows
+  again converts nothing (#198).
 - The players of `KiteAnimatedImage`, `KiteImage` and `KiteAsyncImage` sleep while a frame stays up
   and wake shortly before the next one is due. Before, they asked for every display frame: a GIF
   with 100 ms delays on a 120 Hz screen woke 12 times for each frame it showed (#197).
@@ -58,8 +70,7 @@ reviewable in the diff.
 - The alpha track of an AVIF or HEIC sequence and the frames of a JPEG XL animation now run the
   cancellation check (#199).
 - `KiteImage(data)` decoded every frame of an animation at full size, whatever the size of its slot.
-  It now decodes each frame at the slot size through `ImageKodec.decodeAnimationDownscaledTo`, as it
-  does a still image (#196).
+  It now decodes each frame at the slot size, as it does a still image (#196).
 - `encodeAvif` and `encodeHeic` padded a thin picture to square tiles. A grid's tiles now follow a
   picture's short side, rounded up to a multiple of 64, so a 1500 by 24 banner codes as tiles of 512 by
   64 in place of 512 by 512 (#253).
@@ -70,6 +81,8 @@ reviewable in the diff.
   libavif refuses ("Invalid image grid"). The grid now has an even size and a `clap` box crops it (#242).
 - `encodeAvif` and `encodeHeic` of a grid with a tile runner on several threads could throw or name a
   brand twice in `ftyp`. They now write the bytes of the serial runner every time (#246).
+- Coil's own `AsyncImage` drew nothing for an animation of `KiteImageDecoder` on every target but
+  Android. It now draws the first frame (#198).
 - `KiteImageDecoder.Factory` declined a GIF when its first 64 KiB ended inside a colour table or a
   block header, so the GIF did not play. It also declined a JPEG XL or JPEG XR whose header came
   after 64 KiB of metadata, which then failed to load (#215).

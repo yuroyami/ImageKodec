@@ -9,6 +9,7 @@ import io.github.yuroyami.imagekodec.ImageTooLargeException
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteFrame
+import io.github.yuroyami.imagekodec.compose.toImageBitmap
 import io.github.yuroyami.imagekodec.downscaledTo
 import java.lang.management.ManagementFactory
 import kotlinx.coroutines.runBlocking
@@ -48,13 +49,14 @@ class KiteImageDecoderMemoryTest {
 
         // Warm both paths, so class loading does not count.
         load()
-        ImageKodec.decodeAnimation(gif).downscaledTo(32, 32)
-        var image: KiteAnimationImage? = null
-        val viaCoil = allocated { image = assertIs<KiteAnimationImage>(load().image) }
-        val full = allocated { ImageKodec.decodeAnimation(gif).downscaledTo(32, 32) }
+        fun loadInFull() = ImageKodec.decodeAnimation(gif).downscaledTo(32, 32).frames.map { it.bitmap.toImageBitmap() }
+        loadInFull()
+        var image: KiteAnimationImage.Display? = null
+        val viaCoil = allocated { image = assertIs<KiteAnimationImage.Display>(load().image) }
+        val full = allocated { loadInFull() }
 
         assertEquals(32 to 32, image!!.width to image!!.height)
-        assertEquals(frames, image!!.animation.frames.size)
+        assertEquals(frames, image!!.frames.size)
         assertTrue(full - viaCoil > fullFrames * 9 / 10, "the decoder allocated $viaCoil bytes, a full decode $full")
     }
 
@@ -75,6 +77,6 @@ class KiteImageDecoderMemoryTest {
         val image = runBlocking {
             KiteImageDecoder(ImageSource(Buffer().write(gif), FileSystem.SYSTEM), Options(context, size = Size(64, 64))).decode()
         }.image
-        assertEquals(300, assertIs<KiteAnimationImage>(image).animation.frames.size)
+        assertEquals(300, assertIs<KiteAnimationImage.Display>(image).frames.size)
     }
 }
