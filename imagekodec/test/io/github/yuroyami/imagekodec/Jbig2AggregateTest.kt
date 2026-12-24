@@ -108,4 +108,38 @@ class Jbig2AggregateTest {
             assertFailsWith<ImageDecodeException>("cut $cut") { Jbig2Decoder.decodeChecked(before + short, null, 8, 8) }
         }
     }
+
+    /**
+     * The symbols of a dictionary count again each time a segment names it, so the second symbol of the
+     * third naming of three symbols is number 7. Such lists are not copied, and their length has a limit:
+     * at a byte a reference, a small file named more symbols than memory holds.
+     */
+    @Test
+    fun aDictionaryNamedSeveralTimesCountsEachTime() {
+        val glyphs = List(3) { k -> Glyph(3, 2, IntArray(6) { (it * (k + 1) + k) % 3 and 1 }) }
+        val refs = listOf(1, 1, 1)
+        val known = List(3) { glyphs }.flatten()
+        val pair = NewSymbol(6, 2, listOf(Instance(7, 0, 0), Instance(2, 3, 0)))
+        val drawn = Jbig2Writer.render(pair, known)
+        val page = Jbig2Writer.pageInfo(24, 8) + Jbig2Writer.symbolDictionary(1, emptyList(), 0, glyphs)
+        fun shows(ids: List<Int>, all: List<Glyph>, refs: List<Int>, between: ByteArray, name: String) {
+            val instances = ids.mapIndexed { i, id -> Instance(id, 1 + 7 * i, 2) }
+            val expected = Glyph(24, 8, IntArray(24 * 8))
+            Jbig2Writer.drawText(expected, instances, all, Jbig2Writer.TextLayout())
+            val stream = page + between + Jbig2Writer.textRegionSegment(9, refs, 24, 8, all, instances)
+            assertContentEquals(Jbig2Writer.packed(expected), Jbig2Decoder.decodeChecked(stream, null, 24, 8), name)
+        }
+        shows(listOf(0, 7, 5), known, refs, ByteArray(0), "a text region")
+        for (huffman in listOf(false, true)) {
+            val aggregate = Jbig2Writer.refinementDictionary(2, refs, known, listOf(pair), listOf(drawn), huffman)
+            shows(listOf(0, 3, 1), glyphs + drawn, listOf(1, 2), aggregate, "an aggregate, huffman=$huffman")
+        }
+
+        val many = Jbig2Writer.symbolDictionary(1, emptyList(), 0, List(20_000) { Glyph(1, 1, intArrayOf(1)) })
+        for (type in listOf(0, 6)) {
+            val body = if (type == 0) byteArrayOf(0, 0, 3, -1, -3, -1, 2, -2, -2, -2) + ByteArray(8) else beBytes(24) + beBytes(8) + ByteArray(9 + 2 + 4 + 8)
+            val named = Jbig2Writer.segment(3, type, List(60) { 1 }, body)
+            assertFailsWith<ImageDecodeException>("type $type") { Jbig2Decoder.decodeChecked(Jbig2Writer.pageInfo(24, 8) + many + named, null, 24, 8) }
+        }
+    }
 }

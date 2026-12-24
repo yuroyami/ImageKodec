@@ -109,6 +109,13 @@ public object Jbig2Decoder {
      */
     private const val MAX_SYMBOL_SIDE = 10000
 
+    /**
+     * The most symbols a segment may name, those of all the dictionaries it refers to together. Each
+     * reference is a byte and can name a dictionary of 100000 symbols again, and the contexts of a
+     * symbol ID take twice as many entries as there are symbols.
+     */
+    private const val MAX_KNOWN_SYMBOLS = 1 shl 20
+
     /** How many times over a halftone grid's patterns may cover its region (#128). */
     private const val HALFTONE_COVER = 16L
 
@@ -493,6 +500,41 @@ public object Jbig2Decoder {
         val intermediate: Boolean get() = type == 4 || type == 20 || type == 36 || type == 40
     }
 
+    /**
+     * The bitmaps of [dictionaries] one after another, as the segment that refers to them numbers them,
+     * and then the ones [added]. The dictionaries are not copied, since a few bytes of references can
+     * name a large one many times.
+     */
+    private class Known(dictionaries: List<List<Bitmap>>) : AbstractList<Bitmap>() {
+        private val parts = dictionaries.filter { it.isNotEmpty() }
+        private val starts = IntArray(parts.size)
+        private val given: Int
+        val added = ArrayList<Bitmap>()
+
+        init {
+            var total = 0
+            for ((i, part) in parts.withIndex()) {
+                starts[i] = total
+                total += part.size
+                if (total > MAX_KNOWN_SYMBOLS) throw ImageDecodeException("JBIG2: a segment with more than $MAX_KNOWN_SYMBOLS symbols")
+            }
+            given = total
+        }
+
+        override val size: Int get() = given + added.size
+
+        override fun get(index: Int): Bitmap {
+            if (index >= given) return added[index - given]
+            var part = 0
+            var end = parts.size
+            while (end - part > 1) {
+                val middle = (part + end) ushr 1
+                if (starts[middle] <= index) part = middle else end = middle
+            }
+            return parts[part][index - starts[part]]
+        }
+    }
+
     /** [cancel] runs before each segment, and every 64 rows of a generic region (#123). */
     private class Ctx(private val cancel: (() -> Unit)? = null) {
         private val symbolsBySegment = HashMap<Long, List<Bitmap>>()
@@ -782,8 +824,7 @@ public object Jbig2Decoder {
             val hgw = r.u32().toInt(); val hgh = r.u32().toInt()
             val hgx = r.u32().toInt(); val hgy = r.u32().toInt()
             val hrx = r.u16(); val hry = r.u16()
-            val pats = ArrayList<Bitmap>()
-            for (ref in s.refs) patternsBySegment[ref]?.let { pats.addAll(it) }
+            val pats = Known(s.refs.toList().mapNotNull { patternsBySegment[it] })
             if (pats.isEmpty()) throw ImageDecodeException("JBIG2: halftone region ${s.number} has no patterns")
             if (hgw <= 0 || hgh <= 0 || hgw.toLong() * hgh > 1 shl 26) throw ImageDecodeException("JBIG2: a halftone grid of ${hgw}x$hgh")
             val hpw = pats[0].w; val hph = pats[0].h
@@ -893,12 +934,11 @@ public object Jbig2Decoder {
                 throw ImageDecodeException("JBIG2: a dictionary of ${numNewSyms.toUInt()} new and ${numExSyms.toUInt()} exported symbols")
             }
 
-            // Input symbols = every symbol from referenced symbol-dict segments.
-            val input = ArrayList<Bitmap>()
-            for (ref in s.refs) symbolsBySegment[ref]?.let { input.addAll(it) }
+            // Every symbol of the dictionaries this one refers to, and each new one once it is decoded.
+            val known = Known(s.refs.toList().mapNotNull { symbolsBySegment[it] })
 
             if (huff == 1) {
-                return decodeSymbolDictHuffman(s, r, flags, input, numExSyms, numNewSyms, refAt)
+                return decodeSymbolDictHuffman(s, r, flags, known, numExSyms, numNewSyms, refAt)
             }
 
             val mq = MqDecoder(s.data, r.pos, s.end)
@@ -918,11 +958,11 @@ public object Jbig2Decoder {
                 genCx = startingContexts(s, flags, 0, codingTemplate)
                 refCx = IntArray(0)
             }
-            val totalSyms = input.size + numNewSyms
+            val totalSyms = known.size + numNewSyms
             val symCodeLen = ceilLog2(totalSyms)
             val iaid = IntArray(1 shl (symCodeLen + 1))
 
-            val newSyms = ArrayList<Bitmap>(numNewSyms)
+            val newSyms = known.added
             var hcHeight = 0
             var area = 0L
             // The count is a header field, so a damaged one asks for symbols the data never coded.
@@ -948,7 +988,7 @@ public object Jbig2Decoder {
                             val id = decodeIAID(mq, iaid, symCodeLen)
                             val rdx = decodeInt(mq, iardx) ?: 0
                             val rdy = decodeInt(mq, iardy) ?: 0
-                            val refSym = (if (id < input.size) input.getOrNull(id) else newSyms.getOrNull(id - input.size))
+                            val refSym = known.getOrNull(id)
                                 ?: throw ImageDecodeException("JBIG2: a refinement of symbol $id, which is not known yet")
                             newSyms.add(
                                 decodeRefinement(
@@ -975,7 +1015,7 @@ public object Jbig2Decoder {
                                     refineSymbol(mq, refCx, sym, rdw, rdh, rdx, rdy, rTemplate, refAt)
                                 },
                             )
-                            newSyms.add(aggregate(io, nInst, maxOf(1, symWidth), maxOf(1, hcHeight), input, newSyms))
+                            newSyms.add(aggregate(io, nInst, maxOf(1, symWidth), maxOf(1, hcHeight), known))
                         }
                     }
                 }
@@ -983,7 +1023,7 @@ public object Jbig2Decoder {
 
             if (newSyms.size < numNewSyms) throw ImageDecodeException("JBIG2: ${newSyms.size} of $numNewSyms symbols")
             keepContexts(s, flags, refAgg, codingTemplate, if (refAgg == 1) refCx else genCx)
-            return exportFlags(input, newSyms, numExSyms) { if (mq.exhausted) null else decodeInt(mq, iaex) }
+            return exportFlags(known, numExSyms) { if (mq.exhausted) null else decodeInt(mq, iaex) }
         }
 
         /**
@@ -1014,19 +1054,18 @@ public object Jbig2Decoder {
         /**
          * An aggregate symbol (6.5.8.2.1): a [w] by [h] text region of [instances] instances read
          * through [io], with one strip, the reference corner at the top left, OR, and no offset, over
-         * the [input] symbols followed by the [newSyms] decoded so far (Table 17).
+         * the symbols [known] so far (Table 17).
          */
-        private fun aggregate(io: TextIo, instances: Int, w: Int, h: Int, input: List<Bitmap>, newSyms: List<Bitmap>): Bitmap {
+        private fun aggregate(io: TextIo, instances: Int, w: Int, h: Int, known: Known): Bitmap {
             if (instances < 1) throw ImageDecodeException("JBIG2: an aggregate of $instances instances")
             val region = Bitmap(w, h)
-            val syms = ArrayList<Bitmap>(input.size + newSyms.size).apply { addAll(input); addAll(newSyms) }
-            runTextRegion(region, io, instances, 1, syms, transposed = false, refCorner = 1, combOp = 0, dsOffset = 0, finalOob = true)
+            runTextRegion(region, io, instances, 1, known, transposed = false, refCorner = 1, combOp = 0, dsOffset = 0, finalOob = true)
             return region
         }
 
         /**
          * The export flags (6.5.10): alternating runs of symbols left out and symbols exported, over
-         * the [input] symbols followed by the [newSyms]. [nextRun] reads one run length, null for OOB.
+         * all the symbols [known]. [nextRun] reads one run length, null for OOB.
          *
          * 6.5.10 requires every run to fit in the symbols still left and the header's count of
          * symbols to come out. A dictionary with other symbols than its own shows wrong characters, as
@@ -1034,19 +1073,18 @@ public object Jbig2Decoder {
          * poppler. The runs also end at the count, for a run after it can add nothing, and after as
          * many as there are symbols to separate: runs of zero would otherwise go on for good.
          */
-        private fun exportFlags(input: List<Bitmap>, newSyms: List<Bitmap>, numExSyms: Int, nextRun: () -> Int?): List<Bitmap> {
-            val all = ArrayList<Bitmap>(input.size + newSyms.size).apply { addAll(input); addAll(newSyms) }
-            val exported = ArrayList<Bitmap>(minOf(numExSyms, all.size))
+        private fun exportFlags(known: Known, numExSyms: Int, nextRun: () -> Int?): List<Bitmap> {
+            val exported = ArrayList<Bitmap>(minOf(numExSyms, known.size))
             var i = 0
             var cur = false
             // Each symbol can open a run of its own, and a run of zero can sit before each of them.
-            var runsLeft = 2L * all.size + 2
+            var runsLeft = 2L * known.size + 2
             while (exported.size < numExSyms) {
                 val runLen = if (runsLeft-- > 0) nextRun() else null
-                if (runLen == null || runLen !in 0..all.size - i || cur && runLen > numExSyms - exported.size || i == all.size) {
-                    throw ImageDecodeException("JBIG2: damaged export flags: ${exported.size} of $numExSyms symbols after $i of ${all.size}")
+                if (runLen == null || runLen !in 0..known.size - i || cur && runLen > numExSyms - exported.size || i == known.size) {
+                    throw ImageDecodeException("JBIG2: damaged export flags: ${exported.size} of $numExSyms symbols after $i of ${known.size}")
                 }
-                if (cur) for (j in i until i + runLen) exported.add(all[j])
+                if (cur) for (j in i until i + runLen) exported.add(known[j])
                 i += runLen
                 cur = !cur
             }
@@ -1070,7 +1108,7 @@ public object Jbig2Decoder {
          * SDREFAGG=1, each symbol refined or aggregated from the ones before it.
          */
         private fun decodeSymbolDictHuffman(
-            s: Segment, r: R, flags: Int, input: List<Bitmap>, numExSyms: Int, numNewSyms: Int, refAt: Array<Point>,
+            s: Segment, r: R, flags: Int, known: Known, numExSyms: Int, numNewSyms: Int, refAt: Array<Point>,
         ): List<Bitmap> {
             val refAgg = (flags shr 1) and 1
             val rTemplate = (flags shr 12) and 1
@@ -1083,10 +1121,10 @@ public object Jbig2Decoder {
             val tAggInst = if ((flags shr 7) and 1 == 0) TABLE_B1 else custom()
 
             val hr = HuffReader(s.data, r.pos, s.end)
-            val newSyms = ArrayList<Bitmap>(numNewSyms)
+            val newSyms = known.added
             val refCx = if (refAgg == 1) startingContexts(s, flags, 1, rTemplate) else IntArray(0)
             // The IDs are plain numbers of this many bits, at least one in the Huffman form (6.5.8.2.3).
-            val symCodeLen = maxOf(1, ceilLog2(input.size + numNewSyms))
+            val symCodeLen = maxOf(1, ceilLog2(known.size + numNewSyms))
             var hcHeight = 0
             var area = 0L
             while (newSyms.size < numNewSyms) {
@@ -1108,14 +1146,14 @@ public object Jbig2Decoder {
                     val instances = tAggInst.decode(hr) ?: throw ImageDecodeException("JBIG2: out-of-band REFAGGNINST")
                     newSyms.add(
                         if (instances == 1) {
-                            refineOneHuffman(hr, s.end, symCodeLen, symWidth, hcHeight, input, newSyms, refCx, rTemplate, refAt)
+                            refineOneHuffman(hr, s.end, symCodeLen, symWidth, hcHeight, known, refCx, rTemplate, refAt)
                         } else {
                             // Table 17 names the tables.
                             val io = huffmanTextIo(
                                 hr, s.end, 0, { hr.bits(symCodeLen) }, true, TABLE_B6, TABLE_B8, TABLE_B11,
                                 TABLE_B15, TABLE_B15, TABLE_B15, TABLE_B15, TABLE_B1, refCx, rTemplate, refAt,
                             )
-                            aggregate(io, instances, symWidth, hcHeight, input, newSyms)
+                            aggregate(io, instances, symWidth, hcHeight, known)
                         },
                     )
                 }
@@ -1153,18 +1191,18 @@ public object Jbig2Decoder {
 
             if (refAgg == 1) keepContexts(s, flags, 1, rTemplate, refCx)
             // Export flags use Table B.1 in Huffman mode (6.5.10).
-            return exportFlags(input, newSyms, numExSyms) { TABLE_B1.decode(hr) }
+            return exportFlags(known, numExSyms) { TABLE_B1.decode(hr) }
         }
 
         /** The [w] by [h] symbol that refines one known symbol in a Huffman dictionary (6.5.8.2.2, Table 18). */
         private fun refineOneHuffman(
-            hr: HuffReader, end: Int, symCodeLen: Int, w: Int, h: Int, input: List<Bitmap>, newSyms: List<Bitmap>,
+            hr: HuffReader, end: Int, symCodeLen: Int, w: Int, h: Int, known: Known,
             refCx: IntArray, template: Int, refAt: Array<Point>,
         ): Bitmap {
             val id = hr.bits(symCodeLen)
             val rdx = TABLE_B15.decode(hr) ?: 0
             val rdy = TABLE_B15.decode(hr) ?: 0
-            val sym = (if (id < input.size) input.getOrNull(id) else newSyms.getOrNull(id - input.size))
+            val sym = known.getOrNull(id)
                 ?: throw ImageDecodeException("JBIG2: a refinement of symbol $id, which is not known yet")
             return codedInHuffman(hr, end, TABLE_B1) { mq -> decodeRefinement(mq, refCx, w, h, template, sym, rdx, rdy, refAt, false) }
         }
@@ -1255,8 +1293,7 @@ public object Jbig2Decoder {
             val numInstances = r.u32().toInt()
             if (numInstances < 0) throw ImageDecodeException("JBIG2: a text region of ${numInstances.toUInt()} characters")
 
-            val syms = ArrayList<Bitmap>()
-            for (ref in s.refs) symbolsBySegment[ref]?.let { syms.addAll(it) }
+            val syms = Known(s.refs.toList().mapNotNull { symbolsBySegment[it] })
 
             val strips = 1 shl logStrips
             val region = Bitmap(ri.w, rowsShown(ri, s)).also { if (defPixel == 1) it.bits.fill(1) }

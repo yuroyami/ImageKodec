@@ -89,6 +89,11 @@ reviewable in the diff.
 - A JPEG that lost one or two restart intervals keeps the rest of its picture in place. The decoder
   reads the number of each restart marker, as libjpeg does. Before, everything after the gap moved
   up (#208).
+- A small damaged JBIG2 file could hold `Jbig2Decoder` for minutes or exhaust the memory, by naming a
+  large symbol dictionary many times. A segment may now name about a million symbols, and naming them
+  costs no copy.
+- A fax-compressed TIFF and `CcittFax.decode` refused a run of more than about 253,000 pixels, which
+  a blank Group 3 row of such a width is (#267).
 - `decodeAnimation` and `decodeAnimationDownscaledTo` refuse AVIF and HEIC sequences whose crop or
   later pictures hide decode work, and JPEG XL files whose frames that are not shown hide decode
   work. Such files decoded before (#199).
