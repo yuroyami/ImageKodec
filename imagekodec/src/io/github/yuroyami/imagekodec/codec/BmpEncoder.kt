@@ -65,7 +65,7 @@ internal object BmpEncoder {
      */
     fun encode(bitmap: KiteBitmap, options: BmpEncodeOptions, metadata: ImageMetadata): ByteArray {
         val plain = encode(bitmap, options)
-        val icc = metadata.icc ?: return plain
+        val icc = MetadataIo.describing(metadata, MetadataIo.RGB).icc ?: return plain
         val header = le32(plain, 14)
         val bodyStart = FILE_HEADER + header
         val body = plain.size - bodyStart

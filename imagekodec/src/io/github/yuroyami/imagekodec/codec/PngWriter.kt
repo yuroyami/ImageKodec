@@ -219,10 +219,10 @@ internal object PngWriter {
     // --- Entry points ------------------------------------------------------------------------
 
     fun encode(bitmap: KiteBitmap, options: PngEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray =
-        still(Source.of(bitmap), sixteen = false, options, metadata, cancel)
+        still(Source.of(bitmap), sixteen = false, options, described(metadata), cancel)
 
     fun encode16(bitmap: KiteBitmap16, options: PngEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray =
-        still(Source.of(bitmap), sixteen = true, options, metadata, cancel)
+        still(Source.of(bitmap), sixteen = true, options, described(metadata), cancel)
 
     private fun still(src: Source, sixteen: Boolean, options: PngEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray {
         val survey = Survey(listOf(src), cancel)
@@ -281,6 +281,7 @@ internal object PngWriter {
         }
         require(animation.loopCount in 0L..0xFFFFFFFFL) { "an APNG play count is a 32-bit value, not ${animation.loopCount}" }
         if (frames.size == 1) return encode(frames[0].bitmap, options, metadata, cancel)
+        val profiled = described(metadata)
         val survey = Survey(frames.map { Source.of(it.bitmap) }, cancel)
         // A palette needs an entry of alpha 0 for the unchanged pixels of a frame drawn over the canvas.
         if (!survey.opaque && !survey.colours.overflow && survey.colours.colours().none { it ushr 24 == 0 } && survey.colours.size < 256) {
@@ -288,7 +289,7 @@ internal object PngWriter {
         }
         // ffmpeg 6 reads the frames after the first wrong at fewer than 8 bits a sample, so an
         // animation takes 8 unless the caller asked for fewer.
-        val layouts = layouts(survey, options, 0, forceTrns = false, iccSpace(metadata)).map {
+        val layouts = layouts(survey, options, 0, forceTrns = false, iccSpace(profiled)).map {
             if (it.depth < 8 && options.bitDepth == null) Layout(it.colorType, 8, it.palette, it.trnsCount, it.key) else it
         }
         val layout = ordered(ruleChoice(layouts, width.toLong() * height, survey.colours.size), survey.colours, BY_FREQUENCY)
@@ -302,7 +303,7 @@ internal object PngWriter {
         }
 
         val out = ByteArrayBuilder(width * height + 1024)
-        head(out, width, height, layout, options.interlace, metadata)
+        head(out, width, height, layout, options.interlace, profiled)
         val actl = ByteArray(8)
         PngEncoder.writeBe32(actl, 0, frames.size)
         PngEncoder.writeBe32(actl, 4, animation.loopCount.toInt())
@@ -351,11 +352,11 @@ internal object PngWriter {
     // --- Choosing a colour type --------------------------------------------------------------
 
     /** The colour space of an ICC profile, which must agree with gray or colour (PNG, Third Edition, 11.3.2.3). */
-    private fun iccSpace(metadata: ImageMetadata): String? {
-        val icc = metadata.icc ?: return null
-        if (icc.size < 20) return null
-        return icc.copyOfRange(16, 20).decodeToString()
-    }
+    private fun iccSpace(metadata: ImageMetadata): String? = metadata.icc?.let { MetadataIo.profileSpace(it) }
+
+    /** [metadata] without a profile that is neither gray nor RGB, such as the CMYK one of a photo that a decode turned to RGB (#283). */
+    private fun described(metadata: ImageMetadata): ImageMetadata =
+        if (iccSpace(metadata) == MetadataIo.GRAY) metadata else MetadataIo.describing(metadata, MetadataIo.RGB)
 
     /**
      * The layouts that hold the survey's pictures exactly: the one [options] fixes, or for

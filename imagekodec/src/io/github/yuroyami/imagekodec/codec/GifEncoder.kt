@@ -132,7 +132,7 @@ internal object GifEncoder {
 
         // --- metadata (#186) ----------------------------------------------------
         // The ICC profile in sub-blocks after its identifier (ICC.1:2022, B.6).
-        metadata.icc?.let { profile ->
+        MetadataIo.describing(metadata, MetadataIo.RGB).icc?.let { profile ->
             out.append(0x21.toByte()); out.append(0xFF.toByte()); out.append(11)
             out.append(MetadataIo.GIF_ICC.encodeToByteArray())
             writeSubBlocks(out, profile)

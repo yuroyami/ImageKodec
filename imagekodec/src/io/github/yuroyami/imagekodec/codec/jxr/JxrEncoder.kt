@@ -5,6 +5,7 @@ import io.github.yuroyami.imagekodec.JxrChroma
 import io.github.yuroyami.imagekodec.JxrEncodeOptions
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
+import io.github.yuroyami.imagekodec.codec.MetadataIo
 
 /**
  * A JPEG XR encoder (ITU-T T.832 | ISO/IEC 29199-2, #181), written from the specification: the
@@ -264,7 +265,11 @@ internal object JxrEncoder {
             alpha == null -> 0x15
             else -> 0x16
         }
-        return JxrContainerWriter.write(w, h, format, image, planar, metadata)
+        val described = when {
+            src.nChannel -> metadata
+            else -> MetadataIo.describing(metadata, if (gray) MetadataIo.GRAY else if (cmyk) MetadataIo.CMYK else MetadataIo.RGB)
+        }
+        return JxrContainerWriter.write(w, h, format, image, planar, described)
     }
 
     /** The first macroblock of each tile along a side of [mbs] macroblocks, [per] a tile (0 for one tile). */

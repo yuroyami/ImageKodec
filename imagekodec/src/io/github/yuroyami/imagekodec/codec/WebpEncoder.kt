@@ -308,7 +308,9 @@ internal object WebpEncoder {
     private fun extended(bitmap: KiteBitmap, image: List<Pair<String, ByteArray>>, metadata: ImageMetadata, alpha: Boolean): ByteArray =
         extended(bitmap.width, bitmap.height, image, metadata, alpha, animated = false)
 
-    private fun extended(w: Int, h: Int, image: List<Pair<String, ByteArray>>, metadata: ImageMetadata, alpha: Boolean, animated: Boolean): ByteArray {
+    private fun extended(w: Int, h: Int, image: List<Pair<String, ByteArray>>, given: ImageMetadata, alpha: Boolean, animated: Boolean): ByteArray {
+        // A WebP holds RGB, whatever the source of the metadata held (#283).
+        val metadata = MetadataIo.describing(given, MetadataIo.RGB)
         val chunks = ArrayList<Pair<String, ByteArray>>()
         var flags = 0
         if (alpha) flags = flags or 0x10

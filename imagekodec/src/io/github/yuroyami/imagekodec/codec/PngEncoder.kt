@@ -1,8 +1,10 @@
 package io.github.yuroyami.imagekodec.codec
 
 import io.github.yuroyami.archivekodec.checksum.Crc32
+import io.github.yuroyami.imagekodec.ImageMetadata
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
+import io.github.yuroyami.imagekodec.PngEncodeOptions
 import io.github.yuroyami.imagekodec.internal.flate.ByteArrayBuilder
 import io.github.yuroyami.imagekodec.internal.flate.Zlib
 import kotlin.math.abs
@@ -32,12 +34,17 @@ internal object PngEncoder {
 
     val SIGNATURE: ByteArray get() = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
-    fun encode(bitmap: KiteBitmap, metadata: io.github.yuroyami.imagekodec.ImageMetadata? = null): ByteArray {
+    fun encode(bitmap: KiteBitmap, metadata: ImageMetadata? = null): ByteArray {
+        // PNG allows a gray profile on the gray colour types alone (Third Edition, 11.3.2.3), so a gray
+        // picture keeps its colours only as one of them (#283).
+        if (MetadataIo.hasProfile(metadata, MetadataIo.GRAY) && bitmap.argb.all { (it and 0xFF) * 0x010101 == it and 0xFFFFFF }) {
+            return PngWriter.encode(bitmap, PngEncodeOptions(), metadata!!, null)
+        }
         val alpha = bitmap.hasTransparency()
         val out = ByteArrayBuilder(bitmap.width * bitmap.height + 128)
         header(out, bitmap.width, bitmap.height, alpha)
         // iCCP comes before the image data, and so does eXIf (PNG, Third Edition, 5.6, #129).
-        if (metadata != null) for ((type, body) in MetadataIo.pngChunks(metadata)) appendChunk(out, type, body)
+        if (metadata != null) for ((type, body) in MetadataIo.pngChunks(MetadataIo.describing(metadata, MetadataIo.RGB))) appendChunk(out, type, body)
         appendChunk(out, "IDAT", compressed(bitmap.argb, bitmap.width, 0, 0, bitmap.width, bitmap.height, alpha, null))
         appendChunk(out, "IEND", ByteArray(0))
         return out.toByteArray()

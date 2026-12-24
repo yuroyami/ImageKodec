@@ -41,8 +41,33 @@ internal object MetadataIo {
     /** The length of the trailer after the XMP packet of a GIF file, the block end included. */
     const val GIF_XMP_TRAILER = 258
 
+    /** The data colour spaces of ICC profiles that samples of ours can have (ICC.1, table 19). */
+    const val GRAY = "GRAY"
+    const val RGB = "RGB "
+    const val CMYK = "CMYK"
+
     /** LCS_PROFILE_EMBEDDED, `MBED`, the colour space of a BMP that embeds its profile. */
     const val PROFILE_EMBEDDED = 0x4D424544
+
+    /** The data colour space of [icc] (ICC.1, 7.2.6): `GRAY`, `RGB `, `CMYK` and so on, or null for bytes that are not a profile. */
+    fun profileSpace(icc: ByteArray): String? {
+        val space = ColorChunks.profileSpace(icc) ?: return null
+        // Without the signature `acsp` (7.2.9) these four bytes mean something only when they spell a space.
+        return space.takeIf { it == GRAY || it == RGB || it == CMYK || ascii(icc, 36, 4) == "acsp" }
+    }
+
+    /**
+     * [metadata] for a file whose samples are in [space]: without its ICC profile when that is of another space
+     * (#283). A decode gives ARGB, so the profile of a gray or CMYK source need not describe what an encoder
+     * writes. Bytes that are not a profile stay, since nothing says that they do not fit.
+     */
+    fun describing(metadata: ImageMetadata, space: String): ImageMetadata {
+        val own = metadata.icc?.let { profileSpace(it) } ?: return metadata
+        return if (own == space) metadata else ImageMetadata(metadata.exif, metadata.xmp, null, metadata.gainMap)
+    }
+
+    /** Whether [metadata] has a profile of [space]. */
+    fun hasProfile(metadata: ImageMetadata?, space: String): Boolean = metadata?.icc?.let { profileSpace(it) } == space
 
     fun read(data: ByteArray): ImageMetadata = when {
         data.size >= 3 && (data[0].toInt() and 0xFF) == 0xFF && (data[1].toInt() and 0xFF) == 0xD8 -> readJpeg(data)

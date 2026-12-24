@@ -10,7 +10,8 @@ package io.github.yuroyami.imagekodec
  * @property exif the EXIF block: the TIFF structure that follows `Exif\0\0` in a JPEG APP1
  *   segment, as a PNG `eXIf` chunk stores it, or null.
  * @property xmp the XMP packet, as text, or null.
- * @property icc the ICC profile, or null.
+ * @property icc the ICC profile, or null. An encoder leaves out a profile that is not of the colour
+ *   space it writes, such as the CMYK one of a photo that a decode turned into RGB (#283).
  * @property gainMap the gain map of an Ultra HDR JPEG, or null (#130).
  */
 public class ImageMetadata(

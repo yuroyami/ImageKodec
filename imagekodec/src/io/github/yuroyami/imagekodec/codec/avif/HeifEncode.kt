@@ -126,7 +126,7 @@ internal object HeifEncode {
         val pad = padsOddSizes(encoder)
         val cw = if (pad) (w + subX) shr subX shl subX else w
         val ch = if (pad) (h + subY) shr subY shl subY else h
-        val icc = metadata.icc
+        val icc = MetadataIo.describing(metadata, if (gray) MetadataIo.GRAY else MetadataIo.RGB).icc
         val matrix = if (lossless && !gray) 0 else 6
         val colour = HeifEncodeParameters(
             options.quality, lossless, options.effort,
@@ -262,7 +262,7 @@ internal object HeifEncode {
             val subX = if (gray || lossless || options.chroma == HeifChroma.Yuv444) 0 else 1
             val subY = if (gray || lossless || options.chroma != HeifChroma.Yuv420) 0 else 1
             val maker = HeifPlaneMaker(source, depth, lossless, subX, subY, block = planeBlock(encoder))
-            val icc = metadata.icc
+            val icc = MetadataIo.describing(metadata, if (gray) MetadataIo.GRAY else MetadataIo.RGB).icc
             // sRGB as libavif and libheif write it: BT.709 primaries, the sRGB curve, BT.601's matrix,
             // full range; the identity matrix for lossless colour. With an ICC profile, which gives the
             // colour space, the primaries and curve are left unspecified.

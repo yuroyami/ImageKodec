@@ -333,6 +333,9 @@ reviewable in the diff.
   has a wrong length as a still (#281).
 - A PNG was refused for a `tRNS` chunk that does not fit its color type or palette, or for a `PLTE` of a
   wrong length in an image without a palette. The decoder now ignores such a chunk, as libpng does (#282).
+- An encoder that takes metadata wrote an ICC profile of another colour space than the file's, such as the CMYK
+  one of a print photo or a gray one, so that colour-managed readers showed wrong colours or refused the file. Such
+  a profile is now left out, and a gray picture keeps its gray profile in a gray JPEG or PNG (#283).
 
 ## [0.5.0] - 2026-12-14
 

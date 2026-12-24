@@ -129,6 +129,11 @@ internal object JpegEncoder {
         metadata: ImageMetadata? = null,
         kind: JpegEncoderKind = JpegEncoderKind.Fast,
     ): ByteArray = when {
+        // A gray profile describes one component, so a gray picture keeps its colours only as one (#283).
+        MetadataIo.hasProfile(metadata, MetadataIo.GRAY) && Source.of(bitmap).allGray() -> {
+            require(quality in 1..100) { "JPEG quality must be 1..100, was $quality" }
+            encode(bitmap, JpegEncodeOptions(quality = quality, encoder = kind), metadata!!, null)
+        }
         metadata != null && !metadata.isEmpty -> UltraHdr.encode(bitmap, quality, metadata, kind)
         else -> encodeWith(bitmap, quality, null, kind)
     }
@@ -190,13 +195,14 @@ internal object JpegEncoder {
                 JpegGrayscale.Never -> false
                 JpegGrayscale.Auto -> source.allGray()
             }
+            val described = MetadataIo.describing(metadata, if (gray) MetadataIo.GRAY else MetadataIo.RGB)
             val header = when {
                 options.lossless && !gray -> JpegHeaderPlan(false, 0, null)
                 options.encoder == JpegEncoderKind.Jpegli -> JpegHeaderPlan(false, -1, null)
                 else -> JpegHeaderPlan(true, -1, null)
             }
             val write = { segments: ByteArray? -> write(source, options, gray, JpegHeaderPlan(header.jfif, header.adobeTransform, segments), cancel) }
-            if (metadata.isEmpty) write(null) else UltraHdr.encode(source.width, source.height, metadata, header.segmentsAt, write)
+            if (described.isEmpty) write(null) else UltraHdr.encode(source.width, source.height, described, header.segmentsAt, write)
         }
     }
 

@@ -1246,6 +1246,9 @@ public object ImageKodec {
      * together with the `hdrgm` fields of the XMP packet (#130). The XMP fields that promise the video
      * of a Motion Photo are left out too, since no video is written (#212).
      *
+     * A gray bitmap with a gray ICC profile becomes a file of one component, which such a profile
+     * needs. Any other file is in colour and takes an RGB profile only (#283).
+     *
      * @throws IllegalArgumentException as [encodeJpeg] does
      */
     @Throws(IllegalArgumentException::class)
@@ -1358,13 +1361,16 @@ public object ImageKodec {
 
     /**
      * [encodePng] that also writes [metadata]: `iCCP`, `eXIf` and an `iTXt` chunk with the
-     * keyword `XML:com.adobe.xmp`, before the image data (#129).
+     * keyword `XML:com.adobe.xmp`, before the image data (#129). A gray bitmap with a gray ICC
+     * profile is written as [encodePng] with options writes it, in a gray colour type, which such
+     * a profile needs. Any other file is in colour and takes an RGB profile only (#283).
      */
     public fun encodePng(bitmap: KiteBitmap, metadata: ImageMetadata): ByteArray = PngEncoder.encode(bitmap, metadata)
 
     /**
      * [encodeWebp] that also writes [metadata], in the extended format: `VP8X`, `ICCP`, the
-     * image, `EXIF` and `XMP ` (#129).
+     * image, `EXIF` and `XMP ` (#129). A WebP is in colour, so a profile that is not RGB is
+     * left out (#283).
      *
      * @throws IllegalArgumentException as [encodeWebp] does
      */

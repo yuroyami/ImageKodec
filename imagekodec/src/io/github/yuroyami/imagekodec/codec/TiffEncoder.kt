@@ -397,7 +397,8 @@ internal object TiffEncoder {
                 }
             }
             // An RGB profile does not describe the one channel of a bi-level page, whose black and white need none.
-            metadata.icc?.takeUnless { page.photometric == 0 && ColorChunks.profileSpace(it) == "RGB " }?.let { bytes(34675, UNDEFINED, it) }
+            val space = if (page.photometric <= 1) MetadataIo.GRAY else if (page.photometric == 5) MetadataIo.CMYK else MetadataIo.RGB
+            MetadataIo.describing(metadata, space).icc?.let { bytes(34675, UNDEFINED, it) }
             if (index == 0) metadata.xmp?.let { bytes(700, BYTE, it.encodeToByteArray()) }
             // The EXIF block's descriptive tags join the first page's directory, in place of the
             // writer's own resolution, and its EXIF and GPS directories hang from it (#186).

@@ -150,10 +150,11 @@ internal object UltraHdr {
      * [bitmap] with [metadata]: the main image, then the gain map unchanged after it when it
      * still covers [bitmap], with an MPF segment that points to it. A gain map of another aspect
      * ratio is left out together with the HDR fields of the XMP packet, so that no reader looks
-     * for a gain map that is not there. The fields that promise the video of a Motion Photo go too.
+     * for a gain map that is not there. The fields that promise the video of a Motion Photo go too,
+     * and so does an ICC profile that is not one of RGB.
      */
     fun encode(bitmap: KiteBitmap, quality: Int, metadata: ImageMetadata, kind: JpegEncoderKind): ByteArray =
-        encode(bitmap.width, bitmap.height, metadata, JpegEncoder.headerEnd(kind)) { JpegEncoder.encodeWith(bitmap, quality, it, kind) }
+        encode(bitmap.width, bitmap.height, MetadataIo.describing(metadata, MetadataIo.RGB), JpegEncoder.headerEnd(kind)) { JpegEncoder.encodeWith(bitmap, quality, it, kind) }
 
     /**
      * The main image of [width] by [height] that [write] makes with the segments it is given
