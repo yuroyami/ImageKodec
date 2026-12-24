@@ -36,21 +36,23 @@ internal object BmpEncoder {
     private const val BI_RLE8 = 1
     private const val BI_RLE4 = 2
 
-    fun encode(bitmap: KiteBitmap): ByteArray {
-        val alpha = bitmap.hasTransparency()
-        return if (alpha) encode32(bitmap) else encode24(bitmap)
+    fun encode(bitmap: KiteBitmap): ByteArray = encode(bitmap, BmpEncodeOptions())
+
+    /** Throws IllegalArgumentException when the rows of a [width] by [height] file of [bits] bits a pixel pass 2 GB. */
+    fun checkSize(width: Int, height: Int, bits: Int) {
+        val stride = ((width.toLong() * bits + 31) / 32) * 4
+        require(stride * height <= Int.MAX_VALUE - 1024L) {
+            "BMP: ${width}x$height pixels of $bits bits is more than a file can hold"
+        }
     }
 
     fun encode(bitmap: KiteBitmap, options: BmpEncodeOptions): ByteArray {
-        val bits = options.bitsPerPixel ?: return encode(bitmap)
-        if (bits == 32) return encode32(bitmap)
-        require(!bitmap.hasTransparency()) { "BMP: $bits bits a pixel cannot hold alpha, and the ${bitmap.width}x${bitmap.height} bitmap has some" }
-        // A row of the largest depth is under 2^31 bytes for any bitmap, but its sum over the rows may not be.
-        val stride = ((bitmap.width.toLong() * bits + 31) / 32) * 4
-        require(stride * bitmap.height <= Int.MAX_VALUE - 1024L) {
-            "BMP: ${bitmap.width}x${bitmap.height} pixels of $bits bits is more than a file can hold"
-        }
+        val alpha = options.bitsPerPixel != 32 && bitmap.hasTransparency()
+        val bits = options.bitsPerPixel ?: if (alpha) 32 else 24
+        require(bits == 32 || !alpha) { "BMP: $bits bits a pixel cannot hold alpha, and the ${bitmap.width}x${bitmap.height} bitmap has some" }
+        checkSize(bitmap.width, bitmap.height, bits)
         return when (bits) {
+            32 -> encode32(bitmap)
             24 -> encode24(bitmap)
             16 -> encode16(bitmap)
             else -> encodePalette(bitmap, bits, options.rle)

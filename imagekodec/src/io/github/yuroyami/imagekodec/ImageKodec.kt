@@ -1675,7 +1675,11 @@ public object ImageKodec {
      * BI_BITFIELDS under a V4 header when it carries alpha (plain 32-bit BMP
      * alpha is officially "reserved", and half the world's readers discard it).
      * Uncompressed and lossless either way.
+     *
+     * @throws IllegalArgumentException if the rows of the file pass 2 GB, as they do from about 536
+     *   million pixels with alpha and 716 million without
      */
+    @Throws(IllegalArgumentException::class)
     public fun encodeBmp(bitmap: KiteBitmap): ByteArray = BmpEncoder.encode(bitmap)
 
     /**
@@ -1685,7 +1689,7 @@ public object ImageKodec {
      * but 16 is lossless.
      *
      * @throws IllegalArgumentException if [bitmap] has alpha and the depth is not 32, or has more
-     *   colours than a palette depth holds
+     *   colours than a palette depth holds, or if the rows of the file pass 2 GB
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeBmp(bitmap: KiteBitmap, options: BmpEncodeOptions): ByteArray = BmpEncoder.encode(bitmap, options)

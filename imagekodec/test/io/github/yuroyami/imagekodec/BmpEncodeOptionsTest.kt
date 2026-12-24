@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.codec.BmpEncoder
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -116,5 +117,15 @@ class BmpEncodeOptionsTest {
         val EXPECTED_HASHES = listOf(
             0x52cde111b98b19d3uL, 0x768984d70192aa23uL, 0x05b8da14b2ebd5a7uL, 0x73af851238bf97aduL, 0x8058c085a50d02ccuL, 0x74ac0a5b34045105uL,
         )
+    }
+
+    /** The size check takes no bitmap, since the smallest one past it needs 2 GB (#286). */
+    @Test
+    fun picturesPastTwoGigabytesOfRowsAreRefused() {
+        for ((side, bits) in listOf(23171 to 32, 30000 to 24, 40000 to 16, 50000 to 8, 65536 to 4, 46341 to 32)) {
+            val e = assertFailsWith<IllegalArgumentException>("$side squared at $bits bits") { BmpEncoder.checkSize(side, side, bits) }
+            assertTrue(e.message!!.contains("${side}x$side"), e.message)
+        }
+        for ((side, bits) in listOf(23169 to 32, 26000 to 24, 32000 to 16, 46000 to 8)) BmpEncoder.checkSize(side, side, bits)
     }
 }

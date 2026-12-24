@@ -342,6 +342,8 @@ reviewable in the diff.
   seconds, the most an APNG holds. It now throws `IllegalArgumentException` for both (#299).
 - A BMP with a V4 or V5 header and no bit fields was read by the mask fields of the header, which do not count
   there, so it could come out in wrong colours or fully transparent (#285).
+- `encodeBmp` of a bitmap whose rows pass 2 GB failed with a negative array size, or a trap on WebAssembly, when
+  it was called without options or with 32 bits. It now throws `IllegalArgumentException` at every depth (#286).
 
 ## [0.5.0] - 2026-12-14
 
