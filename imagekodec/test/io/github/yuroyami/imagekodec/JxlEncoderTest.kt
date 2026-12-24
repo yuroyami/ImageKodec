@@ -239,6 +239,46 @@ class JxlEncoderTest {
         assertFailsWith<IllegalArgumentException> { ImageKodec.encodeJxl(b, JxlEncodeOptions(), ImageMetadata(icc = huge)) }
     }
 
+    /** A colour engine takes as many channels as the profile's space has, so the file must hold as many (#305). */
+    @Test
+    fun aLosslessFileHasTheChannelsOfItsProfile() {
+        val options = JxlEncodeOptions(lossless = true)
+        val ramp = KiteBitmap(64, 64, IntArray(64 * 64) { (0xFF shl 24) or ((it % 64 * 4) * 0x010101) })
+        val clear = KiteBitmap(64, 64, ramp.argb.copyOf().also { it[70] = 0x40808080 })
+        val gray = IccProfiles.gray[1].second
+        for (effort in 1..3) for (b in listOf(ramp, clear)) for (icc in listOf(IccProfiles.srgb, IccProfiles.displayP3, gray)) {
+            val data = ImageKodec.encodeJxl(b, JxlEncodeOptions(lossless = true, effort = effort), ImageMetadata(icc = icc))
+            assertContentEquals(b.argb, ImageKodec.decode(data).argb)
+            assertContentEquals(icc, ImageKodec.probe(data).colorProfile?.icc)
+            val colours = if (icc === gray) 1 else 3
+            assertEquals(colours + if (b === clear) 1 else 0, ImageKodec.decode16(data).channels)
+            assertEquals(if (icc === gray) "GRAY" else "RGB ", icc.decodeToString(16, 20))
+        }
+        // The two more channels are equal to the first, so they cost next to nothing.
+        val plain = photo(96, 96, alpha = false).let { p -> KiteBitmap(96, 96, IntArray(p.argb.size) { (0xFF shl 24) or ((p.argb[it] and 0xFF) * 0x010101) }) }
+        val one = ImageKodec.encodeJxl(plain, options, ImageMetadata(icc = gray)).size
+        val three = ImageKodec.encodeJxl(plain, options, ImageMetadata(icc = IccProfiles.srgb)).size
+        assertTrue(three < one + one / 20 + 600, "$three bytes with an RGB profile, $one with a gray one")
+
+        // At 16 bits the bitmap's channels give way to the profile's.
+        val deep = KiteBitmap16(20, 10, 2, ShortArray(400) { (it * 163).toShort() })
+        val wide = ImageKodec.decode16(ImageKodec.encodeJxl16(deep, options, ImageMetadata(icc = IccProfiles.srgb)))
+        assertEquals(4, wide.channels)
+        for (i in 0 until 200) for (c in 0 until 4) assertEquals(deep.samples[i * 2 + if (c == 3) 1 else 0], wide.samples[i * 4 + c])
+        val narrow = ImageKodec.decode16(ImageKodec.encodeJxl16(wide, options, ImageMetadata(icc = gray)))
+        assertEquals(2, narrow.channels)
+        assertContentEquals(deep.samples, narrow.samples)
+
+        val colour = photo(16, 16, alpha = false)
+        assertFailsWith<IllegalArgumentException> { ImageKodec.encodeJxl(colour, options, ImageMetadata(icc = gray)) }
+        // Frames share a header, so one with colour makes the animation colour.
+        val animation = KiteAnimation(16, 16, listOf(KiteFrame(KiteBitmap(16, 16, IntArray(256) { -1 }), 40, 0), KiteFrame(colour, 40, 0)), 0)
+        assertFailsWith<IllegalArgumentException> { ImageKodec.encodeJxl(animation, options, ImageMetadata(icc = gray)) }
+        val moving = KiteAnimation(16, 16, List(2) { KiteFrame(KiteBitmap(16, 16, IntArray(256) { p -> (0xFF shl 24) or ((p + it) and 0xFF) * 0x010101 }), 40, 0) }, 0)
+        val frames = ImageKodec.decodeAnimation(ImageKodec.encodeJxl(moving, options, ImageMetadata(icc = IccProfiles.displayP3))).frames
+        for (i in 0 until 2) assertContentEquals(moving.frames[i].bitmap.argb, frames[i].bitmap.argb)
+    }
+
     @Test
     fun cancellationStopsTheEncode() {
         class Stop : RuntimeException()

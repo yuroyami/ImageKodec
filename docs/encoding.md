@@ -561,16 +561,16 @@ ImageKodec.encodeJxl(animation, JxlEncodeOptions(lossless = true))       // dela
 - Lossless files use Modular: a meta-adaptive tree learned from the image, the predictors of the
   standard, a reversible colour transform chosen for the image, a palette for images of 1024
   colours or fewer, and ANS with clustered distributions. A gray bitmap is coded as one channel,
-  and alpha only when a pixel is not opaque.
+  or as three when its ICC profile is an RGB one, and alpha only when a pixel is not opaque.
 - An animation's frames share one header. A frame that differs from the one before only inside
   a rectangle is coded as that rectangle over a saved copy of the frame before. A delay of 0 is
   written as 1 ms, because JPEG XL never shows a frame of no duration.
 - An ICC profile in the metadata describes the samples. A lossless file stores the samples beside
   it. A lossy file holds XYB, which is absolute colour, so the encoder reads the samples through
   the profile, by its lookup table or else its curves and matrix, and a decoder gives them back in
-  its space. It throws for a gray profile on pixels with colour and for an RGB or gray profile it
-  cannot read. A profile of another space, such as the CMYK profile of a photo that `decode`
-  turned into sRGB, does not describe the pixels and is left out (#304).
+  its space. It throws for an RGB or gray profile it cannot read. Both kinds throw for a gray
+  profile on pixels with colour. A profile of another space, such as the CMYK profile of a photo that `decode`
+  turned into sRGB, does not describe the pixels and is left out (#304, #305).
 - On the scenes of `PhotoScenes`, lossless files at effort 2 are 11 percent smaller than
   `cjxl -d 0 -e 7` of libjxl 0.7, and lossy files at effort 2 are 11 percent smaller at the
   SSIMULACRA 2 score of `cjxl -d 1 -e 7` and the same size at that of `-d 2.5`.

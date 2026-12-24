@@ -166,6 +166,9 @@ reviewable in the diff.
 - A lossy `encodeJxl` or `encodeJxl16` with an ICC profile took the samples as sRGB, so a Display P3 or Adobe
   RGB picture came out in the wrong colours. The samples are now read through the profile, and a profile
   that cannot be read is refused (#304).
+- A lossless `encodeJxl` coded gray pixels as one channel beside an RGB ICC profile, which no colour engine
+  can apply. The file now has as many channels as the profile's colour space, and a gray profile on pixels
+  with colour is refused (#305).
 
 ## [0.5.0] - 2026-12-14
 

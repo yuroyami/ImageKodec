@@ -1799,15 +1799,17 @@ public object ImageKodec {
     /**
      * Encode [bitmap] as a JPEG XL with [options]: lossy VarDCT at a distance, or, with
      * [JxlEncodeOptions.lossless], lossless Modular, which decodes to exactly the input. A
-     * bitmap whose pixels are all gray is coded as gray when lossless, and alpha is kept only
-     * when some pixel is not opaque. [metadata]'s ICC profile goes into the codestream and
-     * describes the samples: a lossy file, which holds absolute colour, reads them through it
-     * (#304), and leaves out a profile that is neither gray nor RGB. Its EXIF block and XMP packet go into `Exif` and `xml `
+     * bitmap whose pixels are all gray is coded as gray when lossless, unless its ICC profile is
+     * an RGB one (#305), and alpha is kept only when some pixel is not opaque. [metadata]'s ICC
+     * profile goes into the codestream and describes the samples: a lossy file, which holds
+     * absolute colour, reads them through it (#304). A profile that is neither gray nor RGB does
+     * not describe the bitmap and is left out. Its EXIF block and XMP packet go into `Exif` and `xml `
      * boxes, which put the codestream in the ISO BMFF container. [cancellationCheck] runs
      * between the steps of the encode and may throw to stop it (#179).
      *
-     * @throws IllegalArgumentException if a side of [bitmap] is larger than 262144, or, for a
-     *   lossy file, if the ICC profile cannot be read or is gray and a pixel is not
+     * @throws IllegalArgumentException if a side of [bitmap] is larger than 262144, if the ICC
+     *   profile is a gray one and a pixel is not gray, or, for a lossy file, if the profile
+     *   cannot be read
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeJxl(
@@ -1820,7 +1822,8 @@ public object ImageKodec {
     /**
      * [encodeJxl] for samples of 16 bits: gray, gray and alpha, RGB or RGBA as [bitmap] holds
      * them, with a bit depth of 16 in the header. A lossless file decodes to exactly the input
-     * with [decode16] (#179).
+     * with [decode16] (#179). The channels follow the ICC profile's colour space, so gray samples
+     * with an RGB profile come back as RGB, and equal RGB samples with a gray one as gray (#305).
      *
      * @throws IllegalArgumentException as [encodeJxl] does
      */
