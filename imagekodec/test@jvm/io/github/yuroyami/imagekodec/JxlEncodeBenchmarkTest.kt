@@ -153,4 +153,16 @@ class JxlEncodeBenchmarkTest {
             assertTrue(peak < 70, "a peak of $peak bytes a pixel")
         }
     }
+
+    /** An animation of many frames holds the samples of two at a time (#309): 60 frames alone would be 188 MB. */
+    @Test
+    fun aLongAnimationTakesNoMoreThanAShortOne() {
+        val side = 512
+        val one = KiteBitmap(side, side, IntArray(side * side) { (0xFF shl 24) or (it * 2654435 and 0xFFFFFF) })
+        val two = KiteBitmap(side, side, one.argb.copyOf().also { it.fill(-1, 0, 64) })
+        val animation = KiteAnimation(side, side, List(60) { KiteFrame(if (it % 2 == 0) one else two, 100, 10) }, 0)
+        val peak = peakHeap { ImageKodec.encodeJxl(animation, JxlEncodeOptions(lossless = true, effort = 1)) }
+        println("60 frames of $side by $side: ${peak shr 20} MB")
+        assertTrue(peak < 60L shl 20, "$peak bytes")
+    }
 }

@@ -65,11 +65,11 @@ internal object JxlEncoder {
     private const val MAX_SIDE = 1 shl 18
 
     fun encode(bitmap: KiteBitmap, options: JxlEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray =
-        encodePictures(listOf(JxlEncPicture.of(bitmap)), null, 0, options, described(metadata), cancel)
+        encodePicture(JxlEncPicture.of(bitmap), options, described(metadata), cancel)
 
     fun encode16(bitmap: KiteBitmap16, options: JxlEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray =
         described(metadata).let { m ->
-            encodePictures(listOf(JxlEncPicture.of(bitmap, narrowGray = isGray(m.icc))), null, 0, options, m, cancel)
+            encodePicture(JxlEncPicture.of(bitmap, narrowGray = isGray(m.icc)), options, m, cancel)
         }
 
     /** The colour space of the samples a profile describes, from its header (ICC.1 7.2.6). */
@@ -113,7 +113,7 @@ internal object JxlEncoder {
         }
         val picture = JxlEncPicture(width, height, bits, 3, alpha != null, planes, black = true)
         val withIcc = ImageMetadata(exif = metadata.exif, xmp = metadata.xmp, icc = icc)
-        return encodePictures(listOf(picture), null, 0, options, withIcc, cancel)
+        return encodePicture(picture, options, withIcc, cancel)
     }
 
     fun encode(animation: KiteAnimation, options: JxlEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray {
@@ -127,46 +127,52 @@ internal object JxlEncoder {
         // Every frame shares one header, so alpha and colour are decided over all of them.
         val alpha = animation.frames.any { it.bitmap.hasTransparency() }
         val gray = animation.frames.all { fr -> fr.bitmap.argb.all { p -> ((p ushr 16) and 0xFF) == (p and 0xFF) && ((p ushr 8) and 0xFF) == (p and 0xFF) } }
-        val pictures = animation.frames.map { JxlEncPicture.of(it.bitmap, alpha, gray) }
         // A frame of no ticks is a layer that a decoder composes and never shows (18181-1 C.2), so a
         // frame of 0 ms, as fast as possible, gets the shortest time a shown frame can have.
         val durations = LongArray(animation.frames.size) { maxOf(1L, animation.frames[it].delayMillis.toLong()) }
-        return encodePictures(pictures, durations, animation.loopCount, options, described(metadata), cancel)
+        return encodePictures(durations.size, durations, animation.loopCount, options, described(metadata), cancel) {
+            JxlEncPicture.of(animation.frames[it].bitmap, alpha, gray)
+        }
     }
 
+    private fun encodePicture(picture: JxlEncPicture, options: JxlEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray =
+        encodePictures(1, null, 0, options, metadata, cancel) { picture }
+
     /**
-     * Encodes [pictures] as one still (no [durations]) or as an animation in ticks of one
-     * millisecond. A frame that differs from the one before only inside a rectangle is coded
-     * as that rectangle over the frame before.
+     * Encodes [count] pictures as one still (no [durations]) or as an animation in ticks of one
+     * millisecond. [pictureAt] is asked for each in turn, and only the one before is kept, so an
+     * animation takes no more room the more frames it has (#309). A frame that differs from the
+     * one before only inside a rectangle is coded as that rectangle over the frame before.
      */
     private fun encodePictures(
-        pictures: List<JxlEncPicture>,
+        count: Int,
         durations: LongArray?,
         loops: Long,
         options: JxlEncodeOptions,
         metadata: ImageMetadata,
         cancel: (() -> Unit)?,
+        pictureAt: (Int) -> JxlEncPicture,
     ): ByteArray {
-        val first = pictures[0]
-        require(first.w <= MAX_SIDE && first.h <= MAX_SIDE) { "JPEG XL: ${first.w}x${first.h} passes the encoder's side limit of $MAX_SIDE" }
+        var picture = pictureAt(0)
+        require(picture.w <= MAX_SIDE && picture.h <= MAX_SIDE) { "JPEG XL: ${picture.w}x${picture.h} passes the encoder's side limit of $MAX_SIDE" }
         val lossless = options.lossless
         val icc = metadata.icc
         val grayProfile = isGray(icc)
-        require(!grayProfile || first.colors == 1) { "JPEG XL: a gray ICC profile cannot describe a picture with colour" }
+        require(!grayProfile || picture.colors == 1) { "JPEG XL: a gray ICC profile cannot describe a picture with colour" }
         val tag = metadata.exif?.let(MetadataIo::orientation)
         val image = JxlEncImage(
-            width = first.w,
-            height = first.h,
-            bits = first.bits,
+            width = picture.w,
+            height = picture.h,
+            bits = picture.bits,
             // A profile's colour space has as many channels as the samples beside it need, and a lossy
             // file has three of XYB whatever this says.
-            gray = first.colors == 1 && if (icc == null) lossless else grayProfile,
-            alpha = first.alpha,
+            gray = picture.colors == 1 && if (icc == null) lossless else grayProfile,
+            alpha = picture.alpha,
             xyb = !lossless,
             animation = if (durations != null) intArrayOf(1000, 1) else null,
             loops = loops,
             icc = icc,
-            black = first.black,
+            black = picture.black,
             toLinear = if (lossless || icc == null) null else requireNotNull(IccForward.of(icc, JxlEncMath::pow)) {
                 "JPEG XL: a lossy file holds absolute colour, and the ICC profile that gives it cannot be read"
             },
@@ -175,9 +181,10 @@ internal object JxlEncoder {
         val bw = JxlBitWriter(1 shl 16)
         JxlEncHeaders.writeImageHeader(bw, image)
         var previous: JxlEncPicture? = null
-        for ((index, picture) in pictures.withIndex()) {
+        for (index in 0 until count) {
             cancel?.invoke()
-            val isLast = index == pictures.size - 1
+            if (index > 0) picture = pictureAt(index)
+            val isLast = index == count - 1
             val duration = durations?.get(index) ?: 0L
             // In an animation each frame is kept, so the next may cover only what changed.
             val save = if (durations != null && !isLast) 1 else 0

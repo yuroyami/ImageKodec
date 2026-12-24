@@ -73,6 +73,8 @@ reviewable in the diff.
 - Encoding a lossy JPEG XL takes about half the CPU time at every effort. A file can differ by a few bytes (#306).
 - `encodeJxl` holds about 45 bytes for each pixel besides the bitmap, where a lossless file took about 107 and a lossy
   one 81. A 12 megapixel photo encodes on a heap of 700 MB (#308).
+- `encodeJxl` of an animation converts a frame when its turn comes and keeps only the one before, so its memory no
+  longer grows with the number of frames (#309).
 
 ### Fixed
 
