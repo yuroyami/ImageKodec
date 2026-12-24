@@ -1,13 +1,14 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.HeifParts.add
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.TimeUnit
-import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.junit.Assume.assumeTrue
 
 /**
  * AVIF files (#41) written by libavif's avifenc, read through [ImageKodec] and compared with
@@ -320,6 +321,49 @@ class AvifOracleTest {
             "RGB ".forEachIndexed { i, ch -> p[16 + i] = ch.code.toByte() }
             "XYZ ".forEachIndexed { i, ch -> p[20 + i] = ch.code.toByte() }
             "acsp".forEachIndexed { i, ch -> p[36 + i] = ch.code.toByte() }
+        }
+    }
+
+    /** Derived images whose inputs have transforms or alpha of their own, as heif-convert shows them (#247, #248). */
+    @Test
+    fun derivedImagesAsLibheifShowsThem() {
+        assumeTrue("libavif, libheif or a C compiler not installed", tools())
+        val picture = KiteBitmap(64, 32, IntArray(64 * 32) { i -> if (i % 64 < 32 && i / 64 < 16) 0xFFFF0000.toInt() else 0xFF0000FF.toInt() })
+        val coded = HeifParts.coded(ImageKodec.encodeAvif(picture, HeifEncodeOptions(quality = 95, chroma = HeifChroma.Yuv444)))
+        fun file(build: HeifBuilder.() -> Unit) = HeifBuilder().apply(build).build()
+        val transforms = listOf(
+            "irot 1" to arrayOf(HeifParts.irot(1)), "irot 2" to arrayOf(HeifParts.irot(2)), "irot 3" to arrayOf(HeifParts.irot(3)),
+            "imir 1" to arrayOf(HeifParts.imir(1)), "clap" to arrayOf(HeifParts.clap(40, 20, -8, -4)),
+            "clap, irot, imir" to arrayOf(HeifParts.clap(40, 20, -8, -4), HeifParts.irot(1), HeifParts.imir(0)),
+        )
+        val files = ArrayList<Pair<String, ByteArray>>()
+        for ((name, steps) in transforms) {
+            files += "the item with $name" to file { add(1, coded, *steps) }
+            files += "iden of $name" to file {
+                add(1, "iden", ByteArray(0), listOf(HeifParts.ispe(64, 32)))
+                add(2, coded, *steps)
+                references += Triple("dimg", 1L, longArrayOf(2))
+            }
+            files += "iovl of $name" to file {
+                add(1, "iovl", HeifParts.overlay(64, 64, listOf(0, 0, 0, 65535), 0 to 0), listOf(HeifParts.ispe(64, 64)))
+                add(2, coded, *steps)
+                references += Triple("dimg", 1L, longArrayOf(2))
+            }
+        }
+        for ((name, data) in files) {
+            val input = temp(".avif").apply { writeBytes(data) }
+            val out = temp(".png")
+            val (code, text) = run(Tools.require("heif-convert").path, input.path, out.path)
+            assertEquals(0, code, "$name: heif-convert failed: $text")
+            val heif = ImageKodec.decode(out.readBytes())
+            val ours = ImageKodec.decode(data, applyOrientation = true)
+            assertEquals(heif.width to heif.height, ours.width to ours.height, "$name size")
+            assertEquals(heif.width to heif.height, ImageKodec.probe(data).let { it.displayWidth to it.displayHeight }, "$name probe")
+            var worst = 0
+            for (i in heif.argb.indices) for (c in 0 until 4) {
+                worst = maxOf(worst, kotlin.math.abs(((heif.argb[i] ushr (8 * c)) and 255) - ((ours.argb[i] ushr (8 * c)) and 255)))
+            }
+            assertTrue(worst <= 2, "$name differs from libheif by $worst")
         }
     }
 }

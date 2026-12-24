@@ -265,7 +265,7 @@ internal object AvifColor {
                         cr = tableUV[minOf(v0!![(uvJ - chromaTop) * suv + uvI].toInt() and 0xFFFF, max)]
                     } else {
                         val adjCol = when {
-                            i == 0 || (i == w - 1 && i % 2 != 0) -> uvI
+                            subX == 0 || i == 0 || (i == w - 1 && i % 2 != 0) -> uvI
                             i % 2 != 0 -> uvI + 1
                             else -> uvI - 1
                         }

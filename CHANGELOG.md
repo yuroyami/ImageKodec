@@ -262,6 +262,11 @@ reviewable in the diff.
 - An AVIF whose AV1 tile ends before its blocks do throws `ImageDecodeException`, as libaom, dav1d and
   libheif refuse it. Before, `decode` filled the rest of the picture with noise and gave no error
   (#244).
+- A HEIF `iden`, `iovl`, `grid` or `sato` item takes each input with the input's own crop, rotation and
+  mirror, and `probe` reports the size and the orientation that follow. Before, the input was drawn
+  unturned and whole, unlike in libheif (#247).
+- `probe` reports an overlay inside another overlay, a grid or a sample transform as not decodable.
+  `decode` always refused it (#247).
 
 ## [0.5.0] - 2026-12-14
 

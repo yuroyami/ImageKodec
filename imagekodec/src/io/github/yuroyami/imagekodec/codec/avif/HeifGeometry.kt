@@ -1,6 +1,8 @@
 package io.github.yuroyami.imagekodec.codec.avif
 
+import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.Orientation
+import io.github.yuroyami.imagekodec.UnsupportedImageException
 
 /**
  * The crop and the orientation that a sequence of HEIF transformative properties gives, applied
@@ -21,6 +23,17 @@ internal object HeifGeometry {
         Orientation.Rotate270 -> intArrayOf(y, w - 1 - x)
     }
 
+    /**
+     * [map] as steps, for a loop over every sample: where the first sample shows, how that place moves by one sample to
+     * the right, and how it moves by one down, each as x and y.
+     */
+    fun steps(o: Orientation, w: Int, h: Int): IntArray {
+        val at = map(o, 0, 0, w, h)
+        val right = map(o, 1, 0, w, h)
+        val down = map(o, 0, 1, w, h)
+        return intArrayOf(at[0], at[1], right[0] - at[0], right[1] - at[1], down[0] - at[0], down[1] - at[1])
+    }
+
     /** [first], then [then]: found as the one orientation that moves every sample of a 3 by 2 picture alike. */
     fun compose(first: Orientation, then: Orientation): Orientation {
         val w = 3
@@ -38,6 +51,64 @@ internal object HeifGeometry {
 
     /** The orientation that undoes [o]. */
     fun inverse(o: Orientation): Orientation = Orientation.entries.first { compose(o, it) == Orientation.Normal }
+
+    /**
+     * Whether a picture of [w] by [h] with chroma subsampled by [subX] and [subY] can be cut to [crop] and turned by [o]
+     * plane by plane. The cut has to start at a chroma sample, and where a turn starts from the far edge, that edge has
+     * to end one: a chroma sample lies in the middle of its luma samples, so whole ones turn with them.
+     */
+    fun keepsChroma(crop: IntArray?, o: Orientation, w: Int, h: Int, subX: Int, subY: Int): Boolean {
+        val (left, top, cw, ch) = (crop ?: intArrayOf(0, 0, w, h)).toList()
+        val s = steps(o, cw, ch)
+        return (subX == 0 || (left % 2 == 0 && (cw % 2 == 0 || s[2] + s[3] > 0))) &&
+            (subY == 0 || (top % 2 == 0 && (ch % 2 == 0 || s[4] + s[5] > 0)))
+    }
+
+    /** [p] cut to [crop] and turned by [o], plane by plane. */
+    fun transformed(p: AvifPlanes, crop: IntArray?, o: Orientation): AvifPlanes {
+        if (crop == null && o == Orientation.Normal) return p
+        val color = !p.monochrome
+        if (color && !keepsChroma(crop, o, p.width, p.height, p.subX, p.subY)) {
+            throw UnsupportedImageException("AVIF image cropped or turned across a chroma sample inside a derived image")
+        }
+        val (left, top, cw, ch) = (crop ?: intArrayOf(0, 0, p.width, p.height)).toList()
+        fun columns(k: Int) = if (k > 0) AvifGrid.planeWidth(cw, p.subX) else cw
+        fun rows(k: Int) = if (k > 0) AvifGrid.planeWidth(ch, p.subY) else ch
+        val strides = IntArray(p.planes.size) { k -> if (o.swapsAxes) rows(k) else columns(k) }
+        val planes = Array(p.planes.size) { k ->
+            val w = columns(k)
+            val h = rows(k)
+            val from = (top shr (if (k > 0) p.subY else 0)) * p.strides[k] + (left shr (if (k > 0) p.subX else 0))
+            val s = steps(o, w, h)
+            val first = s[1] * strides[k] + s[0]
+            val right = s[3] * strides[k] + s[2]
+            val down = s[5] * strides[k] + s[4]
+            val out = ShortArray(w * h)
+            for (y in 0 until h) for (x in 0 until w) out[first + right * x + down * y] = p.planes[k][from + y * p.strides[k] + x]
+            out
+        }
+        return if (o.swapsAxes) AvifPlanes(ch, cw, p.depth, p.subY, p.subX, planes, strides, p.fullRange)
+        else AvifPlanes(cw, ch, p.depth, p.subX, p.subY, planes, strides, p.fullRange)
+    }
+
+    /**
+     * Plane 0 of [p], which covers a [w] by [h] picture cut to [crop] and turned by [o], laid back over the whole
+     * picture as it was before. The samples outside the cut, which nothing shows, are 0.
+     */
+    fun undone(p: AvifPlanes, crop: IntArray?, o: Orientation, w: Int, h: Int): AvifPlanes {
+        if (crop == null && o == Orientation.Normal) return p
+        val (left, top, cw, ch) = (crop ?: intArrayOf(0, 0, w, h)).toList()
+        if (p.width != (if (o.swapsAxes) ch else cw) || p.height != (if (o.swapsAxes) cw else ch)) {
+            throw ImageDecodeException("AVIF: the alpha image is ${p.width} by ${p.height}, over a picture cut to $cw by $ch and turned ($o)")
+        }
+        val s = steps(o, cw, ch)
+        val first = s[1] * p.strides[0] + s[0]
+        val right = s[3] * p.strides[0] + s[2]
+        val down = s[5] * p.strides[0] + s[4]
+        val out = ShortArray(w * h)
+        for (y in 0 until ch) for (x in 0 until cw) out[(top + y) * w + left + x] = p.planes[0][first + right * x + down * y]
+        return AvifPlanes(w, h, p.depth, 0, 0, arrayOf(out), intArrayOf(w), p.fullRange)
+    }
 
     /**
      * The crop, as left, top, width and height in stored samples, or null for none, and the

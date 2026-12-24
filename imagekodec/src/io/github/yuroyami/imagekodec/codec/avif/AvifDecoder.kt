@@ -84,6 +84,25 @@ internal object AvifDecoder {
         val unsupported: String?,
         val contentLight: IntArray? = null,
         val masteringDisplay: IntArray? = null,
+        /** What the plan's item is made of, for an item. */
+        val shown: Shown? = null,
+    )
+
+    /**
+     * An item and what stands between it and its samples. A derived image takes the output images of its inputs, which
+     * are their reconstructed images after their own transforms (ISO/IEC 23008-12 6.3). An `iden` item and a tone-mapped
+     * one add no samples, so the item shows those of [core], the first item under it of another type, after the
+     * transforms [steps]: the core's first, then those of each `iden` above it (#247).
+     *
+     * [alpha] is the alpha image of the item, or of its base image for a tone-mapped one. It covers the picture after
+     * the first [alphaSteps] of the transforms.
+     */
+    private class Shown(
+        val core: AvifItem,
+        val steps: List<AvifProperty>,
+        val alpha: AvifItem?,
+        val alphaSteps: List<AvifProperty>,
+        val premultiplied: Boolean,
     )
 
     fun probe(data: ByteArray): ImageInfo = labelled(data) {
@@ -443,8 +462,9 @@ internal object AvifDecoder {
     private fun thumbnails(c: AvifContainer, item: AvifItem): List<Pair<AvifItem, Pair<Int, Int>>> =
         c.referencesTo(item.id, THMB).mapNotNull { c.items[it] }.mapNotNull { t ->
             val size = try {
-                val (w, h) = itemSize(c, t, 0)
-                val crop = geometry(c, t, w, h).first
+                val s = shown(c, t)
+                val (w, h) = itemSize(c, s.core, 0)
+                val crop = geometry(w, h, s.steps).first
                 if (crop != null) crop[2] to crop[3] else w to h
             } catch (_: ImageDecodeException) {
                 return@mapNotNull null
@@ -600,6 +620,32 @@ internal object AvifDecoder {
 
     private const val MAX_DEPTH = 8
 
+    /** The one image that an `iden` item or a tone-mapped one shows, or null for an item with samples of its own. */
+    private fun passedOn(c: AvifContainer, item: AvifItem): AvifItem? =
+        if (item.type != IDEN && item.type != TMAP) null else c.referencesFrom(item.id, DIMG).firstOrNull()?.let { c.items[it] }
+
+    /** The item that holds the samples [item] shows. A chain that is too long or broken ends where it is, for [unsupported] to refuse. */
+    private fun coreOf(c: AvifContainer, item: AvifItem): AvifItem {
+        var at = item
+        repeat(MAX_DEPTH) { at = passedOn(c, at) ?: return at }
+        return at
+    }
+
+    /** What [item] shows. */
+    private fun shown(c: AvifContainer, item: AvifItem): Shown {
+        val chain = arrayListOf(item)
+        while (chain.size <= MAX_DEPTH) chain += passedOn(c, chain.last()) ?: break
+        // A tone-mapped image shows its base image as that is, without its own properties.
+        val owners = chain.filter { it.type != TMAP }.ifEmpty { listOf(item) }
+        fun steps(items: List<AvifItem>) = items.asReversed().flatMap { transforms(c, it) }
+        // An identity shows its own alpha image and not that of its input, as libheif does.
+        val alpha = alphaOf(c, owners[0])
+        return Shown(
+            chain.last(), steps(owners), alpha, steps(owners.drop(1)),
+            alpha != null && alpha.id in c.referencesFrom(owners[0].id, PREM),
+        )
+    }
+
     private val DERIVED_TYPES = setOf(GRID, IOVL, SATO, TMAP, IDEN)
 
     private fun inputs(c: AvifContainer, item: AvifItem): List<AvifItem> =
@@ -641,12 +687,18 @@ internal object AvifDecoder {
                 for (id in ids) {
                     val input = c.items[id] ?: return "AVIF derived item ${item.id} refers to a missing item $id"
                     unsupported(c, input, depth + 1)?.let { return it }
+                    if (item.type != IDEN && coreOf(c, input).type == IOVL) return "AVIF derived item ${item.id} made from an overlay"
+                    if (item.type == IOVL) shown(c, input).alpha?.let { a -> alphaReason(c, a, depth + 1)?.let { return it } }
                 }
                 null
             }
             else -> "AVIF item of type '${fourccName(item.type)}'"
         }
     }
+
+    /** Why alpha image [alpha] cannot be shown, from its description. */
+    private fun alphaReason(c: AvifContainer, alpha: AvifItem, depth: Int): String? =
+        unsupported(c, alpha, depth) ?: if (coreOf(c, alpha).type == IOVL) "AVIF alpha image ${alpha.id} made from an overlay" else null
 
     private fun alphaOf(c: AvifContainer, item: AvifItem): AvifItem? =
         c.referencesTo(item.id, AUXL).mapNotNull { c.items[it] }.firstOrNull {
@@ -656,21 +708,22 @@ internal object AvifDecoder {
 
     private fun itemPlan(c: AvifContainer, item: AvifItem): Plan {
         var reason = unsupported(c, item, 0)
-        val alpha = alphaOf(c, item)
-        if (reason == null && alpha != null) reason = unsupported(c, alpha, 0)
-        val size = itemSize(c, item, 0)
+        val shown = shown(c, item)
+        val alpha = shown.alpha
+        if (reason == null && alpha != null) reason = alphaReason(c, alpha, 0)
+        val size = itemSize(c, shown.core, 0)
         val cicp = itemCicp(c, item, 0)
         if (reason == null) reason = cicp?.let { AvifColor.unsupported(it.matrix, it.transfer) }
         if (reason == null) reason = frames(c, item, 0)
         if (reason == null && alpha != null) reason = frames(c, alpha, 0)
-        val premultiplied = alpha != null && alpha.id in c.referencesFrom(item.id, PREM)
-        val (crop, orientation) = geometry(c, item, size.first, size.second)
+        val (crop, orientation) = geometry(size.first, size.second, shown.steps)
         return Plan(
-            c, item, null, alpha, null, premultiplied, size.first, size.second, itemDepth(c, item, 0), crop,
+            c, item, null, alpha, null, shown.premultiplied, size.first, size.second, itemDepth(c, item, 0), crop,
             orientation,
             frameCount = 1, loopCount = 1, icc = itemIcc(c, item, 0), cicp = cicp, unsupported = reason,
             contentLight = itemProperty<AvifProperty.ContentLight>(c, item)?.let { intArrayOf(it.maxContent * 10000, it.maxFrameAverage * 10000) },
             masteringDisplay = itemProperty<AvifProperty.MasteringDisplay>(c, item)?.values,
+            shown = shown,
         )
     }
 
@@ -738,16 +791,57 @@ internal object AvifDecoder {
         }
         val ids = c.referencesFrom(item.id, DIMG)
         val used = if (item.type == TMAP) ids.take(1) else ids
-        return used.firstNotNullOfOrNull { id -> c.items[id]?.let { frames(c, it, depth + 1) } }
+        return used.firstNotNullOfOrNull { id -> c.items[id]?.let { frames(c, it, depth + 1) ?: inputReason(c, item, it, depth + 1) } }
     }
 
+    /** Why [item] cannot be made from its [input], though the input itself decodes. */
+    private fun inputReason(c: AvifContainer, item: AvifItem, input: AvifItem, depth: Int): String? = when (item.type) {
+        IOVL -> itemCicp(c, input, depth)?.let { AvifColor.unsupported(it.matrix, it.transfer) }
+            ?: shown(c, input).alpha?.let { frames(c, it, depth) }
+        // A grid and a sample transform work on planes, where the transforms have to fall between chroma samples.
+        GRID, SATO -> generateSequence(input) { passedOn(c, it) }.take(MAX_DEPTH + 1).firstNotNullOfOrNull { at ->
+            val (subX, subY) = subsampling(c, at, depth)
+            if (subX == 0 && subY == 0) return@firstNotNullOfOrNull null
+            val (w, h) = itemSize(c, at, depth)
+            val (crop, orientation) = geometry(w, h, transforms(c, at))
+            if (HeifGeometry.keepsChroma(crop, orientation, w, h, subX, subY)) null
+            else "AVIF derived item ${item.id} from item ${at.id}, which is cropped or turned across a chroma sample"
+        }
+        else -> null
+    }
+
+    /** The chroma subsampling of the planes of [item], as far as its headers can be read: none for gray and 4:4:4. */
+    private fun subsampling(c: AvifContainer, item: AvifItem, depth: Int): Pair<Int, Int> {
+        if (depth > MAX_DEPTH) return 0 to 0
+        codecOf(item)?.let { codec ->
+            return when (inspect(c, item, codec)?.chromaFormat) {
+                1 -> 1 to 1
+                2 -> 1 to 0
+                else -> 0 to 0
+            }
+        }
+        val input = c.referencesFrom(item.id, DIMG).firstOrNull()?.let { c.items[it] } ?: return 0 to 0
+        val (subX, subY) = subsampling(c, input, depth + 1)
+        return if (geometry(1, 1, transforms(c, input)).second.swapsAxes) subY to subX else subX to subY
+    }
+
+    /** The size of [item]'s output image: [itemSize] after its transforms. */
+    private fun outputSize(c: AvifContainer, item: AvifItem, depth: Int): Pair<Int, Int> {
+        val (w, h) = itemSize(c, item, depth)
+        val (crop, orientation) = geometry(w, h, transforms(c, item))
+        val cw = crop?.get(2) ?: w
+        val ch = crop?.get(3) ?: h
+        return if (orientation.swapsAxes) ch to cw else cw to ch
+    }
+
+    /** The size of [item]'s reconstructed image, before its own transforms. */
     private fun itemSize(c: AvifContainer, item: AvifItem, depth: Int): Pair<Int, Int> {
         if (depth > MAX_DEPTH) throw UnsupportedImageException("AVIF derived images nested more than $MAX_DEPTH deep")
         when (item.type) {
             GRID -> c.itemDataOrNull(item)?.let { return AvifGrid.read(it).let { g -> g.width to g.height } }
-            IDEN -> c.referencesFrom(item.id, DIMG).firstOrNull()?.let { c.items[it] }?.let { return itemSize(c, it, depth + 1) }
+            IDEN -> c.referencesFrom(item.id, DIMG).firstOrNull()?.let { c.items[it] }?.let { return outputSize(c, it, depth + 1) }
             IOVL -> c.itemDataOrNull(item)?.let { return AvifOverlay.read(it, 0).let { o -> o.width to o.height } }
-            TMAP -> return itemSize(c, base(c, item, depth), depth + 1)
+            TMAP -> return outputSize(c, base(c, item, depth), depth + 1)
         }
         val ispe = item.property<AvifProperty.Extent>()
         if (ispe != null) {
@@ -775,7 +869,7 @@ internal object AvifDecoder {
         }
         val first = c.referencesFrom(item.id, DIMG).firstOrNull()?.let { c.items[it] }
             ?: throw ImageDecodeException("AVIF: item ${item.id} has no size")
-        return itemSize(c, first, depth + 1)
+        return outputSize(c, first, depth + 1)
     }
 
     private const val MAX_SIDE = 65536L
@@ -818,21 +912,25 @@ internal object AvifDecoder {
     }
 
     /**
-     * The crop and orientation of [item]'s transformative properties: MIAF's fixed order when the
-     * file has the `miaf` brand, else the order of their association (#167).
+     * [item]'s transformative properties as they apply: in MIAF's fixed order when the file has the
+     * `miaf` brand, else in the order of their association (#167). A tone-mapped item shows its base image without its own.
      */
-    private fun geometry(c: AvifContainer, item: AvifItem, width: Int, height: Int): Pair<IntArray?, Orientation> {
-        val steps = if (MIAF in c.brands) {
+    private fun transforms(c: AvifContainer, item: AvifItem): List<AvifProperty> = when {
+        item.type == TMAP -> emptyList()
+        MIAF in c.brands ->
             listOfNotNull(item.property<AvifProperty.CleanAperture>(), item.property<AvifProperty.Rotation>(), item.property<AvifProperty.Mirror>())
-        } else {
-            item.properties.filter { it is AvifProperty.CleanAperture || it is AvifProperty.Rotation || it is AvifProperty.Mirror }
-        }
-        return HeifGeometry.fold(width, height, steps, ::cleanAperture, ::orientation)
+        else -> item.properties.filter { it is AvifProperty.CleanAperture || it is AvifProperty.Rotation || it is AvifProperty.Mirror }
     }
+
+    /** The crop and orientation that [steps] give a picture of [width] by [height]. */
+    private fun geometry(width: Int, height: Int, steps: List<AvifProperty>): Pair<IntArray?, Orientation> =
+        HeifGeometry.fold(width, height, steps, ::cleanAperture, ::orientation)
 
     /** The colour code points of [item]: its own `nclx`, else its first input's, else its AV1 sequence header's. */
     private fun itemCicp(c: AvifContainer, item: AvifItem, depth: Int): AvifCicp? {
         if (depth > MAX_DEPTH) return null
+        // A tone-mapped item's own description is that of the picture it does not show.
+        if (item.type == TMAP) return passedOn(c, item)?.let { itemCicp(c, it, depth + 1) }
         // A JPEG item's samples are the RGB its decoder gives, whatever an nclx says of its YCbCr.
         if (item.type == AvifContainer.JPEG) return AvifCicp(item.property<AvifProperty.Nclx>()?.primaries ?: 2, 13, 0, true)
         item.property<AvifProperty.Nclx>()?.let { return AvifCicp(it.primaries, it.transfer, it.matrix, it.fullRange) }
@@ -910,11 +1008,11 @@ internal object AvifDecoder {
     private fun render(p: Plan, wide: Boolean, cancel: (() -> Unit)? = null): Rendered {
         p.unsupported?.let { throw UnsupportedImageException(it) }
         val c = p.c
-        val out = if (p.item?.type == IOVL) {
-            overlay(c, p.item, cancel)
+        val out = if (p.shown?.core?.type == IOVL) {
+            overlay(c, p.shown.core, cancel)
         } else {
-            val color = if (p.track != null) trackPlanes(c, p.track, cancel) else planes(c, p.item!!, 0, cancel)
-            val alpha = if (p.alphaTrack != null) trackPlanes(c, p.alphaTrack, cancel) else p.alphaItem?.let { planes(c, it, 0, cancel) }
+            val color = if (p.track != null) trackPlanes(c, p.track, cancel) else planes(c, p.shown!!.core, 0, cancel)
+            val alpha = if (p.alphaTrack != null) trackPlanes(c, p.alphaTrack, cancel) else p.shown?.let { alphaPlanes(c, it, p.width, p.height, 0, cancel) }
             convert(color, alpha, p.premultiplied, p.cicp ?: AvifCicp(2, 2, 2, color.fullRange), wide)
         }
         val crop = p.crop?.takeIf { it[0] + it[2] <= out.bitmap.width && it[1] + it[3] <= out.bitmap.height } ?: return out
@@ -936,8 +1034,10 @@ internal object AvifDecoder {
 
     private fun banded(p: Plan): Boolean {
         if (p.track != null || p.alphaTrack != null || p.unsupported != null) return false
-        val item = p.item?.takeIf { it.type == GRID } ?: return false
+        val item = p.shown!!.core.takeIf { it.type == GRID } ?: return false
         val c = p.c
+        // An alpha image that covers the picture after a transform is put back under the stored samples whole.
+        if (p.alphaItem != null && p.shown.alphaSteps.isNotEmpty()) return false
         if (inputs(c, item).any { codecOf(it) == null }) return false
         val alpha = p.alphaItem ?: return true
         if (codecOf(alpha) != null) return true
@@ -969,7 +1069,7 @@ internal object AvifDecoder {
         val p = plan(data, probing = false)
         if (!banded(p)) return@labelled null
         val c = p.c
-        val item = p.item!!
+        val item = p.shown!!.core
         val crop = p.crop ?: intArrayOf(0, 0, p.width, p.height)
         val (cropLeft, cropTop, shownWidth, shownHeight) = crop.toList()
         if (width !in 1..shownWidth || height !in 1..shownHeight || (width == shownWidth && height == shownHeight)) return@labelled null
@@ -977,7 +1077,7 @@ internal object AvifDecoder {
         val tiles = inputs(c, item)
         fun tile(t: AvifItem): AvifPlanes {
             cancel?.invoke()
-            return planes(c, t, 1, cancel)
+            return outputPlanes(c, t, 1, cancel)
         }
         val color = AvifGridWindow(grid, tiles.size, maxPlanes = 3, tile = { tile(tiles[it]) }, parallel = parallelTiles(c, tiles))
         val alphaItem = p.alphaItem
@@ -1128,24 +1228,38 @@ internal object AvifDecoder {
         }
     }
 
+    /** The planes of [item] after its own transforms, as an image derived from it takes them (#247). */
+    private fun outputPlanes(c: AvifContainer, item: AvifItem, depth: Int, cancel: (() -> Unit)?): AvifPlanes {
+        val p = planes(c, item, depth, cancel)
+        val (crop, orientation) = geometry(p.width, p.height, transforms(c, item))
+        return HeifGeometry.transformed(p, crop, orientation)
+    }
+
+    /** The alpha image of [s] under its core's [width] by [height] stored samples, or null when it has none. */
+    private fun alphaPlanes(c: AvifContainer, s: Shown, width: Int, height: Int, depth: Int, cancel: (() -> Unit)?): AvifPlanes? {
+        val p = planes(c, s.alpha ?: return null, depth, cancel)
+        val (crop, orientation) = geometry(width, height, s.alphaSteps)
+        return HeifGeometry.undone(p, crop, orientation, width, height)
+    }
+
     private fun derivedPlanes(c: AvifContainer, item: AvifItem, depth: Int, cancel: (() -> Unit)?): AvifPlanes {
         return when (item.type) {
             GRID -> {
                 val tiles = inputs(c, item)
                 AvifGrid.assemble(AvifGrid.read(c.itemData(item)), tiles.size, parallelTiles(c, tiles)) {
                     cancel?.invoke()
-                    planes(c, tiles[it], depth + 1, cancel)
+                    outputPlanes(c, tiles[it], depth + 1, cancel)
                 }
             }
             SATO -> {
-                val sources = inputs(c, item).map { planes(c, it, depth + 1, cancel) }
+                val sources = inputs(c, item).map { outputPlanes(c, it, depth + 1, cancel) }
                 val bits = item.property<AvifProperty.PixelInfo>()?.depths?.firstOrNull()
                     ?: throw ImageDecodeException("AVIF: sample transform item ${item.id} has no 'pixi'")
                 val full = item.property<AvifProperty.Nclx>()?.fullRange ?: sources.first().fullRange
                 AvifSampleTransform.apply(c.itemData(item), sources, bits, full)
             }
-            TMAP -> planes(c, base(c, item, depth), depth + 1, cancel)
-            IDEN -> planes(c, inputs(c, item).first(), depth + 1, cancel)
+            TMAP -> outputPlanes(c, base(c, item, depth), depth + 1, cancel)
+            IDEN -> outputPlanes(c, inputs(c, item).first(), depth + 1, cancel)
             else -> throw UnsupportedImageException("AVIF item of type '${fourccName(item.type)}'")
         }
     }
@@ -1163,45 +1277,52 @@ internal object AvifDecoder {
         val canvas = ShortArray(w * h * 4)
         for (i in 0 until w * h) for (k in 0 until 4) canvas[i * 4 + k] = ov.fill[k].toShort()
         for ((index, source) in sources.withIndex()) {
-            val shown = base(c, source, 0)
-            val alpha = alphaOf(c, shown)
-            val premultiplied = alpha != null && alpha.id in c.referencesFrom(shown.id, PREM)
-            val color = planes(c, shown, 1, cancel)
-            val rendered = convert(color, alpha?.let { planes(c, it, 1, cancel) }, premultiplied, itemCicp(c, shown, 0) ?: AvifCicp(2, 2, 2, color.fullRange), wide = true)
-            val src = rendered.wide!!
-            val (ox, oy) = ov.offsets[index]
-            for (y in 0 until src.height) {
-                val cy = oy + y
-                if (cy < 0 || cy >= h) continue
-                for (x in 0 until src.width) {
-                    val cx = ox + x
-                    if (cx < 0 || cx >= w) continue
-                    val s = (y * src.width + x) * src.channels
-                    val d = ((cy * w + cx) * 4).toInt()
-                    val sa = if (src.channels == 4) src.samples[s + 3].toInt() and 0xFFFF else 65535
-                    if (sa == 65535) {
-                        for (k in 0 until 3) canvas[d + k] = src.samples[s + k]
-                        canvas[d + 3] = (-1).toShort()
-                        continue
-                    }
-                    // Source over, in straight alpha, with alphas as fractions of 1.
-                    val a = sa / 65535.0
-                    val b = (canvas[d + 3].toInt() and 0xFFFF) / 65535.0 * (1 - a)
-                    val outA = a + b
-                    for (k in 0 until 3) {
-                        val sc = (src.samples[s + k].toInt() and 0xFFFF).toDouble()
-                        val dc = (canvas[d + k].toInt() and 0xFFFF).toDouble()
-                        val v = if (outA == 0.0) 0.0 else (sc * a + dc * b) / outA
-                        canvas[d + k] = (v + 0.5).toInt().coerceIn(0, 65535).toShort()
-                    }
-                    canvas[d + 3] = (outA * 65535 + 0.5).toInt().coerceIn(0, 65535).toShort()
-                }
-            }
+            val shown = shown(c, source)
+            val color = planes(c, shown.core, 1, cancel)
+            val alpha = alphaPlanes(c, shown, color.width, color.height, 1, cancel)
+            val rendered = convert(color, alpha, shown.premultiplied, itemCicp(c, source, 0) ?: AvifCicp(2, 2, 2, color.fullRange), wide = true)
+            val (crop, orientation) = geometry(color.width, color.height, shown.steps)
+            draw(rendered.wide!!, crop ?: intArrayOf(0, 0, color.width, color.height), orientation, canvas, w, h, ov.offsets[index])
         }
         val opaque = (0 until w * h).all { canvas[it * 4 + 3] == (-1).toShort() }
         val channels = if (opaque) 3 else 4
         val samples = if (opaque) ShortArray(w * h * 3) { canvas[(it / 3) * 4 + it % 3] } else canvas
         val wideBitmap = KiteBitmap16(w, h, channels, samples)
         return Rendered(wideBitmap.toBitmap(), wideBitmap)
+    }
+
+    /**
+     * Draws what [crop] leaves of [src], turned by [orientation], on [canvas] of [w] by [h] RGBA pixels, its shown top
+     * left corner at [offset]. What falls outside the canvas is left out.
+     */
+    private fun draw(src: KiteBitmap16, crop: IntArray, orientation: Orientation, canvas: ShortArray, w: Int, h: Int, offset: Pair<Long, Long>) {
+        val (left, top, cw, ch) = crop.toList()
+        val step = HeifGeometry.steps(orientation, cw, ch)
+        for (y in 0 until ch) {
+            for (x in 0 until cw) {
+                val cx = offset.first + step[0] + step[2] * x + step[4] * y
+                val cy = offset.second + step[1] + step[3] * x + step[5] * y
+                if (cx < 0 || cx >= w || cy < 0 || cy >= h) continue
+                val s = ((top + y) * src.width + left + x) * src.channels
+                val d = ((cy * w + cx) * 4).toInt()
+                val sa = if (src.channels == 4) src.samples[s + 3].toInt() and 0xFFFF else 65535
+                if (sa == 65535) {
+                    for (k in 0 until 3) canvas[d + k] = src.samples[s + k]
+                    canvas[d + 3] = (-1).toShort()
+                    continue
+                }
+                // Source over, in straight alpha, with alphas as fractions of 1.
+                val a = sa / 65535.0
+                val b = (canvas[d + 3].toInt() and 0xFFFF) / 65535.0 * (1 - a)
+                val outA = a + b
+                for (k in 0 until 3) {
+                    val sc = (src.samples[s + k].toInt() and 0xFFFF).toDouble()
+                    val dc = (canvas[d + k].toInt() and 0xFFFF).toDouble()
+                    val v = if (outA == 0.0) 0.0 else (sc * a + dc * b) / outA
+                    canvas[d + k] = (v + 0.5).toInt().coerceIn(0, 65535).toShort()
+                }
+                canvas[d + 3] = (outA * 65535 + 0.5).toInt().coerceIn(0, 65535).toShort()
+            }
+        }
     }
 }
