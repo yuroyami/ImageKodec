@@ -296,6 +296,7 @@ internal class Av1FrameDecoder(
             var c = miColStart
             while (c < miColEnd) {
                 superblock(r, c)
+                sd.checkEnd()
                 c += sbSize4
             }
             r += sbSize4

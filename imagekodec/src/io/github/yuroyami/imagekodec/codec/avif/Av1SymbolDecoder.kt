@@ -1,11 +1,13 @@
 package io.github.yuroyami.imagekodec.codec.avif
 
+import io.github.yuroyami.imagekodec.ImageDecodeException
+
 /**
  * The AV1 symbol decoder (specification section 8.2), over the [size] bytes of a tile at
  * [start] in [data]: `init_symbol`, `read_symbol` with its CDF adaptation, `read_bool`,
  * `read_literal` and `NS(n)`. It never reads past the tile: once its bits run out it feeds
- * the zero padding the specification describes, so a damaged tile decodes to something
- * rather than reading the next one.
+ * the zero padding the specification describes. That padding completes the last symbols of a
+ * whole tile, so [checkEnd] refuses a tile that needs more of it.
  */
 internal class Av1SymbolDecoder(private val data: ByteArray, start: Int, size: Int, private val disableCdfUpdate: Boolean) {
     private var bitPosition: Long = start.toLong() * 8
@@ -99,10 +101,17 @@ internal class Av1SymbolDecoder(private val data: ByteArray, start: Int, size: I
         return (v shl 1) - m + extraBit
     }
 
-    /** How many bits the tile's data had left when it ended; negative once padding was used. */
-    val remainingBits: Int get() = symbolMaxBits
+    /**
+     * Refuses a tile that has read more padding than a whole one can: `SymbolMaxBits` is at least
+     * -14 when the exit process runs (specification 8.2.4), and it only ever falls, so a tile below
+     * that is damaged wherever it stands.
+     */
+    fun checkEnd() {
+        if (symbolMaxBits < MIN_MAX_BITS) throw ImageDecodeException("AV1: a tile reads past the end of its data")
+    }
 
     companion object {
+        private const val MIN_MAX_BITS = -14
         private const val EC_PROB_SHIFT = 6
         private const val EC_MIN_PROB = 4
 

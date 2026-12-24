@@ -254,6 +254,9 @@ reviewable in the diff.
   with colour is refused (#305).
 - `encodeJxl` kept the EXIF orientation in the `Exif` box alone, where no JPEG XL reader looks for it, so a
   photo stored turned was shown turned. The image header now holds it (#214).
+- An AVIF whose AV1 tile ends before its blocks do throws `ImageDecodeException`, as libaom, dav1d and
+  libheif refuse it. Before, `decode` filled the rest of the picture with noise and gave no error
+  (#244).
 
 ## [0.5.0] - 2026-12-14
 

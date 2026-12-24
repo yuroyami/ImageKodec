@@ -279,4 +279,49 @@ class Av1DecoderTest {
             }
         }
     }
+
+    /** [data] with its last OBU, a frame, cut to [keep] bytes of payload and its size field set to match. */
+    private fun shortenedFrame(data: ByteArray, keep: (Int) -> Int): ByteArray {
+        var pos = 0
+        while (true) {
+            val sizeAt = pos + 1
+            assertEquals(2, data[pos].toInt() and 6, "an OBU with a size and no extension")
+            var size = 0
+            var at = sizeAt
+            var shift = 0
+            do {
+                val b = data[at++].toInt()
+                size = size or ((b and 127) shl shift)
+                shift += 7
+            } while (b and 128 != 0)
+            if (at + size == data.size) {
+                assertEquals(Av1Decoder.OBU_FRAME, (data[pos].toInt() ushr 3) and 15)
+                val kept = keep(size)
+                val leb = byteArrayOf((kept or 128).toByte(), ((kept ushr 7) or 128).toByte(), (kept ushr 14).toByte())
+                return data.copyOf(sizeAt) + leb + data.copyOfRange(at, at + kept)
+            }
+            pos = at + size
+        }
+    }
+
+    @Test
+    fun aTileThatRunsOutOfDataIsRefused() {
+        val file = ImageKodec.encodeAvif(KiteBitmap(256, 256, IntArray(65536) { i ->
+            val x = i % 256
+            val y = i / 256
+            0xFF000000.toInt() or ((x * y / 7 and 255) shl 16) or ((x xor y) shl 8) or (x * 5 + y * 3 and 255)
+        }))
+        val c = AvifContainer.parse(file)
+        val item = c.items.getValue(c.primary!!)
+        val config = item.property<AvifProperty.Av1Config>()!!
+        val data = c.itemData(item)
+        // The frame rebuilt whole decodes, so the cut alone is what the decoder refuses below.
+        val whole = shortenedFrame(data) { it }
+        assertEquals(fnv(Av1Decoder().decodeStill(config.configObus, data, 0xFFFF)), fnv(Av1Decoder().decodeStill(config.configObus, whole, 0xFFFF)))
+        for (percent in listOf(99, 90, 50, 10, 1)) {
+            val cut = shortenedFrame(data) { it * percent / 100 }
+            val e = assertFailsWith<ImageDecodeException>("$percent% of the frame") { Av1Decoder().decodeStill(config.configObus, cut, 0xFFFF) }
+            assertTrue("past the end" in e.message!!, e.message)
+        }
+    }
 }
