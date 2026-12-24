@@ -146,6 +146,9 @@ internal object JpegDecoder {
         val maxcode = LongArray(18)
         val delta = IntArray(17)
 
+        // Set by a DHT, or by [requireHuffman] in place of one.
+        var defined = false
+
         // stbi__build_huffman
         fun build(count: IntArray) {
             var k = 0
@@ -1225,6 +1228,7 @@ internal object JpegDecoder {
                     val h = if (tc == 0) j.huffDc[th] else j.huffAc[th]
                     h.build(sizes)
                     for (i in 0 until n) h.values[i] = j.u8().toByte()
+                    h.defined = true
                     if (tc != 0) buildFastAc(j.fastAc[th], j.huffAc[th])
                     l -= n
                 }
@@ -1474,6 +1478,16 @@ internal object JpegDecoder {
      * passed over.
      */
     private fun startScan(j: State) {
+        if (!j.arithmetic) {
+            // A lossless scan and a progressive DC scan have no AC codes, a DC refinement no codes at all.
+            val dc = j.lossless || (j.specStart == 0 && j.succHigh == 0)
+            val ac = !j.lossless && (!j.progressive || j.specStart > 0)
+            for (i in 0 until j.scanN) {
+                val comp = j.comp[j.order[i]]
+                if (dc) requireHuffman(j, comp.hd, ac = false)
+                if (ac) requireHuffman(j, comp.ha, ac = true)
+            }
+        }
         if (j.lossless) {
             // A lossless frame codes each component in one scan. A second one is passed over, as a
             // scan whose data has ended still costs a pass over its components.
@@ -1524,6 +1538,29 @@ internal object JpegDecoder {
                     ?: err("quantization table ${comp.tq} was not defined")
             }
         }
+    }
+
+    /**
+     * Sees that a table the scan names is there (#210). The frames of Motion JPEG leave out the example
+     * tables of T.81 K.3, so libjpeg-turbo's std_huff_tables puts them in the slots 0 and 1 that no
+     * DHT filled. They hold no category that only a deeper sample than 8 bits reaches.
+     */
+    private fun requireHuffman(j: State, slot: Int, ac: Boolean) {
+        val table = if (ac) j.huffAc[slot] else j.huffDc[slot]
+        if (table.defined) return
+        if (slot > 1 || j.precision != 8) err("${if (ac) "AC" else "DC"} huffman table $slot was not defined")
+        val counts: IntArray
+        val values: IntArray
+        when {
+            ac && slot == 0 -> { counts = JpegEncoder.STD_AC_LUM_NRCODES; values = JpegEncoder.STD_AC_LUM_VALUES }
+            ac -> { counts = JpegEncoder.STD_AC_CHR_NRCODES; values = JpegEncoder.STD_AC_CHR_VALUES }
+            slot == 0 -> { counts = JpegEncoder.STD_DC_LUM_NRCODES; values = JpegEncoder.STD_DC_LUM_VALUES }
+            else -> { counts = JpegEncoder.STD_DC_CHR_NRCODES; values = JpegEncoder.STD_DC_CHR_VALUES }
+        }
+        table.build(counts.copyOfRange(1, 17))
+        for (i in values.indices) table.values[i] = values[i].toByte()
+        table.defined = true
+        if (ac) buildFastAc(j.fastAc[slot], table)
     }
 
     // stbi__parse_entropy_coded_data

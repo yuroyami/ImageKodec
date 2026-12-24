@@ -61,6 +61,9 @@ reviewable in the diff.
 
 ### Fixed
 
+- A JPEG without Huffman tables, such as a Motion JPEG frame of a webcam, decodes with the example
+  tables of T.81. Before, it gave a flat gray picture. A file that names a table that is neither in
+  the file nor among those four throws (#210).
 - A damaged or incomplete JPEG shows its picture, as in libjpeg and the browsers. A file without its
   end marker, a file cut anywhere after its first scan header, a damaged byte in the compressed data
   and stray bytes between segments no longer throw. Blocks that are not in the file are mid-gray in a

@@ -117,6 +117,7 @@ class FuzzTest {
         },
         "jpeg-progressive" to hex(JPEG_PROGRESSIVE),
         "jpeg-restart" to restartIntervalJpeg(),
+        "jpeg-no-dht" to withoutSegments(ImageKodec.encodeJpeg(sample(10, 6), quality = 85), 0xC4),
         "jpeg-restart-lost" to restartIntervalJpeg(lost = true),
         "tiff-ccitt-g4" to faxTiff(faxBits("001000111010".repeat(4) + "11111111"), 4),
         "tiff-ccitt-g4-vertical" to faxTiff(faxBits("0011011011" + "0000010" + "1"), 4),

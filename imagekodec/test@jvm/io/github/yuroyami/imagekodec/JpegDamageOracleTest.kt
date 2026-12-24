@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 /**
  * Damaged JPEGs against libjpeg-turbo's djpeg, whose picture of such a file is what users expect:
- * T.81 does not say what a decoder shows (#208, #209).
+ * T.81 does not say what a decoder shows (#208, #209, #210).
  */
 class JpegDamageOracleTest {
 
@@ -99,6 +99,11 @@ class JpegDamageOracleTest {
         check("progressive without EOI", progressive.copyOf(progressive.size - 2))
         // djpeg smooths the blocks whose AC coefficients are missing, so the two part a little.
         check("progressive cut at half", progressive.copyOf(progressive.size / 2), bound = 16)
+    }
+
+    @Test
+    fun aFileWithoutHuffmanTables() {
+        check("no DHT", withoutSegments(cjpeg("-quality", "85"), 0xC4))
     }
 
     @Test

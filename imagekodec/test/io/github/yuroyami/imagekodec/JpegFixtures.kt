@@ -4,6 +4,18 @@ package io.github.yuroyami.imagekodec
 internal fun jpegSegment(marker: Int, body: ByteArray): ByteArray =
     byteArrayOf(0xFF.toByte(), marker.toByte(), ((body.size + 2) ushr 8).toByte(), (body.size + 2).toByte()) + body
 
+/** [jpeg] without its segments of type [marker] before the first scan: 0xC4 gives a Motion JPEG frame (#210). */
+internal fun withoutSegments(jpeg: ByteArray, marker: Int): ByteArray {
+    var out = jpeg.copyOf(2)
+    var at = 2
+    while (jpeg[at + 1] != 0xDA.toByte()) {
+        val end = at + 2 + (((jpeg[at + 2].toInt() and 0xFF) shl 8) or (jpeg[at + 3].toInt() and 0xFF))
+        if (jpeg[at + 1] != marker.toByte()) out += jpeg.copyOfRange(at, end)
+        at = end
+    }
+    return out + jpeg.copyOfRange(at, jpeg.size)
+}
+
 /**
  * A baseline gray JPEG, [side] by [side], built by hand: one quantization table, one DC and one AC
  * Huffman table that each hold a single one-bit code, and [scans] copies of a scan with no data.
