@@ -338,6 +338,8 @@ reviewable in the diff.
 - An encoder that takes metadata wrote an ICC profile of another colour space than the file's, such as the CMYK
   one of a print photo or a gray one, so that colour-managed readers showed wrong colours or refused the file. Such
   a profile is now left out, and a gray picture keeps its gray profile in a gray JPEG or PNG (#283).
+- `encodePng(animation)` wrote a frame delay near `Int.MAX_VALUE` as 131 seconds and cut any other above 65,535
+  seconds, the most an APNG holds. It now throws `IllegalArgumentException` for both (#299).
 
 ## [0.5.0] - 2026-12-14
 

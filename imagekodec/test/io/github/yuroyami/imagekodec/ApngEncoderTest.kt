@@ -121,4 +121,23 @@ class ApngEncoderTest {
             ImageKodec.encodePng(KiteAnimation(9, 7, listOf(KiteFrame(a, 100, 10), KiteFrame(a, 100, 10)), 0x1_0000_0000L))
         }
     }
+
+    /** An fcTL delay is a fraction of 16-bit numbers, so 65,535 seconds is the longest (#299). */
+    @Test
+    fun aLongDelayIsRoundedAndOneTooLongIsRefused() {
+        val a = frame(2, 2, 0, alpha = false, translucent = false)
+        val b = frame(2, 2, 1, alpha = false, translucent = false)
+        fun animation(delay: Int) = KiteAnimation(2, 2, listOf(KiteFrame(a, delay, delay / 10), KiteFrame(b, delay, delay / 10)), 0)
+        val writers = listOf<(KiteAnimation) -> ByteArray>({ ImageKodec.encodePng(it) }, { ImageKodec.encodePng(it, PngEncodeOptions()) })
+        for (write in writers) {
+            for ((delay, unit) in listOf(65_535 to 1, 65_536 to 10, 70_000 to 10, 655_354 to 10, 655_356 to 1000, 65_535_000 to 1000, 65_535_499 to 1000)) {
+                val read = ImageKodec.decodeAnimation(write(animation(delay))).frames[0].delayMillis
+                assertTrue(kotlin.math.abs(read - delay) * 2 <= unit, "$delay ms came back as $read")
+            }
+            for (delay in listOf(65_535_500, 65_536_000, 100_000_000, Int.MAX_VALUE - 5, Int.MAX_VALUE)) {
+                val e = assertFailsWith<IllegalArgumentException>("$delay ms") { write(animation(delay)) }
+                assertTrue(e.message!!.contains("$delay ms"), e.message)
+            }
+        }
+    }
 }

@@ -152,7 +152,10 @@ internal object PngEncoder {
         return true
     }
 
-    /** fcTL: the frame's size, offset, delay to the millisecond where it fits, and how it is drawn. */
+    /**
+     * fcTL: the frame's size, offset, delay to the millisecond where it fits, and how it is drawn.
+     * Throws IllegalArgumentException for a delay that rounds past the 65,535 seconds its fields hold.
+     */
     internal fun frameControl(sequence: Int, w: Int, h: Int, x: Int, y: Int, delayMillis: Int, blend: Int): ByteArray {
         val d = ByteArray(26)
         writeBe32(d, 0, sequence)
@@ -161,10 +164,11 @@ internal object PngEncoder {
         writeBe32(d, 12, x)
         writeBe32(d, 16, y)
         val millis = maxOf(0, delayMillis)
+        require(millis < 65_535_500) { "an APNG frame lasts at most 65535 seconds, not $millis ms" }
         val (num, den) = when {
             millis <= 0xFFFF -> millis to 1000
             (millis + 5) / 10 <= 0xFFFF -> (millis + 5) / 10 to 100
-            else -> minOf(0xFFFF, (millis + 500) / 1000) to 1
+            else -> (millis + 500) / 1000 to 1
         }
         d[20] = (num ushr 8).toByte()
         d[21] = num.toByte()

@@ -915,8 +915,11 @@ public object ImageKodec {
      * Each frame after the first stores only the rectangle that changed, replacing the
      * canvas there or drawn over it, whichever compresses smaller.
      *
-     * @throws IllegalArgumentException if the frames are not all canvas-sized, or if the
-     *   play count does not fit APNG's 32 bits
+     * An APNG states a delay as a fraction of 16-bit numbers, so one above 65,535 ms is rounded
+     * to 10 ms, and one above 655,354 ms to a second.
+     *
+     * @throws IllegalArgumentException if the frames are not all canvas-sized, if the
+     *   play count does not fit APNG's 32 bits, or if a frame lasts longer than 65,535 seconds
      */
     @Throws(IllegalArgumentException::class)
     public fun encodePng(animation: KiteAnimation): ByteArray = PngEncoder.encode(animation)
