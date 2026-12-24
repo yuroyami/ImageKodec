@@ -138,7 +138,7 @@ internal object Exif {
         if ((data[0].toInt() and 0xFF) != 0xFF || (data[1].toInt() and 0xFF) != 0xD8) return null
         var p = 2
         while (p + 4 <= data.size) {
-            if ((data[p].toInt() and 0xFF) != 0xFF) return null
+            if ((data[p].toInt() and 0xFF) != 0xFF) { p++; continue }     // a stray byte, as the decoder passes over
             var marker = data[p + 1].toInt() and 0xFF
             var q = p + 2
             // Fill bytes: any run of 0xFF before the real marker code.
@@ -147,7 +147,7 @@ internal object Exif {
                 q++
             }
             when (marker) {
-                0xD8, 0x01, in 0xD0..0xD7 -> { p = q; continue }        // standalone, no payload
+                0xD8, 0x00, 0x01, in 0xD0..0xD7 -> { p = q; continue }        // standalone, no payload
                 0xD9, 0xDA -> return null                               // EOI / start of scan
             }
             if (q + 2 > data.size) return null

@@ -117,7 +117,8 @@ encoders at startup. The caption of every tile comes from `probe`.
 
 **A decoder must never trust its input.** An attacker controls every field in
 every header. Malformed input has exactly one legal outcome: an
-`ImageDecodeException` that names the problem.
+`ImageDecodeException` that names the problem. The one exception is a JPEG whose first
+scan header is whole: damage after it gives the picture that can still be read, as in libjpeg.
 
 These four are bugs, not edge cases:
 

@@ -29,6 +29,12 @@ or corrupt, so a decode can still fail after a clean probe. One case is differen
 ends before its first image chunk probes as not decodable, because until that chunk nothing says
 which codec the image uses.
 
+A damaged or incomplete JPEG is the other way round: it decodes, as it does in a browser. A file whose
+first scan header is whole gives a picture. The blocks that are not in the file are mid-gray in a
+baseline file, softer in a progressive one, and in drifting colours in a sequential file with arithmetic
+coding. The blocks after a damaged byte may be wrong. A JPEG with restart markers finds its place again at
+the next one.
+
 `probeOrNull` returns null where `probe` would throw.
 
 ## Decode a still

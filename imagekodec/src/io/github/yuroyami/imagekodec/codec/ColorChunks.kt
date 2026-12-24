@@ -88,10 +88,10 @@ internal object ColorChunks {
         var at = 2
         var chunks: Array<ByteArray?>? = null
         while (at + 4 <= data.size) {
-            if ((data[at].toInt() and 0xFF) != 0xFF) return null
+            if ((data[at].toInt() and 0xFF) != 0xFF) { at++; continue }   // a stray byte, as the decoder passes over
             val marker = data[at + 1].toInt() and 0xFF
             if (marker == 0xFF) { at++; continue }
-            if (marker == 0xD8 || marker == 0x01 || marker in 0xD0..0xD7) { at += 2; continue }
+            if (marker == 0xD8 || marker <= 0x01 || marker in 0xD0..0xD7) { at += 2; continue }
             if (marker == 0xDA || marker == 0xD9) break
             val length = ((data[at + 2].toInt() and 0xFF) shl 8) or (data[at + 3].toInt() and 0xFF)
             if (length < 2 || at + 2 + length > data.size) break

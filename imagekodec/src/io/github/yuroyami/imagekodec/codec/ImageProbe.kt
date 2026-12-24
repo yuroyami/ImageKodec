@@ -156,12 +156,13 @@ internal object ImageProbe {
         // A hierarchical image's DHP segment gives its full size; its first frame may be smaller.
         var hierarchy: ByteArray? = null
         while (true) {
+            // Stray bytes and stuffed zeros before a marker are passed over, as the decoder passes them.
+            if (r.u8() != 0xFF) continue
             var marker = r.u8()
-            if (marker != 0xFF) throw ImageDecodeException("JPEG: expected a marker at ${r.pos - 1}")
             while (marker == 0xFF) marker = r.u8()
 
             when (marker) {
-                0x01, in 0xD0..0xD8 -> continue                     // standalone, no segment
+                0x00, 0x01, in 0xD0..0xD8 -> continue                     // standalone, no segment
                 0xD9, 0xDA -> throw ImageDecodeException("JPEG: no frame header before the scan")
             }
 

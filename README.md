@@ -84,7 +84,8 @@ val pixel = bitmap[10, 20]                                         // 0xAARRGGBB
 ```
 
 Malformed input throws `ImageDecodeException`, and a feature that this build lacks throws its
-subtype `UnsupportedImageException`. From Swift, both arrive as an `NSError`. `decode16` keeps
+subtype `UnsupportedImageException`. A damaged or cut JPEG whose first scan header is whole gives the
+picture that it holds instead, as in a browser. From Swift, both arrive as an `NSError`. `decode16` keeps
 every bit of a sample deeper than 8 bits, and `decodePage` reads the other pages of a TIFF. See
 [Reading images](docs/decoding.md).
 

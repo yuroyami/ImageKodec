@@ -61,6 +61,11 @@ reviewable in the diff.
 
 ### Fixed
 
+- A damaged or incomplete JPEG shows its picture, as in libjpeg and the browsers. A file without its
+  end marker, a file cut anywhere after its first scan header, a damaged byte in the compressed data
+  and stray bytes between segments no longer throw. Blocks that are not in the file are mid-gray in a
+  baseline file, softer in a progressive one, and in drifting colours in a sequential file with
+  arithmetic coding. `repackJpeg` still leaves a file without its end marker unchanged (#209).
 - A JPEG that lost one or two restart intervals keeps the rest of its picture in place. The decoder
   reads the number of each restart marker, as libjpeg does. Before, everything after the gap moved
   up (#208).

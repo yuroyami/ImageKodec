@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 /**
  * Damaged JPEGs against libjpeg-turbo's djpeg, whose picture of such a file is what users expect:
- * T.81 does not say what a decoder shows (#208).
+ * T.81 does not say what a decoder shows (#208, #209).
  */
 class JpegDamageOracleTest {
 
@@ -75,6 +75,50 @@ class JpegDamageOracleTest {
             val gap = 2 * (first + 1) until 2 * (first + 1 + lost)
             check("$lost lost", jpeg.copyOf(at[first]) + jpeg.copyOfRange(at[first + lost], jpeg.size)) { x, y ->
                 gap.any { x in it % across * 16 - 1..it % across * 16 + 16 && y in it / across * 16 - 1..it / across * 16 + 16 }
+            }
+        }
+    }
+
+    /** The offset just after the scan header that starts the data of [jpeg]'s first scan. */
+    private fun firstScan(jpeg: ByteArray): Int {
+        var at = 2
+        while (true) {
+            val end = at + 2 + (((jpeg[at + 2].toInt() and 0xFF) shl 8) or (jpeg[at + 3].toInt() and 0xFF))
+            if (jpeg[at + 1] == 0xDA.toByte()) return end
+            at = end
+        }
+    }
+
+    @Test
+    fun aFileThatEndsEarly() {
+        val baseline = cjpeg("-quality", "85")
+        check("baseline without EOI", baseline.copyOf(baseline.size - 2))
+        val scan = firstScan(baseline)
+        for (tenth in 1..9) check("baseline cut at $tenth tenths", baseline.copyOf(scan + (baseline.size - scan) * tenth / 10))
+        val progressive = cjpeg("-quality", "85", "-progressive")
+        check("progressive without EOI", progressive.copyOf(progressive.size - 2))
+        // djpeg smooths the blocks whose AC coefficients are missing, so the two part a little.
+        check("progressive cut at half", progressive.copyOf(progressive.size / 2), bound = 16)
+    }
+
+    @Test
+    fun strayBytesBeforeTheFrame() {
+        val jpeg = cjpeg("-quality", "85")
+        val frame = (0 until jpeg.size).first { jpeg[it] == 0xFF.toByte() && jpeg[it + 1] == 0xC0.toByte() }
+        check("three stray bytes", jpeg.copyOf(frame) + "abc".toByteArray() + jpeg.copyOfRange(frame, jpeg.size))
+    }
+
+    @Test
+    fun damagedBytesInTheScan() {
+        for ((name, jpeg) in listOf("plain" to cjpeg("-quality", "85"), "restarts" to cjpeg("-quality", "85", "-restart", "2B"))) {
+            val scan = firstScan(jpeg)
+            for (k in 1..12) {
+                val at = scan + (jpeg.size - 2 - scan) * k / 13
+                // One bit, which moves the codes after it, never into or out of a marker.
+                if (listOf(at - 1, at, at + 1).any { jpeg[it] == 0xFF.toByte() }) continue
+                val damaged = jpeg.copyOf().also { it[at] = (it[at].toInt() xor 4).toByte() }
+                if (damaged[at] == 0xFF.toByte()) continue
+                check("$name, byte $at", damaged)
             }
         }
     }

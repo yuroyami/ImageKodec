@@ -322,24 +322,34 @@ internal object JpegDecoder {
         val work12 = LongArray(64)
         val pass12 = LongArray(64)
 
-        // header reads: truncation is a decode error
+        // header reads: a segment cut short is a decode error
         fun u8(): Int {
-            if (pos >= input.size) err("truncated file")
+            if (pos >= input.size) throw CutShort()
             return input[pos++].toInt() and 0xFF
         }
 
         fun u16be(): Int = (u8() shl 8) or u8()
 
         fun skip(n: Int) {
-            if (n < 0 || pos + n > input.size) err("truncated file")
+            if (n < 0) err("bad segment length")
+            if (pos + n > input.size) throw CutShort()
             pos += n
         }
 
-        // entropy reads: stb's stbi__get8 returns 0 at EOF instead of failing
-        fun u8e(): Int = if (pos < input.size) input[pos++].toInt() and 0xFF else 0
+        // Entropy and marker reads. Past the end they give FF D9, the EOI that libjpeg's
+        // fill_input_buffer inserts, so a file without one ends as a file with one does.
+        fun u8e(): Int = when {
+            pos < input.size -> input[pos++].toInt() and 0xFF
+            (pos++ - input.size) and 1 == 0 -> 0xFF
+            else -> 0xD9
+        }
 
-        val eof: Boolean get() = pos >= input.size
+        /** True once a read has met the inserted EOI: the file ended before its own. */
+        val cutShort: Boolean get() = pos > input.size
     }
+
+    /** The data ended inside a marker segment. */
+    private class CutShort : ImageDecodeException("JPEG: truncated file")
 
     // -------------------------------------------------------------------------
     // entropy-coded bitstream
@@ -369,15 +379,23 @@ internal object JpegDecoder {
      */
     private fun starved(j: State): Boolean = j.nomore && j.codeBits <= j.padBits
 
-    // stbi__jpeg_huff_decode
+    // [growBuffer] stops at a marker with the bits it has, and the next call pads them.
+    private fun fill(j: State, bits: Int) {
+        while (j.codeBits < bits) growBuffer(j)
+    }
+
+    /**
+     * stbi__jpeg_huff_decode, but for bits that no code starts with. stb fails there. This takes 17
+     * bits and gives 0, as libjpeg's jpeg_huff_decode does with a warning, so that a damaged byte
+     * costs the blocks after it and not the picture (#209).
+     */
     private fun huffDecode(j: State, h: Huffman): Int {
-        if (j.codeBits < 16) growBuffer(j)
+        fill(j, 16)
 
         val c = (j.codeBuffer ushr (32 - FAST_BITS)) and ((1 shl FAST_BITS) - 1)
         val k0 = h.fast[c].toInt() and 0xFF
         if (k0 < 255) {
             val s = h.size[k0].toInt()
-            if (s > j.codeBits) return -1
             j.codeBuffer = j.codeBuffer shl s
             j.codeBits -= s
             return h.values[k0].toInt() and 0xFF
@@ -391,13 +409,14 @@ internal object JpegDecoder {
             if (k > 17) break
         }
         if (k == 17) {
-            j.codeBits -= 16
-            return -1
+            fill(j, 17)
+            j.codeBits -= 17
+            j.codeBuffer = j.codeBuffer shl 17
+            return 0
         }
-        if (k > j.codeBits) return -1
 
         val idx = ((j.codeBuffer ushr (32 - k)) and BMASK[k]) + h.delta[k]
-        if (idx < 0 || idx >= 256) return -1
+        if (idx < 0 || idx >= 256) err("bad huffman table")
         j.codeBits -= k
         j.codeBuffer = j.codeBuffer shl k
         return h.values[idx].toInt() and 0xFF
@@ -407,8 +426,7 @@ internal object JpegDecoder {
 
     // stbi__extend_receive
     private fun extendReceive(j: State, n: Int): Int {
-        if (j.codeBits < n) growBuffer(j)
-        if (j.codeBits < n) return 0
+        fill(j, n)
         val sgn = j.codeBuffer ushr 31
         var k = lrot(j.codeBuffer, n)
         j.codeBuffer = k and BMASK[n].inv()
@@ -419,8 +437,7 @@ internal object JpegDecoder {
 
     // stbi__jpeg_get_bits
     private fun getBits(j: State, n: Int): Int {
-        if (j.codeBits < n) growBuffer(j)
-        if (j.codeBits < n) return 0
+        fill(j, n)
         var k = lrot(j.codeBuffer, n)
         j.codeBuffer = k and BMASK[n].inv()
         k = k and BMASK[n]
@@ -430,8 +447,7 @@ internal object JpegDecoder {
 
     // stbi__jpeg_get_bit
     private fun getBit(j: State): Boolean {
-        if (j.codeBits < 1) growBuffer(j)
-        if (j.codeBits < 1) return false
+        fill(j, 1)
         val k = j.codeBuffer
         j.codeBuffer = j.codeBuffer shl 1
         j.codeBits--
@@ -441,39 +457,43 @@ internal object JpegDecoder {
     // -------------------------------------------------------------------------
     // block decode + IDCT
 
+    private fun toCoefficient(v: Int): Int = v.coerceIn(-32768, 32767)
+
+    /**
+     * [comp]'s DC from its difference [diff]. After a damaged code the predictions drift without a
+     * bound, so they stop at one that no DC of an undamaged file comes near and that fits an Int.
+     */
+    private fun nextDc(j: State, comp: Component, diff: Int): Int {
+        val dc = (comp.dcPred + diff).coerceIn(-32768 * 256, 32767 * 256)
+        // A differential frame codes its DC directly (T.81 J.2.3.1).
+        comp.dcPred = if (j.differential) 0 else dc
+        return dc
+    }
+
     // stbi__jpeg_decode_block
     private fun decodeBlock(j: State, data: ShortArray, hdc: Huffman, hac: Huffman, fac: ShortArray, b: Int, dequant: IntArray) {
-        if (j.codeBits < 16) growBuffer(j)
         val t = huffDecode(j, hdc)
-        if (t < 0 || t > 15) err("bad huffman code")
+        if (t > 15) err("bad DC huffman table")
 
         data.fill(0)
 
-        val diff = if (t != 0) extendReceive(j, t) else 0
-        val dc = j.comp[b].dcPred + diff
-        if (dc < -32768 * 256 || dc > 32767 * 256) err("bad delta")
-        // A differential frame codes its DC directly (T.81 J.2.3.1).
-        j.comp[b].dcPred = if (j.differential) 0 else dc
-        val dcVal = dc * dequant[0]
-        if (dcVal < Short.MIN_VALUE.toInt() || dcVal > Short.MAX_VALUE.toInt()) err("can't merge dc and ac")
-        data[0] = dcVal.toShort()
+        val dc = nextDc(j, j.comp[b], if (t != 0) extendReceive(j, t) else 0)
+        data[0] = toCoefficient(toCoefficient(dc) * dequant[0]).toShort()
 
         var k = 1
         do {
-            if (j.codeBits < 16) growBuffer(j)
+            fill(j, 16)
             val c = (j.codeBuffer ushr (32 - FAST_BITS)) and ((1 shl FAST_BITS) - 1)
             val r = fac[c].toInt()   // sign-extends
             if (r != 0) {   // fast-AC path
                 k += (r shr 4) and 15
                 val s = r and 15
-                if (s > j.codeBits) err("bad huffman code")
                 j.codeBuffer = j.codeBuffer shl s
                 j.codeBits -= s
                 val zig = DEZIGZAG[k++]
                 data[zig] = ((r shr 8) * dequant[zig]).toShort()
             } else {
                 val rs = huffDecode(j, hac)
-                if (rs < 0) err("bad huffman code")
                 val s = rs and 15
                 val run = rs shr 4
                 if (s == 0) {
@@ -497,13 +517,9 @@ internal object JpegDecoder {
             // first DC scan
             data.fill(0, dataOfs, dataOfs + 64)
             val t = huffDecode(j, hdc)
-            if (t < 0 || t > 15) err("can't merge dc and ac")
-            val diff = if (t != 0) extendReceive(j, t) else 0
-            val dc = j.comp[b].dcPred + diff
-            j.comp[b].dcPred = if (j.differential) 0 else dc
-            val v = dc * (1 shl j.succLow)
-            if (v < Short.MIN_VALUE.toInt() || v > Short.MAX_VALUE.toInt()) err("can't merge dc and ac")
-            data[dataOfs] = v.toShort()
+            if (t > 15) err("bad DC huffman table")
+            val dc = nextDc(j, j.comp[b], if (t != 0) extendReceive(j, t) else 0)
+            data[dataOfs] = toCoefficient(toCoefficient(dc) * (1 shl j.succLow)).toShort()
         } else {
             // DC refinement: one bit
             if (getBit(j)) {
@@ -527,13 +543,12 @@ internal object JpegDecoder {
             var k = j.specStart
             var top = last[block].toInt()
             do {
-                if (j.codeBits < 16) growBuffer(j)
+                fill(j, 16)
                 val c = (j.codeBuffer ushr (32 - FAST_BITS)) and ((1 shl FAST_BITS) - 1)
                 val r = fac[c].toInt()
                 if (r != 0) {   // fast-AC path
                     k += (r shr 4) and 15
                     val s = r and 15
-                    if (s > j.codeBits) err("bad huffman code")
                     j.codeBuffer = j.codeBuffer shl s
                     j.codeBits -= s
                     if (k > top) top = minOf(k, 63)
@@ -541,7 +556,6 @@ internal object JpegDecoder {
                     data[dataOfs + zig] = ((r shr 8) * (1 shl shift)).toShort()
                 } else {
                     val rs = huffDecode(j, hac)
-                    if (rs < 0) err("bad huffman code")
                     val s = rs and 15
                     val run = rs shr 4
                     if (s == 0) {
@@ -582,7 +596,6 @@ internal object JpegDecoder {
                 var k = j.specStart
                 do {
                     val rs = huffDecode(j, hac)
-                    if (rs < 0) err("bad huffman code")
                     var s = rs and 15
                     var r = rs shr 4
                     if (s == 0) {
@@ -593,7 +606,7 @@ internal object JpegDecoder {
                         }
                         // r == 15, s == 0: run of 15 zeros then write s (0); nothing special
                     } else {
-                        if (s != 1) err("bad huffman code")
+                        // A new coefficient is 1 or -1 here (T.81 G.1.2.3). libjpeg reads any other size as 1.
                         s = if (getBit(j)) bit.toInt() else -bit.toInt()
                     }
 
@@ -1098,17 +1111,14 @@ internal object JpegDecoder {
     // -------------------------------------------------------------------------
     // markers + headers
 
-    // stbi__get_marker
+    // stbi__get_marker, but for stray bytes before the marker, which it passes over as libjpeg's next_marker does
     private fun getMarker(j: State): Int {
         if (j.marker != MARKER_NONE) {
             val m = j.marker
             j.marker = MARKER_NONE
             return m
         }
-        var x = j.u8e()
-        if (x != 0xFF) return MARKER_NONE
-        while (x == 0xFF) x = j.u8e()
-        return x
+        return skipJunkAtEnd(j)
     }
 
     // stbi__jpeg_reset
@@ -1173,8 +1183,6 @@ internal object JpegDecoder {
     // stbi__process_marker
     private fun processMarker(j: State, m: Int) {
         when {
-            m == MARKER_NONE -> err("expected marker")
-
             m == 0xDD -> {   // DRI
                 if (j.u16be() != 4) err("bad DRI len")
                 j.restartInterval = j.u16be()
@@ -1447,6 +1455,26 @@ internal object JpegDecoder {
             if (j.specStart !in (if (j.differential) 0..0 else 1..7) || j.succHigh != 0 || j.succLow >= j.precision) {
                 err("bad lossless SOS: predictor ${j.specStart}, Ah ${j.succHigh}, point transform ${j.succLow}")
             }
+            return
+        }
+        if (j.progressive) {
+            if (j.specStart > 63 || j.specEnd > 63 || j.specStart > j.specEnd ||
+                j.succHigh > 13 || j.succLow > 13
+            ) err("bad SOS")
+        } else {
+            if (j.specStart != 0) err("bad SOS")
+            if (j.succHigh != 0 || j.succLow != 0) err("bad SOS")
+            j.specEnd = 63
+        }
+    }
+
+    /**
+     * Checks the scan whose header was just read against the frame, and takes it up. A header that
+     * reads as one is no damage, so a scan that breaks a rule here fails the file, unless it can be
+     * passed over.
+     */
+    private fun startScan(j: State) {
+        if (j.lossless) {
             // A lossless frame codes each component in one scan. A second one is passed over, as a
             // scan whose data has ended still costs a pass over its components.
             for (i in 0 until j.scanN) if (j.comp[j.order[i]].coded) j.skipScan = true
@@ -1459,9 +1487,6 @@ internal object JpegDecoder {
             return
         }
         if (j.progressive) {
-            if (j.specStart > 63 || j.specEnd > 63 || j.specStart > j.specEnd ||
-                j.succHigh > 13 || j.succLow > 13
-            ) err("bad SOS")
             // T.81, Annex G: a refinement scan lowers the bit position by exactly one. libjpeg's
             // start_pass_phuff_decoder refuses anything else as a bad progression.
             if (j.succHigh != 0 && j.succLow != j.succHigh - 1) {
@@ -1484,16 +1509,11 @@ internal object JpegDecoder {
             if (!j.skipScan) {
                 for (i in 0 until j.scanN) j.comp[j.order[i]].approximation.fill(j.succLow, j.specStart, j.specEnd + 1)
             }
-        } else {
-            if (j.specStart != 0) err("bad SOS")
-            if (j.succHigh != 0 || j.succLow != 0) err("bad SOS")
-            j.specEnd = 63
+        } else if (j.arithmetic) {
             // A sequential frame codes each component in one scan (T.81 B.2.3). An arithmetic-coded
             // scan costs a pass over its components even with no data, so a second one is passed over.
-            if (j.arithmetic) {
-                for (i in 0 until j.scanN) if (j.comp[j.order[i]].coded) j.skipScan = true
-                if (!j.skipScan) for (i in 0 until j.scanN) j.comp[j.order[i]].coded = true
-            }
+            for (i in 0 until j.scanN) if (j.comp[j.order[i]].coded) j.skipScan = true
+            if (!j.skipScan) for (i in 0 until j.scanN) j.comp[j.order[i]].coded = true
         }
         // T.81 permits reusing a slot between components. Like libjpeg-turbo's
         // latch_quant_tables, keep the table from each component's first scan.
@@ -1656,20 +1676,16 @@ internal object JpegDecoder {
             if (--j.arCt < 0) {
                 var data = 0
                 if (!j.nomore) {
-                    if (j.eof) {
-                        j.nomore = true
-                    } else {
-                        data = j.u8e()
-                        if (data == 0xFF) {
-                            var next = j.u8e()
-                            while (next == 0xFF) next = j.u8e()
-                            if (next == 0) {
-                                data = 0xFF   // a stuffed zero
-                            } else {
-                                j.marker = next
-                                j.nomore = true
-                                data = 0
-                            }
+                    data = j.u8e()
+                    if (data == 0xFF) {
+                        var next = j.u8e()
+                        while (next == 0xFF) next = j.u8e()
+                        if (next == 0) {
+                            data = 0xFF   // a stuffed zero
+                        } else {
+                            j.marker = next
+                            j.nomore = true
+                            data = 0
                         }
                     }
                 }
@@ -2013,10 +2029,8 @@ internal object JpegDecoder {
 
     /** The next Huffman-coded difference (T.81 H.1.2.2): a DC category up to 16, whose 16 means 32768. */
     private fun losslessHuffmanDiff(j: State, comp: Component): Int {
-        // As in decodeBlock: a marker met here stops the buffer filling, and huffDecode's own fill pads it.
-        if (j.codeBits < 16) growBuffer(j)
         val t = huffDecode(j, j.huffDc[comp.hd])
-        if (t < 0 || t > 16) err("bad huffman code")
+        if (t > 16) err("bad DC huffman table")
         return when (t) {
             0 -> 0
             16 -> 32768
@@ -2303,19 +2317,14 @@ internal object JpegDecoder {
         j.marker = m
     }
 
-    // stbi__skip_jpeg_junk_at_end
+    // stbi__skip_jpeg_junk_at_end, to the EOI that ends every file at the latest
     private fun skipJunkAtEnd(j: State): Int {
-        while (!j.eof) {
+        while (true) {
+            if (j.u8e() != 0xFF) continue
             var x = j.u8e()
-            while (x == 0xFF) {
-                if (j.eof) return MARKER_NONE
-                x = j.u8e()
-                if (x == 0x00) break            // stuffed zero, not a marker
-                if (x == 0xFF) continue         // fill byte
-                return x                        // real marker
-            }
+            while (x == 0xFF) x = j.u8e()       // fill bytes
+            if (x != 0x00) return x             // a zero is stuffed, not a marker
         }
-        return MARKER_NONE
     }
 
     // -------------------------------------------------------------------------
@@ -2728,7 +2737,7 @@ internal object JpegDecoder {
         var hierarchy: ByteArray? = null
         while (!isFrame(m)) {
             when (m) {
-                MARKER_NONE -> err("expected marker")
+                0xD9 -> err("no frame before EOI")
                 0xDE -> hierarchy = segment(j)   // DHP: a hierarchical image follows (T.81 B.3.2)
                 else -> processMarker(j, m)
             }
@@ -2739,8 +2748,8 @@ internal object JpegDecoder {
         setFrameType(j, m)
         if (j.lossless) j.reduceAfter = scale else j.scale = scale
         processFrameHeader(j, m)
-        m = decodeScans(j)
-        if (m != 0xD9) err("a second frame outside a hierarchical image")
+        // A second frame has no place outside a hierarchical image, so its marker ends this one.
+        decodeScans(j)
         if (j.progressive) finishProgressive(j)
         if (j.lossless) finishLossless(j)
 
@@ -2756,40 +2765,60 @@ internal object JpegDecoder {
         return j.input.copyOfRange(start, j.pos)
     }
 
+    /** The markers of T.81 Table B.1 that start a segment [processMarker] reads, and DNL. */
+    private fun startsSegment(m: Int) = m == 0xC4 || m == 0xCC || m in 0xDB..0xDD || m in 0xE0..0xEF || m == 0xFE
+
     /**
      * The scans of the frame [j] holds, through the markers between them, up to the marker that
      * ends them: EOI, or in a hierarchical image the next frame's SOF or EXP, which it returns.
+     *
+     * The first scan makes a picture, so damage after it does not take the picture away (#209). A
+     * damaged byte inside a scan can make a marker there: one that starts no segment is passed
+     * over, and a segment that does not read as one, or that the end of the data cuts, ends the
+     * image as EOI does.
      */
     private fun decodeScans(j: State): Int {
         var m = getMarker(j)
         var sawScan = false
         while (m != 0xD9 && m != 0xDF && !isFrame(m)) {   // EOI, EXP, SOF
             when {
+                sawScan && m != 0xDA && !startsSegment(m) -> m = getMarker(j)
                 m == 0xDA -> {   // SOS
                     if (++j.scans > MAX_SCANS) err("more than $MAX_SCANS scans")
-                    processScanHeader(j)
+                    if (!readable(sawScan) { processScanHeader(j) }) return 0xD9
+                    startScan(j)
                     if (j.skipScan) skipScanData(j) else parseEntropyCodedData(j)
                     sawScan = true
-                    if (j.marker == MARKER_NONE) j.marker = skipJunkAtEnd(j)
-                    m = getMarker(j)
-                    if (isRestart(m)) m = getMarker(j)
-                }
-                m == 0xDC -> {   // DNL
-                    val ld = j.u16be()
-                    val nl = j.u16be()
-                    if (ld != 4) err("bad DNL len")
-                    if (nl != j.imgY) err("bad DNL height")
                     m = getMarker(j)
                 }
-                m == MARKER_NONE -> err("ran out of data before EOI")
                 else -> {
-                    processMarker(j, m)
+                    if (!readable(sawScan) { if (m == 0xDC) processLineCount(j) else processMarker(j, m) }) return 0xD9
                     m = getMarker(j)
                 }
             }
         }
-        if (!sawScan) err("no SOS scan before ${if (m == 0xD9) "EOI" else "the next frame"}")
+        if (!sawScan) {
+            if (j.cutShort) throw CutShort()
+            err("no SOS scan before ${if (m == 0xD9) "EOI" else "the next frame"}")
+        }
         return m
+    }
+
+    /** Runs [read], and with [damageEnds] gives false for a segment it cannot read instead of failing. */
+    private inline fun readable(damageEnds: Boolean, read: () -> Unit): Boolean = try {
+        read()
+        true
+    } catch (e: ImageDecodeException) {
+        if (!damageEnds) throw e
+        false
+    }
+
+    // DNL (T.81 B.2.5), which can only repeat the height, as [unsupportedFrame] refuses a frame without one
+    private fun processLineCount(j: State) {
+        val ld = j.u16be()
+        val nl = j.u16be()
+        if (ld != 4) err("bad DNL len")
+        if (nl != j.imgY) err("bad DNL height")
     }
 
     /** A hierarchical image's reference for one component: [width] by [height] samples, row by row. */
@@ -2852,6 +2881,13 @@ internal object JpegDecoder {
         return out
     }
 
+    /** The size after one doubling of [size] in a pyramid that ends at [full], each level half the next, rounded up. */
+    private fun doubled(size: Int, full: Int): Int {
+        var next = full
+        while (next > size && (next + 1) / 2 > size) next = (next + 1) / 2
+        return if (next > size) next else size
+    }
+
     /**
      * A hierarchical image (T.81 Annex J): the DHP segment [hierarchy] gives the image's size and
      * components, and the frames that follow, the first of type [first], each code a set of
@@ -2889,46 +2925,50 @@ internal object JpegDecoder {
         var frames = 0
         var area = 0L
         while (true) {
-            if (++frames > MAX_FRAMES) err("more than $MAX_FRAMES frames")
-            setFrameType(j, m)
-            if (lossless && !j.lossless) err("a DCT frame in a lossless hierarchical image")
-            processFrameHeader(j, m)
-            area += j.imgX.toLong() * j.imgY
-            if (area > MAX_FRAME_AREA.toLong() * width * height) err("frames covering more than $MAX_FRAME_AREA times the image")
-            if (j.precision != precision) err("a ${j.precision}-bit frame in a $precision-bit hierarchical image")
-            m = decodeScans(j)
-            if (j.progressive) finishProgressive(j)
-            for (i in 0 until j.imgN) {
-                val comp = j.comp[i]
-                if (comp.id !in ids) err("frame component ${comp.id} is not one of the image's")
-                val samples = frameSamples(j, comp)
-                if (j.differential) {
-                    val reference = references[comp.id] ?: err("a differential frame refines component ${comp.id}, which no frame coded")
-                    val base = upsampled(reference, across, down, comp.x, comp.y)
-                    for (k in samples.indices) {
-                        val sum = (base[k] + samples[k]) and 0xFFFF
-                        samples[k] = if (lossless || sum < 0x8000) sum else sum - 0x10000
+            try {
+                if (++frames > MAX_FRAMES) err("more than $MAX_FRAMES frames")
+                setFrameType(j, m)
+                if (lossless && !j.lossless) err("a DCT frame in a lossless hierarchical image")
+                processFrameHeader(j, m)
+                area += j.imgX.toLong() * j.imgY
+                if (area > MAX_FRAME_AREA.toLong() * width * height) err("frames covering more than $MAX_FRAME_AREA times the image")
+                if (j.precision != precision) err("a ${j.precision}-bit frame in a $precision-bit hierarchical image")
+                m = decodeScans(j)
+                if (j.progressive) finishProgressive(j)
+                for (i in 0 until j.imgN) {
+                    val comp = j.comp[i]
+                    if (comp.id !in ids) err("frame component ${comp.id} is not one of the image's")
+                    val samples = frameSamples(j, comp)
+                    if (j.differential) {
+                        val reference = references[comp.id] ?: err("a differential frame refines component ${comp.id}, which no frame coded")
+                        val base = upsampled(reference, across, down, comp.x, comp.y)
+                        for (k in samples.indices) {
+                            val sum = (base[k] + samples[k]) and 0xFFFF
+                            samples[k] = if (lossless || sum < 0x8000) sum else sum - 0x10000
+                        }
                     }
+                    references[comp.id] = Reference(samples, comp.x, comp.y)
                 }
-                references[comp.id] = Reference(samples, comp.x, comp.y)
-            }
-            across = false
-            down = false
-            while (m != 0xD9 && !isFrame(m)) {
-                when (m) {
-                    0xDF -> {   // EXP (T.81 B.3.3): which way the next frame's references double
+                across = false
+                down = false
+                while (m != 0xD9 && !isFrame(m)) {
+                    if (m == 0xDF) {   // EXP (T.81 B.3.3): which way the next frame's references double
                         if (j.u16be() != 3) err("bad EXP len")
                         val e = j.u8()
                         if ((e shr 4) > 1 || (e and 15) > 1) err("bad EXP expansion $e")
                         across = (e shr 4) == 1
                         down = (e and 15) == 1
+                    } else if (startsSegment(m)) {
+                        processMarker(j, m)
                     }
-                    MARKER_NONE -> err("ran out of data before EOI")
-                    else -> processMarker(j, m)
+                    m = getMarker(j)
                 }
-                m = getMarker(j)
+                if (m == 0xD9) break
+            } catch (e: CutShort) {
+                // The frames before the cut hold a picture (#209).
+                if (references.isEmpty()) throw e
+                break
             }
-            if (m == 0xD9) break
         }
 
         // The image, at the size and sampling the DHP gives, for the paths every other frame takes.
@@ -2956,13 +2996,21 @@ internal object JpegDecoder {
             comp.h2 = comp.y
             comp.ws = comp.x
             comp.ys = comp.y
-            val reference = references[comp.id]
+            // A file cut short of its last frames ends at a smaller one, which doubles as their EXP would ask.
+            var reference = references[comp.id]
+            while (reference != null) {
+                val w = doubled(reference.width, comp.x)
+                val h = doubled(reference.height, comp.y)
+                if (w <= reference.width && h <= reference.height) break
+                reference = Reference(upsampled(reference, w > reference.width, h > reference.height, w, h), w, h)
+            }
+            val last = reference
             val values = IntArray(comp.x * comp.y) { i ->
-                if (reference == null) return@IntArray 1 shl (precision - 1)
+                if (last == null) return@IntArray 1 shl (precision - 1)
                 // The last frame should match the image's size; a smaller one is extended by its edges.
-                val x = minOf(i % comp.x, reference.width - 1)
-                val y = minOf(i / comp.x, reference.height - 1)
-                val v = reference.samples[y * reference.width + x]
+                val x = minOf(i % comp.x, last.width - 1)
+                val y = minOf(i / comp.x, last.height - 1)
+                val v = last.samples[y * last.width + x]
                 // Below 16 bits a sample past either end of the range is clamped, the lossless
                 // ones read as signed, as the reference software reads them.
                 when {

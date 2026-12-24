@@ -33,10 +33,10 @@ internal object UltraHdr {
         if (data.size < 4 || (data[0].toInt() and 0xFF) != 0xFF || (data[1].toInt() and 0xFF) != 0xD8) return@buildList
         var at = 2
         while (at + 4 <= data.size) {
-            if ((data[at].toInt() and 0xFF) != 0xFF) break
+            if ((data[at].toInt() and 0xFF) != 0xFF) { at++; continue }   // a stray byte, as the decoder passes over
             val marker = data[at + 1].toInt() and 0xFF
             if (marker == 0xFF) { at++; continue }
-            if (marker == 0x01 || marker in 0xD0..0xD7) { at += 2; continue }
+            if (marker <= 0x01 || marker in 0xD0..0xD7) { at += 2; continue }
             if (marker == 0xDA || marker == 0xD9) break
             val length = u16(data, at + 2)
             if (length < 2 || at + 2 + length > data.size) break

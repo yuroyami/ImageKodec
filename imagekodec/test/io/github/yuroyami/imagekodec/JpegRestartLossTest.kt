@@ -66,12 +66,15 @@ class JpegRestartLossTest {
     fun aProgressiveFileLosesOneScansDetailAlone() {
         val jpeg = ImageKodec.encodeJpeg(source, JpegEncodeOptions(grayscale = JpegGrayscale.Always, progressive = true, restartInterval = 4))
         val whole = ImageKodec.decode(jpeg)
-        // The last scan, a refinement, ends with fifteen restart markers.
-        val lost = ImageKodec.decode(without(jpeg, first = restarts(jpeg).size - 13, count = 1))
-        for (y in 0 until side) for (x in 0 until side) {
-            if ((y / 8 * 8 + x / 8) / 4 != 3) assertEquals(whole[x, y], lost[x, y], "($x,$y)")
+        // Every scan holds fifteen restart markers, so these gaps are in the second scan, whose
+        // refinements then meet coefficients that are not there, and in the last one.
+        for (first in listOf(17, restarts(jpeg).size - 13)) {
+            val lost = ImageKodec.decode(without(jpeg, first, count = 1))
+            for (y in 0 until side) for (x in 0 until side) {
+                if ((y / 8 * 8 + x / 8) / 4 != 3) assertEquals(whole[x, y], lost[x, y], "marker $first, ($x,$y)")
+            }
+            assertFalse(lost.argb.contentEquals(whole.argb), "marker $first: the gap cannot decode")
         }
-        assertFalse(lost.argb.contentEquals(whole.argb), "the gap cannot decode")
     }
 
     @Test

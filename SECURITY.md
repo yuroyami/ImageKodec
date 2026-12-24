@@ -16,7 +16,8 @@ Expect a first response within a week.
 ## What counts as a vulnerability
 
 A malformed image must fail as an `ImageDecodeException` from the `ImageKodec`
-functions. The public `JpxDecoder.decode` and `Jbig2Decoder.decode` overloads return
+functions, or, for a JPEG whose first scan header is whole, give the picture that the file
+still holds. The public `JpxDecoder.decode` and `Jbig2Decoder.decode` overloads return
 null instead. Anything else from a decoder entry point is a bug worth reporting:
 
 - an index, cast, arithmetic or null fault escaping the library
@@ -53,7 +54,8 @@ null instead. Anything else from a decoder entry point is a bug worth reporting:
 - **Exact-size inflate caps** on PNG and TIFF: the expected decompressed size is
   computed from the headers and enforced during inflation, not after.
 - **Bounds-checked readers** throughout, so truncation surfaces as a decode error
-  with a position rather than as a crash.
+  with a position rather than as a crash, or, in a JPEG after its first scan header,
+  as a picture with blocks missing.
 - **A fuzz suite in CI** that mutates valid files thousands of ways per run and
   fails on any exception type other than `ImageDecodeException`.
 

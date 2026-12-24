@@ -164,7 +164,14 @@ public object ImageKodec {
      * superblocks of an AVIF, each group of a JPEG XL frame and each row of macroblocks of a JPEG XR
      * image; the other formats check it once before they start.
      *
-     * @throws ImageDecodeException on malformed/truncated input or unknown format
+     * A damaged or incomplete JPEG shows what its data holds, as in a browser: a file whose first
+     * scan header is whole gives a picture. The blocks that are not in the file are mid-gray in a
+     * baseline file, softer in a progressive one, and in drifting colours in a sequential file with
+     * arithmetic coding, and those after a damaged byte may be wrong.
+     * Every call here that decodes a JPEG does the same. Other formats throw as a rule.
+     *
+     * @throws ImageDecodeException on malformed input, on truncated input but for the JPEGs above,
+     *   or on an unknown format
      * @throws UnsupportedImageException on formats recognised but not yet decodable
      *   (see [ImageFormat]: sniffing is deliberately wider than decoding)
      */
@@ -308,7 +315,8 @@ public object ImageKodec {
      * With [applyOrientation] the page's own orientation tag is honoured, as
      * [decode] does for the first, and [colorTarget] converts as for [decode].
      *
-     * @throws ImageDecodeException on malformed/truncated input or unknown format
+     * @throws ImageDecodeException on malformed input, on truncated input but for a JPEG as
+     *   [decode] says, or on an unknown format
      * @throws UnsupportedImageException on formats or features recognised but not yet decodable
      * @throws IllegalArgumentException if [page] is negative or the file has no such page
      */
@@ -366,7 +374,8 @@ public object ImageKodec {
      * orientation tag is honoured, as [decode] does. [colorTarget] converts as for [decode],
      * at full precision, and [cancellationCheck] runs as for [decode].
      *
-     * @throws ImageDecodeException on malformed/truncated input or unknown format
+     * @throws ImageDecodeException on malformed input, on truncated input but for a JPEG as
+     *   [decode] says, or on an unknown format
      * @throws UnsupportedImageException on formats or features recognised but not yet decodable
      * @throws IllegalArgumentException if [page] is negative or the file has no such page
      */
@@ -445,7 +454,8 @@ public object ImageKodec {
      * runs as for [decode].
      *
      * @throws IllegalArgumentException if [reduction] is not 1, 2, 4 or 8
-     * @throws ImageDecodeException on malformed/truncated input or unknown format
+     * @throws ImageDecodeException on malformed input, on truncated input but for a JPEG as
+     *   [decode] says, or on an unknown format
      * @throws UnsupportedImageException on formats recognised but not yet decodable
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
@@ -491,7 +501,8 @@ public object ImageKodec {
      * and at least once a tile of a grid.
      *
      * @throws IllegalArgumentException if [maxWidth] or [maxHeight] is not positive
-     * @throws ImageDecodeException on malformed/truncated input or unknown format
+     * @throws ImageDecodeException on malformed input, on truncated input but for a JPEG as
+     *   [decode] says, or on an unknown format
      * @throws UnsupportedImageException on formats recognised but not yet decodable
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
@@ -525,7 +536,8 @@ public object ImageKodec {
      *
      * @throws IllegalArgumentException if [width] or [height] is not positive or exceeds the side of
      *   the image it applies to, after the orientation when [applyOrientation] is set
-     * @throws ImageDecodeException on malformed/truncated input or unknown format
+     * @throws ImageDecodeException on malformed input, on truncated input but for a JPEG as
+     *   [decode] says, or on an unknown format
      * @throws UnsupportedImageException on formats recognised but not yet decodable
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
@@ -639,7 +651,8 @@ public object ImageKodec {
      * runs as for [decode], once a row of MCUs.
      *
      * @throws IllegalArgumentException if [reduction] is not 1, 2, 4 or 8
-     * @throws ImageDecodeException on malformed or truncated input, or input that is not a JPEG
+     * @throws ImageDecodeException on malformed input, a file cut before the end of its first scan
+     *   header (see [decode]), or input that is not a JPEG
      * @throws UnsupportedImageException on a JPEG feature this decoder does not implement
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
