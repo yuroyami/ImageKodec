@@ -2,6 +2,7 @@ package io.github.yuroyami.imagekodec
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -364,6 +365,48 @@ class BmpExtendedTest {
             // Under BI_BITFIELDS the same masks count, and so does an alpha of 0 (#43).
             val explicit = ImageKodec.decode(dib(dibSize = header, width = 4, height = 4, bpp = 32, compression = 3, headerMasks = argbMasks, pixelData = wide(10, 20, 200, 0)))
             assertEquals(argb(0, 0xC8, 0x14, 0x0A), explicit[0, 0])
+        }
+    }
+
+    /** In a 64-byte OS/2 2.x header, compression 3 is Huffman 1D and 4 is RLE24, not Windows' BI_BITFIELDS and BI_JPEG (#287). */
+    @Test
+    fun os2CompressionsAreNamed() {
+        val rle24 = ByteArray(26) { if (it < 24) bytes(4, 10, 20, 200, 0, 0)[it % 6] else (it - 24).toByte() }
+        for ((name, data) in listOf(
+            "RLE24" to dib(dibSize = 64, width = 4, height = 4, bpp = 24, compression = 4, pixelData = rle24),
+            "Huffman 1D" to dib(dibSize = 64, width = 4, height = 4, bpp = 1, compression = 3, palette = listOf(0, 0xFFFFFF), pixelData = ByteArray(16)),
+        )) {
+            val info = ImageKodec.probe(data)
+            assertEquals(4, info.width)
+            assertEquals(false, info.isDecodable)
+            for (message in listOf(info.unsupportedReason, assertFailsWith<UnsupportedImageException> { ImageKodec.decode(data) }.message)) {
+                assertTrue(message!!.contains("OS/2") && message.contains(name), message)
+            }
+        }
+        // The compressions both share still decode.
+        val rle8 = ImageKodec.decode(dib(dibSize = 64, width = 2, height = 1, bpp = 8, compression = 1, palette = listOf(0xFF0000, 0x00FF00), pixelData = bytes(2, 1, 0, 1)))
+        assertEquals(green, rle8[1, 0])
+    }
+
+    /** The shortest OS/2 2.x header stops after the depth, and the fields it leaves out are 0 (#287). */
+    @Test
+    fun aSixteenByteOs2HeaderReadsAsALongOne() {
+        fun short(bpp: Int, palette: List<Int>, pixels: ByteArray): ByteArray {
+            val long = dib(dibSize = 40, width = 4, height = 2, bpp = bpp, palette = palette, clrUsed = 0, pixelData = pixels)
+            val out = long.copyOfRange(0, 30) + long.copyOfRange(54, long.size)
+            out[14] = 16
+            out[10] = (14 + 16 + palette.size * 4).toByte()
+            return out
+        }
+        val palette = short(8, listOf(0xFF0000, 0x00FF00, 0x0000FF), bytes(0, 1, 2, 0, 2, 2, 1, 1))
+        val colour = short(24, emptyList(), ByteArray(24) { it.toByte() })
+        assertEquals(listOf(blue, blue, green, green, red, green, blue, red), ImageKodec.decode(palette).argb.toList())
+        assertEquals(argb(0xFF, 14, 13, 12), ImageKodec.decode(colour)[0, 0])
+        for (data in listOf(palette, colour)) {
+            val info = ImageKodec.probe(data)
+            assertEquals(4, info.width)
+            assertEquals(2, info.height)
+            assertTrue(info.isDecodable)
         }
     }
 }

@@ -348,13 +348,13 @@ internal object ImageProbe {
                 r.skip(2)
                 bpp = r.u16le()
             }
-            40, 52, 56, 64, 108, 124 -> {
+            16, 40, 52, 56, 64, 108, 124 -> {
                 width = r.i32le()
                 val raw = r.i32le()
                 height = if (raw < 0) -raw else raw
                 r.skip(2)
                 bpp = r.u16le()
-                compression = r.u32le().toInt()
+                if (dibSize != 16) compression = r.u32le().toInt()
             }
             else -> throw ImageDecodeException("BMP: unknown DIB header size $dibSize")
         }
@@ -382,6 +382,8 @@ internal object ImageProbe {
         // the decoder's all-zero-alpha rule settle it.
         val hasAlpha = bpp == 32
 
+        val unsupported = BmpDecoder.unsupportedCompression(dibSize, compression)
+            ?: if (bpp !in intArrayOf(1, 2, 4, 8, 16, 24, 32)) "BMP with $bpp bpp" else null
         return ImageInfo(
             format = ImageFormat.BMP,
             width = width,
@@ -391,13 +393,8 @@ internal object ImageProbe {
             frameCount = 1,
             loopCount = 1,
             orientation = Orientation.Normal,
-            isDecodable = compression in intArrayOf(0, 1, 2, 3, 6) &&
-                bpp in intArrayOf(1, 2, 4, 8, 16, 24, 32),
-            unsupportedReason = when {
-                compression !in intArrayOf(0, 1, 2, 3, 6) -> "BMP compression $compression"
-                bpp !in intArrayOf(1, 2, 4, 8, 16, 24, 32) -> "BMP with $bpp bpp"
-                else -> null
-            },
+            isDecodable = unsupported == null,
+            unsupportedReason = unsupported,
             colorProfile = ColorChunks.profile(ColorChunks.bmpIcc(data)),
         ).also { it.colorChannels = 3 }
     }

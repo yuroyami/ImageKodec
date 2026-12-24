@@ -13,7 +13,8 @@ import io.github.yuroyami.imagekodec.internal.ByteReader
  * uncompressed-and-RLE family:
  *
  *  - headers: BITMAPCOREHEADER (12, OS/2 v1), BITMAPINFOHEADER (40), the V2/V3
- *    mask extensions (52/56), OS/2 v2 (64) and BITMAPV4/V5 (108/124)
+ *    mask extensions (52/56), OS/2 v2 (64, and its shortest form of 16) and
+ *    BITMAPV4/V5 (108/124)
  *  - depths 1, 2, 4, 8 (palette), 16, 24 and 32 (direct colour)
  *  - compressions: BI_RGB, BI_RLE8, BI_RLE4 (runs, absolute mode, line-end,
  *    delta skips), BI_BITFIELDS and BI_ALPHABITFIELDS with arbitrary channel
@@ -32,11 +33,17 @@ import io.github.yuroyami.imagekodec.internal.ByteReader
  * printer drivers and some Windows clipboard paths write them. [embedded] finds
  * that file and the JPEG or PNG decoder reads it, so the result is the embedded
  * image, whatever size the outer header gives (#17).
+ *
+ * OS/2 v2 shares only the compressions 0 to 2 with Windows. Its 3 is Huffman 1D and its
+ * 4 is RLE24, neither of which decodes here (#287).
  */
 internal object BmpDecoder {
 
     private const val MAX_DIMENSION = 1 shl 24       // 16M px per side
     private const val MAX_PIXELS = 1L shl 28         // 268M px ≈ 1 GiB of ARGB; decompression-bomb guard
+
+    private const val OS2_HEADER = 64
+    private const val SHORT_OS2_HEADER = 16
 
     private const val BI_RGB = 0
     private const val BI_RLE8 = 1
@@ -58,7 +65,8 @@ internal object BmpDecoder {
         val offset = r.u32le()
         val dibSize = r.u32le()
         // A BITMAPCOREHEADER has no compression field, and an unknown header size is refused by decode.
-        if (dibSize !in longArrayOf(40, 52, 56, 64, 108, 124)) return null
+        // An OS/2 v2 header has other compressions under these numbers.
+        if (dibSize !in longArrayOf(40, 52, 56, 108, 124)) return null
         r.pos = 30
         val declared = when (r.u32le().toInt()) {
             BI_JPEG -> ImageFormat.JPEG
@@ -74,6 +82,16 @@ internal object BmpDecoder {
             throw ImageDecodeException("BMP: the pixel array of a BI_${declared.name} file holds ${found?.name ?: "no known format"}")
         }
         return payload
+    }
+
+    /** The name of [compression] in a header of [dibSize] bytes that this decoder does not read, or null when it does. */
+    internal fun unsupportedCompression(dibSize: Int, compression: Int): String? = when {
+        dibSize == OS2_HEADER && compression == 3 -> "OS/2 BMP with Huffman 1D compression"
+        dibSize == OS2_HEADER && compression == 4 -> "OS/2 BMP with RLE24 compression"
+        dibSize == OS2_HEADER && compression > 4 -> "OS/2 BMP compression $compression"
+        compression == BI_RGB || compression == BI_RLE8 || compression == BI_RLE4 ||
+            compression == BI_BITFIELDS || compression == BI_ALPHABITFIELDS -> null
+        else -> "BMP compression $compression"
     }
 
     fun decode(data: ByteArray): KiteBitmap {
@@ -95,7 +113,7 @@ internal object BmpDecoder {
         val dibSize = r.u32le().toInt()
         val core = dibSize == 12
         when (dibSize) {
-            12, 40, 52, 56, 64, 108, 124 -> Unit
+            12, SHORT_OS2_HEADER, 40, 52, 56, OS2_HEADER, 108, 124 -> Unit
             else -> throw ImageDecodeException("BMP: unknown DIB header size $dibSize")
         }
 
@@ -120,10 +138,13 @@ internal object BmpDecoder {
             height = if (topDown) -rawHeight else rawHeight
             if (r.u16le() != 1) throw ImageDecodeException("BMP: planes must be 1")
             bpp = r.u16le()
-            compression = r.u32le().toInt()
-            r.skip(12)                                   // image size, x/y pixels per metre
-            clrUsed = r.u32le().toInt()
-            r.skip(4)                                    // biClrImportant
+            // OS/2 v2 lets its header stop after any field, and the ones left out are 0.
+            if (dibSize != SHORT_OS2_HEADER) {
+                compression = r.u32le().toInt()
+                r.skip(12)                               // image size, x/y pixels per metre
+                clrUsed = r.u32le().toInt()
+                r.skip(4)                                // biClrImportant
+            }
         }
 
         if (width <= 0 || height <= 0) throw ImageDecodeException("BMP: bad dimensions ${width}x$height")
@@ -136,10 +157,7 @@ internal object BmpDecoder {
         if (!Budget.fits(width, height, data.size)) {
             throw ImageDecodeException("BMP: ${width}x$height cannot come from ${data.size} bytes")
         }
-        when (compression) {
-            BI_RGB, BI_RLE8, BI_RLE4, BI_BITFIELDS, BI_ALPHABITFIELDS -> Unit
-            else -> throw UnsupportedImageException("BMP compression $compression is not supported")
-        }
+        unsupportedCompression(dibSize, compression)?.let { throw UnsupportedImageException("$it is not supported") }
         if (bpp !in intArrayOf(1, 2, 4, 8, 16, 24, 32)) {
             throw UnsupportedImageException("BMP with $bpp bpp is not supported (1, 2, 4, 8, 16, 24 or 32)")
         }

@@ -344,6 +344,9 @@ reviewable in the diff.
   there, so it could come out in wrong colours or fully transparent (#285).
 - `encodeBmp` of a bitmap whose rows pass 2 GB failed with a negative array size, or a trap on WebAssembly, when
   it was called without options or with 32 bits. It now throws `IllegalArgumentException` at every depth (#286).
+- An OS/2 2.x BMP with RLE24 compression was reported as a broken JPEG, and `probe` called one with Huffman 1D
+  compression decodable. Both now give `UnsupportedImageException` with their names, and a BMP with the 16-byte form
+  of the OS/2 header decodes (#287).
 
 ## [0.5.0] - 2026-12-14
 
