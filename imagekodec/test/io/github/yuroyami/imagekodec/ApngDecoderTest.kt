@@ -129,7 +129,7 @@ class ApngDecoderTest {
         // fcTL, so a broken checksum or a cut inside a later fdAT is never read (#114).
         val file = apng(2, 2, solid(2, 2, red), listOf(solid(2, 2, green), solid(2, 2, blue)), defaultIsFirstFrame = true)
         val badCrc = file.copyOf().also { it[it.size - 12 - 1] = (it[it.size - 12 - 1].toInt() xor 1).toByte() }
-        assertFailsWith<ImageDecodeException> { ImageKodec.decodeAnimation(badCrc) }
+        assertEquals(2, ImageKodec.decodeAnimation(badCrc).frames.size)
         val lastFdat = file.size - 12 - 4 - 10
         val cut = file.copyOf(lastFdat)
         for (damaged in listOf(badCrc, cut)) {
@@ -139,13 +139,14 @@ class ApngDecoderTest {
                 assertEquals(red, anim.frames[0].bitmap[0, 0])
             }
         }
+        assertFailsWith<ImageDecodeException> { ImageKodec.decodeAnimation(cut) }
         assertEquals(green, ImageKodec.decodeAnimation(cut, maxFrames = 2).frames[1].bitmap[0, 0])
     }
 
     @Test
-    fun anIntactFileStillChecksItsFrameCountWhenEveryFrameIsRead() {
+    fun aFileWithFewerFramesThanItDeclaresGivesThoseItHas() {
         val file = apng(2, 2, solid(2, 2, red), listOf(solid(2, 2, green)), defaultIsFirstFrame = true, declaredFrames = 3)
-        assertFailsWith<ImageDecodeException> { ImageKodec.decodeAnimation(file) }
+        assertEquals(2, ImageKodec.decodeAnimation(file).frames.size)
         assertEquals(1, ImageKodec.decodeAnimation(file, maxFrames = 1).frames.size)
     }
 
@@ -323,15 +324,14 @@ class ApngDecoderTest {
     }
 
     @Test
-    fun frameLeavingTheCanvasIsRejected() {
+    fun frameLeavingTheCanvasIsLeftOut() {
         val bytes = apng(
             width = 2, height = 2,
             defaultImage = solid(2, 2, red),
             frames = listOf(solid(2, 2, green, x = 1, y = 0)),   // 2 wide at x=1 in a 2-wide canvas
             defaultIsFirstFrame = true,
         )
-        val e = assertFailsWith<ImageDecodeException> { ImageKodec.decodeAnimation(bytes) }
-        assertTrue(e.message!!.contains("canvas"), "message should name the problem: ${e.message}")
+        assertEquals(red, ImageKodec.decodeAnimation(bytes).frames.single().bitmap[1, 0])
     }
 
     @Test
@@ -353,7 +353,7 @@ class ApngDecoderTest {
     }
 
     @Test
-    fun frameOffsetThatOverflowsAnIntIsRejected() {
+    fun frameOffsetThatOverflowsAnIntIsLeftOut() {
         // x + width wraps to a negative Int, which once slipped past the bounds check
         // and reached the canvas write.
         for ((x, y) in listOf(0x7FFFFFFF to 0, 0 to 0x7FFFFFFF)) {
@@ -363,13 +363,12 @@ class ApngDecoderTest {
                 frames = listOf(solid(1, 1, green, x = x, y = y)),
                 defaultIsFirstFrame = true,
             )
-            val e = assertFailsWith<ImageDecodeException> { ImageKodec.decodeAnimation(bytes) }
-            assertTrue(e.message!!.contains("canvas"), "message should name the problem: ${e.message}")
+            assertEquals(red, ImageKodec.decodeAnimation(bytes).frames.single().bitmap[0, 0])
         }
     }
 
     @Test
-    fun frameCountMismatchIsRejected() {
+    fun aFrameCountThatIsTooHighIsNoFault() {
         val bytes = apng(
             width = 1, height = 1,
             defaultImage = solid(1, 1, red),
@@ -377,18 +376,18 @@ class ApngDecoderTest {
             defaultIsFirstFrame = true,
             declaredFrames = 9,
         )
-        assertFailsWith<ImageDecodeException> { ImageKodec.decodeAnimation(bytes) }
+        assertEquals(listOf(red, green), ImageKodec.decodeAnimation(bytes).frames.map { it.bitmap[0, 0] })
     }
 
     @Test
-    fun badDisposeOpIsRejected() {
+    fun aFrameWithABadDisposeOpIsLeftOut() {
         val bytes = apng(
             width = 1, height = 1,
             defaultImage = solid(1, 1, red),
             frames = listOf(solid(1, 1, green, dispose = 7)),
             defaultIsFirstFrame = true,
         )
-        assertFailsWith<ImageDecodeException> { ImageKodec.decodeAnimation(bytes) }
+        assertEquals(red, ImageKodec.decodeAnimation(bytes).frames.single().bitmap[0, 0])
     }
 
     @Test
@@ -466,5 +465,68 @@ class ApngDecoderTest {
             assertTrue(ImageKodec.probe(data).isDecodable, name)
         }
         assertEquals(1, ImageKodec.probe(files.first { it.first == "a short acTL" }.second).frameCount)
+    }
+
+    /**
+     * What the APNG specification asks of a decoder that meets an error: drop the frames from there
+     * on, and fall back to the static image when none is left (#284).
+     */
+    @Test
+    fun aFaultInTheAnimationEndsItAndKeepsTheFramesBefore() {
+        val a = solid(4, 4, red)
+        val b = solid(4, 4, green)
+        val head = PNG_SIGNATURE + pngHeader(4, 4, 8, 6)
+        fun actl(n: Int) = chunk("acTL", be32(n) + be32(5))
+        val image = chunk("IDAT", imageData(a))
+        val end = chunk("IEND", ByteArray(0))
+        fun second(s: Sub = b, data: ByteArray = imageData(s)) = chunk("fcTL", fctl(1, s)) + chunk("fdAT", be32(2) + data)
+        val first = chunk("fcTL", fctl(0, a))
+        fun spoilt(c: ByteArray) = c.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() }
+
+        fun check(name: String, data: ByteArray, vararg frames: Sub, loops: Long = 5) {
+            assertContentEquals(a.pixels, ImageKodec.decode(data).argb, name)
+            val animation = ImageKodec.decodeAnimation(data)
+            assertEquals(frames.size, animation.frames.size, name)
+            for ((i, f) in frames.withIndex()) assertContentEquals(f.pixels, animation.frames[i].bitmap.argb, "$name, frame $i")
+            assertEquals(loops, animation.loopCount, name)
+            var handed = 0
+            ImageKodec.decodeAnimationFrames(data) { assertContentEquals(frames[handed++].pixels, it.bitmap.argb, "$name, frame handed out") }
+            assertEquals(frames.size, handed, name)
+            assertEquals(frames.size, ImageKodec.decodeAnimationDownscaledTo(data, 2, 2).frames.size, name)
+        }
+        check("whole", head + actl(2) + first + image + second() + end, a, b)
+        check("acTL after the first fcTL", head + first + actl(2) + image + second() + end, a, b)
+        // The three files of the issue.
+        val wide = Sub(9, 4, pixels = IntArray(36) { green })
+        check("a rectangle outside the canvas", head + actl(2) + first + image + second(wide) + end, a)
+        check("more frames than declared", head + actl(1) + first + image + second() + end, a)
+        check("fewer frames than declared", head + actl(3) + first + image + second() + end, a, b)
+        // Every other fault of the three chunks.
+        check("a dispose operation of 7", head + actl(2) + first + image + second(solid(4, 4, green, dispose = 7)) + end, a)
+        check("a blend operation of 2", head + actl(2) + first + image + second(solid(4, 4, green, blend = 2)) + end, a)
+        check("an empty rectangle", head + actl(2) + first + image + second(Sub(0, 4, pixels = IntArray(0)), imageData(b)) + end, a)
+        check("a short fcTL", head + actl(2) + first + image + chunk("fcTL", ByteArray(5)) + end, a)
+        check("a bad checksum in fcTL", head + actl(2) + first + image + spoilt(chunk("fcTL", fctl(1, b))) + end, a)
+        check("a bad checksum in fdAT", head + actl(2) + first + image + chunk("fcTL", fctl(1, b)) + spoilt(chunk("fdAT", be32(2) + imageData(b))) + end, a)
+        check("a short fdAT", head + actl(2) + first + image + chunk("fcTL", fctl(1, b)) + chunk("fdAT", ByteArray(3)) + end, a)
+        check("fdAT without fcTL", head + actl(2) + first + image + chunk("fdAT", be32(1) + imageData(b)) + end, a)
+        check("frame data that does not inflate", head + actl(2) + first + image + second(data = byteArrayOf(1, 2, 3)) + end, a)
+        check("frame data of another size", head + actl(3) + first + image + second(data = imageData(solid(2, 2, green))) + second() + end, a)
+        // The frames after a fault stay out, whole as they are.
+        check("a good frame after the fault", head + actl(3) + first + image + second(wide) + second() + end, a)
+
+        // With no frame before the fault, the static image is left, played once.
+        check("no frames declared", head + actl(0) + first + image + second() + end, a, loops = 1)
+        check("a short acTL", head + chunk("acTL", ByteArray(4)) + first + image + second() + end, a, loops = 1)
+        check("a bad checksum in acTL", head + spoilt(actl(2)) + first + image + second() + end, a, loops = 1)
+        check("a first fcTL outside the canvas", head + actl(2) + chunk("fcTL", fctl(0, wide)) + image + second() + end, a, loops = 1)
+        check("a first fcTL smaller than the canvas", head + actl(2) + chunk("fcTL", fctl(0, solid(2, 2, red))) + image + second() + end, a, loops = 1)
+        check("a first frame apart from the image that is damaged", head + actl(2) + image + second(data = byteArrayOf(9)) + second() + end, a, loops = 1)
+
+        // A fault of the image itself still fails both.
+        for (bad in listOf(head + actl(2) + first + spoilt(image) + second() + end, head + actl(2) + first + chunk("IDAT", byteArrayOf(1)) + second() + end)) {
+            assertFailsWith<ImageDecodeException> { ImageKodec.decode(bad) }
+            assertFailsWith<ImageDecodeException> { ImageKodec.decodeAnimation(bad) }
+        }
     }
 }

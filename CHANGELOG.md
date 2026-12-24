@@ -122,6 +122,8 @@ reviewable in the diff.
   by 112. `KiteBitmap16.toBitmap` rounds such a picture, so it still gives what `decode` gives (#252).
 - An overlay (`iovl`) of an AVIF or HEIC converts and draws its inputs a band of rows at a time, without
   an 8-bit copy of each input and a second copy of the canvas (#328).
+- `decodeAnimation` threw for an APNG with one bad frame or a wrong frame count. It now keeps the frames before the
+  first fault, or gives the still image when there are none, as the APNG specification asks (#284).
 
 ### Fixed
 

@@ -461,6 +461,44 @@ class ColorConversionTest {
         assertFramesConvertAsStills("APNG", apng, stills)
     }
 
+    /** A fault ends an animation that converts at 16 bits as it ends any other, and the still that is left converts as [ImageKodec.decode] converts it (#284). */
+    @Test
+    fun aFaultEndsADeepApngAsItEndsAnyOther() {
+        val pq = PngColorFiles.cicp(9, 16)
+        val turned = IntArray(saturated.size) { 65535 - saturated[it] }
+        fun rows(rgb: IntArray): ByteArray {
+            val raw = ByteArray(64 * (1 + 64 * 6))
+            for (i in rgb.indices) {
+                val at = i / 192 * 385 + 1 + i % 192 * 2
+                raw[at] = (rgb[i] ushr 8).toByte()
+                raw[at + 1] = rgb[i].toByte()
+            }
+            return Zlib.compress(raw)
+        }
+        fun control(sequence: Int, side: Int) =
+            pngChunk("fcTL", beBytes(sequence) + beBytes(side) + beBytes(side) + ByteArray(8) + byteArrayOf(0, 1, 0, 10, 0, 0))
+        fun spoilt(chunk: ByteArray) = chunk.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() }
+        fun file(vararg chunks: ByteArray) = chunks.fold(PNG_SIGNATURE + pngHeader(64, 64, 16, 2) + pq) { all, chunk -> all + chunk } + pngChunk("IEND", ByteArray(0))
+        val count = pngChunk("acTL", beBytes(2) + beBytes(0))
+        val image = pngChunk("IDAT", rows(saturated))
+        val next = pngChunk("fdAT", beBytes(2) + rows(turned))
+        val broken = pngChunk("fdAT", beBytes(2) + byteArrayOf(1, 2, 3))
+        fun still(rgb: IntArray) = ImageKodec.decode(PngColorFiles.png(64, 64, 3, 16, rgb, pq), colorTarget = ColorTarget.Srgb())
+        val first = still(saturated)
+        for ((name, data, stills) in listOf(
+            Triple("no fault", file(count, control(0, 64), image, control(1, 64), next), listOf(first, still(turned))),
+            Triple("a bad checksum", file(count, control(0, 64), image, control(1, 64), spoilt(next)), listOf(first)),
+            Triple("a rectangle outside the canvas", file(count, control(0, 64), image, control(1, 65), next), listOf(first)),
+            Triple("pixels that do not inflate", file(count, control(0, 64), image, control(1, 64), broken), listOf(first)),
+            Triple("no whole frame", file(count, image, control(0, 64), broken, control(1, 64), next), listOf(first)),
+            Triple("no frame at all", file(spoilt(count), control(0, 64), image, control(1, 64), next), listOf(first)),
+        )) {
+            assertFramesConvertAsStills(name, data, stills)
+            assertContentEquals(first.argb, ImageKodec.decode(data, colorTarget = ColorTarget.Srgb()).argb, name)
+            assertContentEquals(ShortArray(saturated.size) { saturated[it].toShort() }, ImageKodec.decode16(data).samples, name)
+        }
+    }
+
     @Test
     fun theFramesOfADeepAvifSequenceConvertBeforeTheyNarrow() {
         val wide = KiteBitmap16(64, 64, 3, ShortArray(saturated.size) { saturated[it].toShort() })

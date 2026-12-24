@@ -121,7 +121,10 @@ internal object PngDecoder {
     /**
      * Decode an APNG's frame sequence, fully composited. A PNG without `acTL`
      * decodes as a single frame holding the default image, so this is total over
-     * every PNG [decode] accepts.
+     * every PNG [decode] accepts, up to the frame limits.
+     *
+     * A fault in the animation ends it, as the APNG specification recommends: the frames
+     * before the fault are the result, or the default image when there are none (#284).
      *
      * Only the first [maxFrames] frames decode. [cancellationCheck] runs after
      * each composited frame and may throw to abandon a decode whose result no
@@ -135,15 +138,7 @@ internal object PngDecoder {
     ): KiteAnimation {
         val png = parse(data, wantAnimation = true, maxFrames = maxFrames)
 
-        if (png.frames.isEmpty()) {
-            val still = KiteBitmap(png.width, png.height, renderSubImage(png, png.width, png.height, png.idat))
-            return KiteAnimation(
-                width = png.width,
-                height = png.height,
-                frames = listOf(frameHook.kept(KiteFrame(frameHook.ofFresh(still), delayMillis = 0, delayRawCentiseconds = 0))),
-                loopCount = 1,
-            )
-        }
+        if (png.frames.isEmpty()) return defaultImageAlone(png, frameHook)
 
         val frames = if (png.frames.size > maxFrames) png.frames.subList(0, maxFrames) else png.frames
         // Every frame composites onto the whole canvas, so both checks run before the canvas exists.
@@ -158,7 +153,12 @@ internal object PngDecoder {
 
         for (frame in frames) {
             if (frame.disposeOp == DISPOSE_PREVIOUS) canvas.save()
-            canvas.draw(frame)
+            try {
+                canvas.draw(frame)
+            } catch (_: ImageDecodeException) {
+                if (out.isEmpty()) return defaultImageAlone(png, frameHook)
+                break
+            }
             out.add(
                 frameHook.kept(
                     KiteFrame(
@@ -178,6 +178,22 @@ internal object PngDecoder {
         }
 
         return KiteAnimation(png.width, png.height, out, png.loopCount)
+    }
+
+    private fun defaultImageAlone(png: Png, frameHook: FrameHook?): KiteAnimation {
+        val mapWide = frameHook?.mapWide?.takeIf { png.bitDepth == 16 }
+        val still = if (mapWide == null) {
+            frameHook.ofFresh(KiteBitmap(png.width, png.height, renderSubImage(png, png.width, png.height, png.idat)))
+        } else {
+            val channels = channels16(png)
+            mapWide(KiteBitmap16(png.width, png.height, channels, renderSubImage16(png, png.width, png.height, png.idat, channels)))
+        }
+        return KiteAnimation(
+            width = png.width,
+            height = png.height,
+            frames = listOf(frameHook.kept(KiteFrame(still, delayMillis = 0, delayRawCentiseconds = 0))),
+            loopCount = 1,
+        )
     }
 
     // --- parsed structure -------------------------------------------------------
@@ -316,13 +332,86 @@ internal object PngDecoder {
             pendingData = ArrayList()
         }
 
-        // Set when the parse stops at an fcTL once maxFrames frames are complete, so nothing
-        // after them is read, checked or copied (#114).
-        var stoppedEarly = false
-        parse@ while (!sawEnd) {
+        // Takes in the data of an APNG chunk, or throws for a fault in it.
+        fun animationChunk(raw: ByteArray) {
+            val f = ByteReader(raw)
+            when (chunk.type) {
+                "acTL" -> {
+                    if (raw.size != 8) throw ImageDecodeException("PNG: acTL length ${raw.size}")
+                    val n = f.u32be()
+                    if (n <= 0 || n > MAX_TOTAL_PIXELS) throw ImageDecodeException("PNG: acTL frame count $n")
+                    declaredFrames = n.toInt()
+                    // Keep the complete field used by deployed APNG writers.
+                    loopCount = f.u32be()
+                }
+                "fcTL" -> {
+                    if (raw.size != 26) throw ImageDecodeException("PNG: fcTL length ${raw.size}")
+                    f.skip(4)                                  // sequence number: ordering is the chunk order
+                    val fw = f.u32be().toInt()
+                    val fh = f.u32be().toInt()
+                    val fx = f.u32be().toInt()
+                    val fy = f.u32be().toInt()
+                    val delayNum = f.u16be()
+                    val delayDen = f.u16be()
+                    val dispose = f.u8()
+                    val blend = f.u8()
+
+                    if (fw <= 0 || fh <= 0) throw ImageDecodeException("PNG: fcTL empty frame ${fw}x$fh")
+                    // Add in Long: an offset near Int.MAX_VALUE makes the Int sum wrap negative.
+                    if (fx < 0 || fy < 0 || fx.toLong() + fw > width || fy.toLong() + fh > height) {
+                        throw ImageDecodeException(
+                            "PNG: fcTL rect ${fw}x$fh at ($fx, $fy) leaves the ${width}x$height canvas",
+                        )
+                    }
+                    if (dispose > DISPOSE_PREVIOUS) throw ImageDecodeException("PNG: fcTL dispose_op $dispose")
+                    if (blend > BLEND_OVER) throw ImageDecodeException("PNG: fcTL blend_op $blend")
+                    // An fcTL *before* IDAT means the default image is also frame 0, whole.
+                    if (idat.isEmpty()) {
+                        if (fw != width || fh != height) throw ImageDecodeException("PNG: fcTL of ${fw}x$fh for the ${width}x$height default image")
+                        defaultImageIsFrame = true
+                    }
+
+                    // delay_den 0 means 100 (the field's documented default).
+                    val den = if (delayDen == 0) 100 else delayDen
+                    val millis = (delayNum.toLong() * 1000 / den).toInt()
+
+                    pending = PendingFrame(fw, fh, fx, fy, millis, dispose, blend)
+                }
+                else -> {
+                    if (raw.size < 4) throw ImageDecodeException("PNG: fdAT length ${raw.size}")
+                    if (pending == null) throw ImageDecodeException("PNG: fdAT without a preceding fcTL")
+                    // First 4 bytes are the sequence number, the rest is IDAT-shaped data.
+                    pendingData.add(raw.copyOfRange(4, raw.size))
+                }
+            }
+        }
+
+        // Set by the first fault in an APNG chunk. The frames so far stay, and the rest of the
+        // animation is passed over (#284).
+        var animationEnded = false
+        while (!sawEnd) {
             chunk = readChunkHeader(r)
-            if (!wantAnimation && chunk.type in ANIMATION_CHUNKS) {
-                skipChunk(r, chunk)
+            if (chunk.type in ANIMATION_CHUNKS) {
+                if (!wantAnimation || animationEnded) {
+                    skipChunk(r, chunk)
+                    continue
+                }
+                // An fcTL opens the next frame. The default image is a whole frame, so any of the
+                // three chunks after it ends that one.
+                if (chunk.type == "fcTL" || pendingData.firstOrNull() === DEFAULT_IMAGE_MARKER) flushPending()
+                // The default image and maxFrames frames are complete, so the rest of the
+                // file is not wanted, not even this chunk.
+                if (chunk.type == "fcTL" && frames.size >= maxFrames && idat.isNotEmpty()) break
+                // A chunk cut off by the end of the file is a fault of the file, not of the animation.
+                val raw = r.bytes(chunk.length)
+                try {
+                    verifyCrc(r, chunk.type, raw)
+                    animationChunk(raw)
+                } catch (_: ImageDecodeException) {
+                    animationEnded = true
+                    pending = null
+                    pendingData = ArrayList()
+                }
                 continue
             }
             when (chunk.type) {
@@ -352,67 +441,6 @@ internal object PngDecoder {
                         else -> { trnsR = t.u16be(); trnsG = t.u16be(); trnsB = t.u16be() }
                     }
                 }
-                "acTL" -> {
-                    if (chunk.length != 8) throw ImageDecodeException("PNG: acTL length ${chunk.length}")
-                    val raw = r.bytes(8)
-                    verifyCrc(r, "acTL", raw)
-                    val a = ByteReader(raw)
-                    val n = a.u32be()
-                    // Keep the complete field used by deployed APNG writers.
-                    loopCount = a.u32be()
-                    if (n <= 0 || n > MAX_TOTAL_PIXELS) throw ImageDecodeException("PNG: acTL frame count $n")
-                    declaredFrames = n.toInt()
-                }
-                "fcTL" -> {
-                    flushPending()
-                    // The default image and maxFrames frames are complete, so the rest of the
-                    // file is not wanted, not even this chunk.
-                    if (frames.size >= maxFrames && idat.isNotEmpty()) {
-                        stoppedEarly = true
-                        break@parse
-                    }
-                    if (chunk.length != 26) throw ImageDecodeException("PNG: fcTL length ${chunk.length}")
-                    val raw = r.bytes(26)
-                    verifyCrc(r, "fcTL", raw)
-
-                    val f = ByteReader(raw)
-                    f.skip(4)                                  // sequence number: ordering is the chunk order
-                    val fw = f.u32be().toInt()
-                    val fh = f.u32be().toInt()
-                    val fx = f.u32be().toInt()
-                    val fy = f.u32be().toInt()
-                    val delayNum = f.u16be()
-                    val delayDen = f.u16be()
-                    val dispose = f.u8()
-                    val blend = f.u8()
-
-                    if (fw <= 0 || fh <= 0) throw ImageDecodeException("PNG: fcTL empty frame ${fw}x$fh")
-                    // Add in Long: an offset near Int.MAX_VALUE makes the Int sum wrap negative.
-                    if (fx < 0 || fy < 0 || fx.toLong() + fw > width || fy.toLong() + fh > height) {
-                        throw ImageDecodeException(
-                            "PNG: fcTL rect ${fw}x$fh at ($fx, $fy) leaves the ${width}x$height canvas",
-                        )
-                    }
-                    if (dispose > DISPOSE_PREVIOUS) throw ImageDecodeException("PNG: fcTL dispose_op $dispose")
-                    if (blend > BLEND_OVER) throw ImageDecodeException("PNG: fcTL blend_op $blend")
-
-                    // delay_den 0 means 100 (the field's documented default).
-                    val den = if (delayDen == 0) 100 else delayDen
-                    val millis = (delayNum.toLong() * 1000 / den).toInt()
-
-                    pending = PendingFrame(fw, fh, fx, fy, millis, dispose, blend)
-
-                    // An fcTL *before* IDAT means the default image is also frame 0.
-                    if (idat.isEmpty()) defaultImageIsFrame = true
-                }
-                "fdAT" -> {
-                    if (chunk.length < 4) throw ImageDecodeException("PNG: fdAT length ${chunk.length}")
-                    val raw = r.bytes(chunk.length)
-                    verifyCrc(r, "fdAT", raw)
-                    if (pending == null) throw ImageDecodeException("PNG: fdAT without a preceding fcTL")
-                    // First 4 bytes are the sequence number, the rest is IDAT-shaped data.
-                    pendingData.add(raw.copyOfRange(4, raw.size))
-                }
                 "IDAT" -> {
                     val raw = r.bytes(chunk.length)
                     verifyCrc(r, "IDAT", raw)
@@ -436,18 +464,13 @@ internal object PngDecoder {
         if (colorType == 3 && palette == null) throw ImageDecodeException("PNG: palette image without PLTE")
         if (idat.isEmpty()) throw ImageDecodeException("PNG: no IDAT data")
 
-        // Resolve the default-image placeholder now that IDAT is complete, and drop
-        // any frame that never received data (a truncated final fcTL).
-        val resolved = frames.mapNotNull { f ->
-            val parts = f.data.flatMap { part -> if (part === DEFAULT_IMAGE_MARKER) idat else listOf(part) }
-            if (parts.isEmpty()) null else Frame(
+        // Resolve the default-image placeholder now that IDAT is complete. A frame that never
+        // received data is a fault too, and so is one past the count that acTL declares.
+        val resolved = frames.takeWhile { it.data.isNotEmpty() }.take(if (declaredFrames > 0) declaredFrames else Int.MAX_VALUE).map { f ->
+            Frame(
                 f.width, f.height, f.xOffset, f.yOffset,
-                f.delayMillis, f.delayCentiseconds, f.disposeOp, f.blendOp, parts,
-            )
-        }
-        if (!stoppedEarly && declaredFrames > 0 && resolved.isNotEmpty() && resolved.size != declaredFrames) {
-            throw ImageDecodeException(
-                "APNG: acTL declares $declaredFrames frames, found ${resolved.size}",
+                f.delayMillis, f.delayCentiseconds, f.disposeOp, f.blendOp,
+                f.data.flatMap { part -> if (part === DEFAULT_IMAGE_MARKER) idat else listOf(part) },
             )
         }
 

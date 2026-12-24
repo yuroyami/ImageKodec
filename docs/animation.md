@@ -58,6 +58,11 @@ the same as for the calls that keep the frames. Play by the delays of the result
 opens with pictures no decoder can show corrects them only at its end. A file that is damaged after some
 frames has handed those out before the call throws.
 
+An APNG is the exception. A fault in one of its frames ends the animation there, as the APNG
+specification asks: a bad checksum, a rectangle outside the canvas or pixels that do not decompress.
+You get the frames before the fault, or the still image when there are none. A file that the end cuts
+off still throws, unless `maxFrames` stops before the cut.
+
 ## Play counts
 
 `KiteAnimation.loopCount` and `ImageInfo.loopCount` are a `Long` that counts total plays. GIF

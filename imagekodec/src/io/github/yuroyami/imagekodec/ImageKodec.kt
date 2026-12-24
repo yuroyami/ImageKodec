@@ -1999,6 +1999,10 @@ public object ImageKodec {
      * [decode] returns. The result keeps the file's delays and loop count, so it
      * plays as only those frames would.
      *
+     * A fault in the animation of an APNG does not fail it either. The result has the
+     * frames before the fault, or the still image when there are none, as the APNG
+     * specification asks, so it can hold fewer frames than [probe] counts (#284).
+     *
      * [cancellationCheck], when given, runs between frames of a multi-frame
      * decode and may throw to abandon work whose result no longer matters
      * (pass `{ coroutineContext.ensureActive() }` from a coroutine). A still in a
