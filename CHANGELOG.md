@@ -61,6 +61,8 @@ reviewable in the diff.
 
 ### Fixed
 
+- A JPEG 1 to 4 pixels wide with chroma halved across decodes to the colours of libjpeg, which repeats
+  such chroma samples. Before, colours were up to 69 levels away (#315).
 - `decode16` with a colour target decodes an 8-bit CMYK or YCCK JPEG once. Before, it ran the whole
   decode twice (#314).
 - A JPEG without Huffman tables, such as a Motion JPEG frame of a webcam, decodes with the example

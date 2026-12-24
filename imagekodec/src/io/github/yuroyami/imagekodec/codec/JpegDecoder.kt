@@ -2208,7 +2208,7 @@ internal object JpegDecoder {
      * [resampleRow] upsamples an 8-bit one: the same filters, at the samples' own precision.
      */
     private class WideResampler(val comp: Component, val hs: Int, val vs: Int, imgX: Int) {
-        val filtered = hs <= 2 && vs <= 2
+        val filtered = interpolates(comp, hs, vs)
         val wLores = (imgX + hs - 1) / hs
         var ystep = vs shr 1
         var ypos = 0
@@ -2369,6 +2369,13 @@ internal object JpegDecoder {
 
     private fun div4(x: Int) = (x shr 2) and 0xFF
     private fun div16(x: Int) = (x shr 4) and 0xFF
+
+    /**
+     * Whether a component that the frame samples [hs] by [vs] times below its largest is interpolated,
+     * not repeated. A row of one or two samples halved across is repeated, down as well: libjpeg's
+     * jinit_upsampler wants a downsampled_width above 2 for the triangle filter (#315).
+     */
+    private fun interpolates(comp: Component, hs: Int, vs: Int): Boolean = hs <= 2 && vs <= 2 && (hs == 1 || comp.x > 2)
 
     // stbi__resample per component
     /**
@@ -3098,7 +3105,7 @@ internal object JpegDecoder {
             val vs = j.vMax / comp.v
             Resampler(
                 comp, hs shr (scale - comp.scaleH), vs shr (scale - comp.scaleV), outX,
-                stride = comp.ws, rows = comp.ys, filtered = hs <= 2 && vs <= 2,
+                stride = comp.ws, rows = comp.ys, filtered = interpolates(comp, hs, vs),
             )
         }
         val arrays = arrayOfNulls<ByteArray>(4)
