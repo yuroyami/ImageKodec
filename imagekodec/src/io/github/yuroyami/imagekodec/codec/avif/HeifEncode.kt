@@ -12,6 +12,7 @@ import io.github.yuroyami.imagekodec.ImageMetadata
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
+import io.github.yuroyami.imagekodec.MotionPhoto
 import io.github.yuroyami.imagekodec.Orientation
 import io.github.yuroyami.imagekodec.UnsupportedImageException
 import io.github.yuroyami.imagekodec.codec.MetadataIo
@@ -345,7 +346,8 @@ internal object HeifEncode {
             }
             metadata.xmp?.let { xmp ->
                 // ISO/IEC 23008-12 A.3: XMP is a 'mime' item of content type application/rdf+xml.
-                heif.reference("cdsc", heif.addItem("mime", xmp.encodeToByteArray(), emptyList(), contentType = "application/rdf+xml"), intArrayOf(primary))
+                // The video a Motion Photo's packet promises is not written, so the promise is not either (#212).
+                heif.reference("cdsc", heif.addItem("mime", MotionPhoto.stillXmp(xmp).encodeToByteArray(), emptyList(), contentType = "application/rdf+xml"), intArrayOf(primary))
             }
         }
 

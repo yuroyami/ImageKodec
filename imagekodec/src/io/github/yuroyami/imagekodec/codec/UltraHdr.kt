@@ -5,6 +5,7 @@ import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.ImageMetadata
 import io.github.yuroyami.imagekodec.JpegEncoderKind
 import io.github.yuroyami.imagekodec.KiteBitmap
+import io.github.yuroyami.imagekodec.MotionPhoto
 import io.github.yuroyami.imagekodec.Orientation
 import io.github.yuroyami.imagekodec.internal.flate.ByteArrayBuilder
 import io.github.yuroyami.imagekodec.oriented
@@ -133,7 +134,7 @@ internal object UltraHdr {
      * [bitmap] with [metadata]: the main image, then the gain map unchanged after it when it
      * still covers [bitmap], with an MPF segment that points to it. A gain map of another aspect
      * ratio is left out together with the HDR fields of the XMP packet, so that no reader looks
-     * for a gain map that is not there.
+     * for a gain map that is not there. The fields that promise the video of a Motion Photo go too.
      */
     fun encode(bitmap: KiteBitmap, quality: Int, metadata: ImageMetadata, kind: JpegEncoderKind): ByteArray =
         encode(bitmap.width, bitmap.height, metadata, JpegEncoder.headerEnd(kind)) { JpegEncoder.encodeWith(bitmap, quality, it, kind) }
@@ -145,6 +146,7 @@ internal object UltraHdr {
     fun encode(width: Int, height: Int, metadata: ImageMetadata, segmentsAt: Int, write: (ByteArray) -> ByteArray): ByteArray {
         val gainMap = metadata.gainMap?.takeIf { covers(it, width, height) }
         val xmp = metadata.xmp?.let { if (gainMap != null) withDirectory(it, gainMap.jpeg.size) else withoutHdr(it) }
+            ?.let { MotionPhoto.stillXmp(it) }
         val head = ByteArrayBuilder(256)
         head.append(MetadataIo.jpegSegments(ImageMetadata(metadata.exif, xmp, metadata.icc)))
         if (gainMap == null) return write(head.toByteArray())

@@ -329,7 +329,7 @@ val bmp = ImageKodec.encodeBmp(upright, BmpEncodeOptions(), kept)    // ICC only
 | GIF | none | `XMP DataXMP` extension | `ICCRGBG1` `012` extension |
 | BMP | none | none | BITMAPV5HEADER, `PROFILE_EMBEDDED` |
 
-- Every format but TIFF and JPEG XR stores the blocks whole, and `readMetadata` gives back each byte for byte.
+- Every format but TIFF and JPEG XR stores the blocks whole, and `readMetadata` gives back each byte for byte. One exception: JPEG, HEIC and AVIF leave out the XMP fields that promise the video of a Motion Photo, since an encoder writes no video (#212).
 - A TIFF or JPEG XR file has no place for an EXIF block as such. Its descriptive tags (make, model, dates, orientation, and in a TIFF the resolution) join the file's directory, and its EXIF, GPS and Interoperability directories are copied after it, little endian, at new offsets. `readMetadata` builds a block again from the same directories, so a block read back from such a file returns byte for byte the next time through. The thumbnail directory (IFD1) is left out, and a maker note that holds offsets of its own points to the wrong place once moved, as after any editor that moves it.
 - `readMetadata` gives a TIFF or JPEG XR file an EXIF block only when the file points to an EXIF or GPS directory; the tags of a plain scan are not EXIF.
 - JPEG writes an EXIF block or an XMP packet only when it fits one segment, about 64 KB. A profile of any size up to 255 segments goes in.

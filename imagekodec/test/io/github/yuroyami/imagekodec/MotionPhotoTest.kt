@@ -31,7 +31,7 @@ class MotionPhotoTest {
     @Test
     fun a_google_motion_photo_loses_its_video_and_keeps_its_pixels() {
         val clip = video(5000)
-        val still = ImageKodec.encodeJpeg(bitmap, 90, ImageMetadata(xmp = googleXmp(clip.size)))
+        val still = withXmp(ImageKodec.encodeJpeg(bitmap, 90), googleXmp(clip.size))
         val photo = still + clip
         val info = assertNotNull(ImageKodec.motionPhoto(photo))
         assertEquals(MotionPhotoInfo.Format.GOOGLE_MOTION_PHOTO, info.format)
@@ -48,19 +48,10 @@ class MotionPhotoTest {
         assertTrue("Item:Semantic=\"Primary\"" in xmp)
     }
 
-    /** [jpeg] with an APP1 XMP segment holding [xmp] right after its SOI. */
-    private fun withXmp(jpeg: ByteArray, xmp: String): ByteArray {
-        val body = "http://ns.adobe.com/xap/1.0/\u0000".encodeToByteArray() + xmp.encodeToByteArray()
-        val length = body.size + 2
-        return jpeg.copyOfRange(0, 2) + byteArrayOf(0xFF.toByte(), 0xE1.toByte(), (length ushr 8).toByte(), length.toByte()) + body +
-            jpeg.copyOfRange(2, jpeg.size)
-    }
-
     @Test
     fun a_gain_map_and_its_bytes_stay() {
         val clip = video(3000)
         val gainMap = ImageKodec.encodeJpeg(KiteBitmap(4, 4, IntArray(16) { 0xFF808080.toInt() }), 80)
-        // Spliced by hand: an encode with no gain map leaves out the directory item that names one (#130).
         val still = withXmp(ImageKodec.encodeJpeg(bitmap, 90), googleXmp(clip.size, gainMap.size))
         val cut = ImageKodec.removeMotion(still + gainMap + clip)
         val xmp = assertNotNull(ImageKodec.readMetadata(cut).xmp)
@@ -74,7 +65,7 @@ class MotionPhotoTest {
         val xmp = """<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">""" +
             """<rdf:Description xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" GCamera:MicroVideo="1" GCamera:MicroVideoVersion="1" """ +
             """GCamera:MicroVideoOffset="${clip.size}" GCamera:MicroVideoPresentationTimestampUs="0"/></rdf:RDF></x:xmpmeta>"""
-        val photo = ImageKodec.encodeJpeg(bitmap, 90, ImageMetadata(xmp = xmp)) + clip
+        val photo = withXmp(ImageKodec.encodeJpeg(bitmap, 90), xmp) + clip
         assertEquals(MotionPhotoInfo.Format.GOOGLE_MICRO_VIDEO, ImageKodec.motionPhoto(photo)?.format)
         val cut = ImageKodec.removeMotion(photo)
         assertFalse("MicroVideo" in ImageKodec.readMetadata(cut).xmp.orEmpty())
@@ -90,6 +81,60 @@ class MotionPhotoTest {
         assertEquals(MotionPhotoInfo.Format.SAMSUNG, info.format)
         assertEquals(clip.size, info.videoLength)
         assertContentEquals(still, ImageKodec.removeMotion(photo))
+    }
+
+    @Test
+    fun a_photo_saved_again_promises_no_video() {
+        val large = KiteBitmap(200, 150, IntArray(200 * 150) { 0xFF000000.toInt() or (it * 40503 and 0xFFFFFF) })
+        val photo = withXmp(ImageKodec.encodeJpeg(large, 90), googleXmp(3000)) + video(3000)
+        val metadata = ImageKodec.readMetadata(photo)
+        val files = listOf(
+            ImageKodec.encodeJpeg(large, 85, metadata),
+            ImageKodec.encodeJpeg(large, JpegEncodeOptions(quality = 85), metadata),
+            ImageKodec.encodeAvif(bitmap, HeifEncodeOptions(quality = 60), metadata),
+        )
+        for (file in files) {
+            assertNull(ImageKodec.motionPhoto(file))
+            assertContentEquals(file, ImageKodec.removeMotion(file))
+            val xmp = assertNotNull(ImageKodec.readMetadata(file).xmp)
+            assertFalse("MotionPhoto=\"1\"" in xmp, xmp)
+            assertFalse("Semantic=\"MotionPhoto\"" in xmp, xmp)
+            assertTrue("Item:Semantic=\"Primary\"" in xmp, xmp)
+        }
+    }
+
+    @Test
+    fun an_item_of_the_directory_written_as_elements_goes_too() {
+        val item = """<rdf:li rdf:parseType="Resource"><Container:Item rdf:parseType="Resource"><Item:Semantic>MotionPhoto</Item:Semantic>""" +
+            """<Item:Length>700</Item:Length></Container:Item></rdf:li>"""
+        val xmp = googleXmp(700).replace(Regex("""<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="video/mp4".*?</rdf:li>"""), item)
+        val photo = withXmp(ImageKodec.encodeJpeg(bitmap, 90), xmp) + video(700)
+        assertEquals(700, ImageKodec.motionPhoto(photo)?.videoLength)
+        assertFalse("Semantic>MotionPhoto" in assertNotNull(ImageKodec.readMetadata(ImageKodec.removeMotion(photo)).xmp))
+    }
+
+    @Test
+    fun xmp_that_names_a_video_where_none_starts_is_not_believed() {
+        val jpeg = ImageKodec.encodeJpeg(bitmap, 90)
+        val micro = """<rdf:Description xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" GCamera:MicroVideo="1" GCamera:MicroVideoOffset="%"/>"""
+        for (length in listOf(1, 7, 300, 1000, Int.MAX_VALUE)) for (xmp in listOf(googleXmp(length), micro.replace("%", "$length"))) {
+            // An editor kept the packet and wrote no video, or another trailer.
+            for (file in listOf(withXmp(jpeg, xmp), withXmp(jpeg, xmp) + ByteArray(300))) {
+                assertNull(ImageKodec.motionPhoto(file), "length $length")
+                assertContentEquals(file, ImageKodec.removeMotion(file))
+            }
+        }
+        // The length of the whole file.
+        var file = withXmp(jpeg, googleXmp(1000))
+        file = withXmp(jpeg, googleXmp(file.size))
+        assertNull(ImageKodec.motionPhoto(file))
+        assertContentEquals(file, ImageKodec.removeMotion(file))
+        // A video that would start inside the photo.
+        val inside = withXmp(jpeg, googleXmp(1000) + "0000ftyp" + " ".repeat(1200))
+        val at = (0..inside.size - 4).first { inside.copyOfRange(it, it + 4).contentEquals("ftyp".encodeToByteArray()) }
+        val lying = withXmp(jpeg, googleXmp(inside.size - at + 4) + "0000ftyp" + " ".repeat(1200))
+        assertEquals(inside.size, lying.size)
+        assertNull(ImageKodec.motionPhoto(lying))
     }
 
     @Test

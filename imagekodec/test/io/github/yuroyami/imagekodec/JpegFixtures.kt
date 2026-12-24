@@ -44,6 +44,17 @@ internal fun nonInterleavedJpeg(width: Int, height: Int, factors: List<Int>, qua
     return out + byteArrayOf(0xFF.toByte(), 0xD9.toByte())
 }
 
+/**
+ * [jpeg] with an APP1 XMP segment holding [xmp] right after its SOI, as a camera writes it. An encoder
+ * leaves out the fields that name a video, since it writes none (#212).
+ */
+internal fun withXmp(jpeg: ByteArray, xmp: String): ByteArray {
+    val body = "http://ns.adobe.com/xap/1.0/\u0000".encodeToByteArray() + xmp.encodeToByteArray()
+    val length = body.size + 2
+    return jpeg.copyOfRange(0, 2) + byteArrayOf(0xFF.toByte(), 0xE1.toByte(), (length ushr 8).toByte(), length.toByte()) + body +
+        jpeg.copyOfRange(2, jpeg.size)
+}
+
 /** [jpeg] without its segments of type [marker] before the first scan: 0xC4 gives a Motion JPEG frame (#210). */
 internal fun withoutSegments(jpeg: ByteArray, marker: Int): ByteArray {
     var out = jpeg.copyOf(2)

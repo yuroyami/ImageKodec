@@ -81,7 +81,7 @@ class HeifMotionPhotoTest {
             """<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary"/></rdf:li>""" +
             """<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="video/mp4" Item:Semantic="MotionPhoto" Item:Length="${video.size}"/></rdf:li>""" +
             """</rdf:Seq></Container:Directory></rdf:Description></rdf:RDF></x:xmpmeta>"""
-        val photo = ImageKodec.encodeJpeg(KiteBitmap(8, 8, IntArray(64) { 0xFF808080.toInt() }), 90, ImageMetadata(xmp = jpegXmp))
+        val photo = withXmp(ImageKodec.encodeJpeg(KiteBitmap(8, 8, IntArray(64) { 0xFF808080.toInt() }), 90), jpegXmp)
         val file = photo + video
         val info = assertNotNull(ImageKodec.motionPhoto(file))
         assertEquals(photo.size, info.videoOffset)

@@ -1228,7 +1228,8 @@ public object ImageKodec {
      *
      * A [ImageMetadata.gainMap] goes unchanged after the image, with an MPF segment and an XMP
      * directory that point to it, when [bitmap] has its aspect ratio; otherwise it is left out
-     * together with the `hdrgm` fields of the XMP packet (#130).
+     * together with the `hdrgm` fields of the XMP packet (#130). The XMP fields that promise the video
+     * of a Motion Photo are left out too, since no video is written (#212).
      *
      * @throws IllegalArgumentException as [encodeJpeg] does
      */
@@ -1380,7 +1381,8 @@ public object ImageKodec {
      * [HeifEncodeOptions.orientation] writes `irot` and `imir`.
      *
      * [metadata] adds its ICC profile as a `colr` `prof` property, its EXIF block as an `Exif` item and
-     * its XMP packet as a `mime` item, which [readMetadata] reads back; a gain map is not written.
+     * its XMP packet as a `mime` item, which [readMetadata] reads back; a gain map is not written, and
+     * the XMP fields that promise the video of a Motion Photo are left out (#212).
      * [cancellationCheck] runs at least once a tile and once a row of coding blocks, and what it throws
      * comes out of this call as it is.
      *
@@ -1621,8 +1623,9 @@ public object ImageKodec {
      * the video in XMP, with `Camera:MotionPhoto` and a `Container:Directory` item of semantic
      * `MotionPhoto` and its `Item:Length`, or with the older `Camera:MicroVideo` and
      * `Camera:MicroVideoOffset`, under whatever prefixes the XMP binds to their namespaces. A
-     * Samsung file puts it after a `MotionPhoto_Data` marker. A HEIC or AVIF file keeps it in its
-     * top-level `mpvd` box, with `Camera:MotionPhoto` 1 in its XMP (#155).
+     * Samsung file puts it after a `MotionPhoto_Data` marker. XMP that names a video where no `ftyp`
+     * box starts, as an editor that saves the photo alone can leave it, gives null (#212). A HEIC or
+     * AVIF file keeps it in its top-level `mpvd` box, with `Camera:MotionPhoto` 1 in its XMP (#155).
      */
     public fun motionPhoto(data: ByteArray): MotionPhotoInfo? = MotionPhoto.find(data)
 
