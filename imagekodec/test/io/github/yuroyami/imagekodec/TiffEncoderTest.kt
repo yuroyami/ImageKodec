@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.codec.TiffDecoder
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -72,5 +73,22 @@ class TiffEncoderTest {
         )
         val data = ImageKodec.encodeTiff16(pages)
         for ((i, page) in pages.withIndex()) assertContentEquals(page.samples, ImageKodec.decode16(data, page = i).samples, "16-bit page $i")
+    }
+
+    @Test
+    fun pageNumbersAreLeftOutWhenTheyDoNotFitTheirTag() {
+        // PageNumber (297) holds the page and the total as two SHORTs, so 65,535 pages are the most it can number (#318).
+        val dot = KiteBitmap(1, 1, intArrayOf(gray(90)))
+        for (n in listOf(65535, 65536, 65537)) {
+            val data = ImageKodec.encodeTiff(List(n) { dot }, TiffEncodeOptions(TiffCompression.None))
+            fun u16(at: Int) = (data[at].toInt() and 0xFF) or ((data[at + 1].toInt() and 0xFF) shl 8)
+            val chain = TiffDecoder.pages(data)
+            assertEquals(n, chain.size)
+            for (page in listOf(0, 1, n - 1)) {
+                val entry = (0 until u16(chain[page])).map { chain[page] + 2 + it * 12 }.find { u16(it) == 297 }
+                assertEquals(if (n == 65535) listOf(page, n) else null, entry?.let { listOf(u16(it + 8), u16(it + 10)) }, "page $page of $n")
+            }
+            assertEquals(dot.argb[0], ImageKodec.decodePage(data, n - 1).argb[0])
+        }
     }
 }

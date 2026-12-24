@@ -999,7 +999,8 @@ public object ImageKodec {
 
     /**
      * Encode [pages] as one multi-page TIFF, a directory a page in order, each written as
-     * [encodeTiff] writes a single bitmap and marked with its page number.
+     * [encodeTiff] writes a single bitmap and marked with its page number, which a file of more
+     * than 65,535 pages leaves out because the tag cannot hold it.
      * [probe] reports their count as `pageCount`, and [decodePage] reads each back.
      *
      * @throws IllegalArgumentException if [pages] is empty

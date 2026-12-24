@@ -132,6 +132,8 @@ reviewable in the diff.
   and stray bytes between segments no longer throw. Blocks that are not in the file are mid-gray in a
   baseline file, softer in a progressive one, and in drifting colours in a sequential file with
   arithmetic coding. `repackJpeg` still leaves a file without its end marker unchanged (#209).
+- `encodeTiff` and `encodeTiff16` leave the page numbers out of a TIFF of more than 65,535 pages. The
+  tag holds 16-bit numbers, so before, such a file had wrong ones (#318).
 - A compressed TIFF without StripByteCounts or TileByteCounts decodes: each strip runs to the start of
   the next one, and the last to the end of the file. A count of 0 for the only strip means the same.
   Before, only uncompressed files and old-style JPEG did without the counts (#262).

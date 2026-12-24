@@ -426,7 +426,8 @@ internal object TiffEncoder {
             if (options.compression == TiffCompression.CcittG3) entry(292, LONG, 1, 0)
             if (options.compression == TiffCompression.CcittG4) entry(293, LONG, 1, 0)
             entry(296, SHORT, 1, 2)
-            if (pages.size > 1) entry(297, SHORT, 2, index or (pages.size shl 16))
+            // PageNumber holds the page and the total as two SHORTs, so past 65,535 pages it has no form.
+            if (pages.size in 2..0xFFFF) entry(297, SHORT, 2, index or (pages.size shl 16))
             if (predict) entry(317, SHORT, 1, 2)
             if (layout.tiled) {
                 entry(322, LONG, 1, layout.blockWidth)
