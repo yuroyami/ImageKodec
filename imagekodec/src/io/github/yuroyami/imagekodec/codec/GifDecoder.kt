@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec.codec
 import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.keptPixels
+import io.github.yuroyami.imagekodec.internal.kept
 import io.github.yuroyami.imagekodec.internal.ofCanvas
 import io.github.yuroyami.archivekodec.ArchiveException
 import io.github.yuroyami.archivekodec.codec.lzw.Lzw
@@ -149,10 +150,12 @@ internal object GifDecoder {
                     }
 
                     frames.add(
-                        KiteFrame(
-                            bitmap = frameHook.ofCanvas(width, height, canvas),
-                            delayMillis = if (delayCs <= 1) 100 else delayCs * 10,
-                            delayRawCentiseconds = delayCs,
+                        frameHook.kept(
+                            KiteFrame(
+                                bitmap = frameHook.ofCanvas(width, height, canvas),
+                                delayMillis = if (delayCs <= 1) 100 else delayCs * 10,
+                                delayRawCentiseconds = delayCs,
+                            ),
                         ),
                     )
                     if (frames.size == maxFrames) return KiteAnimation(width, height, frames, loopCount)

@@ -49,3 +49,19 @@ public class KiteAnimation @Throws(IllegalArgumentException::class) public const
     public val durationMillis: Int
         get() = frames.sumOf { it.delayMillis.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }
+
+/**
+ * What `ImageKodec.decodeAnimationFrames` returns after it has handed out every frame: the size of
+ * the frames, how long each stays, in the order they came, and the [loopCount] of [KiteAnimation].
+ */
+public class KiteAnimationTiming internal constructor(
+    public val width: Int,
+    public val height: Int,
+    public val delaysMillis: List<Int>,
+    public val loopCount: Long,
+) {
+    internal constructor(animation: KiteAnimation) :
+        this(animation.width, animation.height, animation.frames.map { it.delayMillis }, animation.loopCount)
+
+    public val frameCount: Int get() = delaysMillis.size
+}

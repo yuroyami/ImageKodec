@@ -1957,6 +1957,16 @@ public object ImageKodec {
         maxFrames: Int = Int.MAX_VALUE,
         colorTarget: ColorTarget = ColorTarget.Source,
         cancellationCheck: (() -> Unit)? = null,
+    ): KiteAnimation = wholeFrames(data, applyOrientation, maxFrames, colorTarget, cancellationCheck, null)
+
+    /** The frames of [data] at their own size. With a [sink], each frame goes there and the result has only its delays. */
+    private fun wholeFrames(
+        data: ByteArray,
+        applyOrientation: Boolean,
+        maxFrames: Int,
+        colorTarget: ColorTarget,
+        cancellationCheck: (() -> Unit)?,
+        sink: ((KiteFrame) -> Unit)?,
     ): KiteAnimation {
         require(maxFrames >= 1) { "maxFrames must be at least 1, was $maxFrames" }
         val format = detect(data)
@@ -1975,13 +1985,14 @@ public object ImageKodec {
                 frames = listOf(KiteFrame(single, delayMillis = 0, delayRawCentiseconds = 0)),
                 loopCount = 1,
             ).let { if (applyOrientation) it.oriented(probeOrNull(data)?.orientation ?: Orientation.Normal) else it }
+                .also { if (sink != null) it.frames.forEach(sink) }
         }
         val info = probeOrNull(data)
         if (format == ImageFormat.GIF && info != null) checkGifFrames(data, info, maxFrames, info.width, info.height)
         val orientation = if (applyOrientation) info?.orientation ?: Orientation.Normal else Orientation.Normal
         val converter = conversion(data, 0, colorTarget)?.converter
         // Colour and orientation apply to each frame as it decodes, so no second set of frames exists.
-        val hook = if (converter == null && orientation == Orientation.Normal) null else FrameHook { frame ->
+        val hook = if (converter == null && orientation == Orientation.Normal && sink == null) null else FrameHook(sink = sink) { frame ->
             (converter?.let { applied(it, frame) } ?: frame).oriented(orientation)
         }
         val decoded = frames(format!!, data, maxFrames, cancellationCheck, hook)
@@ -2037,10 +2048,74 @@ public object ImageKodec {
         maxFrames: Int = Int.MAX_VALUE,
         colorTarget: ColorTarget = ColorTarget.Source,
         cancellationCheck: (() -> Unit)? = null,
+    ): KiteAnimation = downscaledFrames(data, width, height, applyOrientation, maxFrames, colorTarget, cancellationCheck, null)
+
+    /**
+     * Decode [data] as [decodeAnimation] does, but hand each frame to [onFrame] as soon as it is ready
+     * instead of keeping it (#200). A caller that converts each frame and lets it go never holds the
+     * decoded frames together.
+     *
+     * The frames come in playing order, finished as [decodeAnimation] gives them. The result holds every
+     * delay and the loop count, which some files state only at their end. One kind of file corrects its
+     * delays there: a HEIC sequence that opens with pictures no decoder can show. Play by the delays of
+     * the result.
+     *
+     * The memory limit counts the frames as if this function kept them, so a caller that does keep them
+     * stays within it. A file that fails after some frames has handed those out already. What [onFrame]
+     * throws stops the decode and reaches the caller.
+     *
+     * @throws IllegalArgumentException if [maxFrames] is less than 1
+     */
+    @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    public fun decodeAnimationFrames(
+        data: ByteArray,
+        applyOrientation: Boolean = false,
+        maxFrames: Int = Int.MAX_VALUE,
+        colorTarget: ColorTarget = ColorTarget.Source,
+        cancellationCheck: (() -> Unit)? = null,
+        onFrame: (KiteFrame) -> Unit,
+    ): KiteAnimationTiming =
+        KiteAnimationTiming(wholeFrames(data, applyOrientation, maxFrames, colorTarget, cancellationCheck, onFrame))
+
+    /**
+     * Decode [data] as [decodeAnimationDownscaledTo] does, but hand each frame to [onFrame] as soon as it
+     * is scaled, as the other [decodeAnimationFrames] does. An image that does not scale frame by frame
+     * decodes in full first.
+     *
+     * @throws IllegalArgumentException if [maxFrames] is less than 1, or if [width] or [height] is
+     *   not positive or is larger than the animation
+     */
+    @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    public fun decodeAnimationFrames(
+        data: ByteArray,
+        width: Int,
+        height: Int,
+        applyOrientation: Boolean = false,
+        maxFrames: Int = Int.MAX_VALUE,
+        colorTarget: ColorTarget = ColorTarget.Source,
+        cancellationCheck: (() -> Unit)? = null,
+        onFrame: (KiteFrame) -> Unit,
+    ): KiteAnimationTiming =
+        KiteAnimationTiming(downscaledFrames(data, width, height, applyOrientation, maxFrames, colorTarget, cancellationCheck, onFrame))
+
+    /** The frames of [data] at [width] by [height]. With a [sink], each frame goes there and the result has only its delays. */
+    private fun downscaledFrames(
+        data: ByteArray,
+        width: Int,
+        height: Int,
+        applyOrientation: Boolean,
+        maxFrames: Int,
+        colorTarget: ColorTarget,
+        cancellationCheck: (() -> Unit)?,
+        sink: ((KiteFrame) -> Unit)?,
     ): KiteAnimation {
         require(maxFrames >= 1) { "maxFrames must be at least 1, was $maxFrames" }
         require(width >= 1 && height >= 1) { "downscale target must be positive: ${width}x$height" }
-        fun inFull() = decodeAnimation(data, applyOrientation, maxFrames, colorTarget, cancellationCheck).downscaledTo(width, height)
+        fun inFull(): KiteAnimation {
+            val whole = decodeAnimation(data, applyOrientation, maxFrames, colorTarget, cancellationCheck).downscaledTo(width, height)
+            if (sink != null) whole.frames.forEach(sink)
+            return whole
+        }
 
         val format = detect(data)
         val info = probeOrNull(data)
@@ -2055,8 +2130,9 @@ public object ImageKodec {
         if (storedWidth > info.width || storedHeight > info.height) return inFull()
         if (format == ImageFormat.GIF) checkGifFrames(data, info, maxFrames, storedWidth, storedHeight)
         val converter = conversion(data, 0, colorTarget)?.converter
-        val hook = FrameHook(storedWidth, storedHeight) { frame ->
-            // A canvas other than the header's would scale to other pixels than the full path.
+        val hook = FrameHook(storedWidth, storedHeight, sink) { frame ->
+            // A canvas other than the header's would scale to other pixels than the full path. Every frame of
+            // a decode has the same canvas, so this stops before the first one reaches the sink.
             if (frame.width != info.width || frame.height != info.height) throw CanvasMismatch()
             val converted = converter?.let { applied(it, frame) } ?: frame
             converted.downscaledTo(storedWidth, storedHeight).oriented(orientation)

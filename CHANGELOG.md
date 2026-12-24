@@ -22,6 +22,9 @@ reviewable in the diff.
 - `HeifCodec.open(configuration, check)` and `HeifPictureCheck`, in the experimental HEIF codec
   interface. A codec session reports each picture before it decodes it, so that the core can refuse
   a picture larger than the first one. The default ignores the check (#199).
+- `ImageKodec.decodeAnimationFrames` hands each frame of an animation to a callback instead of keeping
+  it, at full size or scaled, and returns a `KiteAnimationTiming` with the delays and the loop count
+  (#200).
 - `KiteImageDecoder.Factory(maxParallelism = ...)` sets how many images one factory decodes at the
   same time. Code compiled against an earlier version must be recompiled (#221).
 

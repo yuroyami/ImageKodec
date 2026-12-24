@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec.codec
 import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.keptPixels
+import io.github.yuroyami.imagekodec.internal.kept
 import io.github.yuroyami.imagekodec.internal.ofCanvas
 import io.github.yuroyami.imagekodec.internal.ofFresh
 import io.github.yuroyami.imagekodec.ImageDecodeException
@@ -49,7 +50,7 @@ internal object WebpDecoder {
             return KiteAnimation(
                 width = still.width,
                 height = still.height,
-                frames = listOf(KiteFrame(frameHook.ofFresh(still), delayMillis = 0, delayRawCentiseconds = 0)),
+                frames = listOf(frameHook.kept(KiteFrame(frameHook.ofFresh(still), delayMillis = 0, delayRawCentiseconds = 0))),
                 loopCount = 1,
             )
         }
@@ -84,10 +85,12 @@ internal object WebpDecoder {
             // Duration 0 means "as fast as possible"; clamp it the way browsers do.
             val millis = if (frame.durationMillis <= 10) 100 else frame.durationMillis
             out.add(
-                KiteFrame(
-                    bitmap = frameHook.ofCanvas(w, h, canvas),
-                    delayMillis = millis,
-                    delayRawCentiseconds = (frame.durationMillis + 5) / 10,
+                frameHook.kept(
+                    KiteFrame(
+                        bitmap = frameHook.ofCanvas(w, h, canvas),
+                        delayMillis = millis,
+                        delayRawCentiseconds = (frame.durationMillis + 5) / 10,
+                    ),
                 ),
             )
 

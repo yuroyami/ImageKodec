@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec.codec.avif
 import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.keptPixels
+import io.github.yuroyami.imagekodec.internal.kept
 import io.github.yuroyami.imagekodec.internal.ofFresh
 import io.github.yuroyami.imagekodec.AuxiliaryImage
 import io.github.yuroyami.imagekodec.BandScaler
@@ -230,7 +231,7 @@ internal object AvifDecoder {
         if (track == null) {
             // A still checks as decode does, once a row of superblocks of each picture it is made of (#170).
             val still = frameHook.ofFresh(render(p, wide = false, cancellationCheck).bitmap)
-            return KiteAnimation(still.width, still.height, listOf(KiteFrame(still, delayMillis = 0, delayRawCentiseconds = 0)), loopCount = 1)
+            return KiteAnimation(still.width, still.height, listOf(frameHook.kept(KiteFrame(still, delayMillis = 0, delayRawCentiseconds = 0))), loopCount = 1)
         }
         p.unsupported?.let { throw UnsupportedImageException(it) }
         val c = p.c
@@ -244,6 +245,17 @@ internal object AvifDecoder {
         val check = PictureCheck(guard, p.width, p.height)
         val color = TrackReader(c, track, cancellationCheck, check)
         val alpha = p.alphaTrack?.let { TrackReader(c, it, cancellationCheck, check) }
+        val timescale = if (track.timescale > 0) track.timescale else 1L
+        fun timed(bitmap: KiteBitmap, index: Int): KiteFrame {
+            val duration = track.presentedDuration(index)
+            val millis = ((duration * 1000 + timescale / 2) / timescale).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            return KiteFrame(
+                bitmap,
+                // A duration of 0 means as fast as possible; clamp it as browsers do.
+                delayMillis = if (millis <= 10) 100 else millis,
+                delayRawCentiseconds = ((duration * 100 + timescale / 2) / timescale).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            )
+        }
         val bitmaps = ArrayList<KiteBitmap>(count)
         var skipped = 0
         for (rank in 0 until count) {
@@ -265,19 +277,11 @@ internal object AvifDecoder {
             var bitmap = convert(colorPlanes, alphaPlanes, p.premultiplied, p.cicp ?: AvifCicp(2, 2, 2, colorPlanes.fullRange), wide = false).bitmap
             if (bitmap.width != p.width || bitmap.height != p.height) bitmap = resampled(bitmap, p.width, p.height)
             p.crop?.let { bitmap = cropped(bitmap, it) }
-            bitmaps += frameHook.ofFresh(bitmap)
+            // Pictures dropped at the start show only at the end of the stream, so a sink gets the delays of a
+            // stream that drops none, and the result below has the final ones.
+            bitmaps += frameHook.kept(timed(frameHook.ofFresh(bitmap), rank)).bitmap
         }
-        val timescale = if (track.timescale > 0) track.timescale else 1L
-        val frames = bitmaps.mapIndexed { rank, bitmap ->
-            val duration = track.presentedDuration(rank + skipped)
-            val millis = ((duration * 1000 + timescale / 2) / timescale).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            KiteFrame(
-                bitmap,
-                // A duration of 0 means as fast as possible; clamp it as browsers do.
-                delayMillis = if (millis <= 10) 100 else millis,
-                delayRawCentiseconds = ((duration * 100 + timescale / 2) / timescale).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            )
-        }
+        val frames = bitmaps.mapIndexed { rank, bitmap -> timed(bitmap, rank + skipped) }
         return KiteAnimation(width, height, frames, p.loopCount)
     }
 

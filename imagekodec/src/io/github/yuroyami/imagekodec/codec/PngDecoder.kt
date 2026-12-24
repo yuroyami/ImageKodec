@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec.codec
 import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.keptPixels
+import io.github.yuroyami.imagekodec.internal.kept
 import io.github.yuroyami.imagekodec.internal.ofCanvas
 import io.github.yuroyami.imagekodec.internal.ofFresh
 import io.github.yuroyami.archivekodec.ArchiveException
@@ -134,7 +135,7 @@ internal object PngDecoder {
             return KiteAnimation(
                 width = png.width,
                 height = png.height,
-                frames = listOf(KiteFrame(frameHook.ofFresh(still), delayMillis = 0, delayRawCentiseconds = 0)),
+                frames = listOf(frameHook.kept(KiteFrame(frameHook.ofFresh(still), delayMillis = 0, delayRawCentiseconds = 0))),
                 loopCount = 1,
             )
         }
@@ -157,10 +158,12 @@ internal object PngDecoder {
             blit(canvas, png.width, pixels, frame)
 
             out.add(
-                KiteFrame(
-                    bitmap = frameHook.ofCanvas(png.width, png.height, canvas),
-                    delayMillis = frame.delayMillis,
-                    delayRawCentiseconds = frame.delayCentiseconds,
+                frameHook.kept(
+                    KiteFrame(
+                        bitmap = frameHook.ofCanvas(png.width, png.height, canvas),
+                        delayMillis = frame.delayMillis,
+                        delayRawCentiseconds = frame.delayCentiseconds,
+                    ),
                 ),
             )
 

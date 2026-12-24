@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec.codec.jxl
 import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.keptPixels
+import io.github.yuroyami.imagekodec.internal.kept
 import io.github.yuroyami.imagekodec.internal.ofFresh
 import io.github.yuroyami.imagekodec.ColorProfile
 import io.github.yuroyami.imagekodec.ImageDecodeException
@@ -247,7 +248,8 @@ internal object JxlDecoder {
                 millis = if (stored <= 10) 100 else stored
                 centiseconds = (stored + 5) / 10
             }
-            out.add(KiteFrame(frameHook.ofFresh(if (blackChannel(h) >= 0) cmyk(s, color, extra) else toBitmap(h, color, extra)), millis, centiseconds))
+            val bitmap = frameHook.ofFresh(if (blackChannel(h) >= 0) cmyk(s, color, extra) else toBitmap(h, color, extra))
+            out.add(frameHook.kept(KiteFrame(bitmap, millis, centiseconds)))
             if (out.size < count) cancellationCheck?.invoke()
             // The count is of the frames whose headers are there. A file cut before its last frame fails on the next one.
             out.size < maxFrames

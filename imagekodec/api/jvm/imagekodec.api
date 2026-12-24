@@ -315,6 +315,10 @@ public final class io/github/yuroyami/imagekodec/ImageKodec {
 	public static synthetic fun decodeAnimation$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteAnimation;
 	public final fun decodeAnimationDownscaledTo ([BIIZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteAnimation;
 	public static synthetic fun decodeAnimationDownscaledTo$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BIIZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteAnimation;
+	public final fun decodeAnimationFrames ([BIIZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public final fun decodeAnimationFrames ([BZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public static synthetic fun decodeAnimationFrames$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BIIZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public static synthetic fun decodeAnimationFrames$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
 	public final fun decodeAuxiliaryImage ([BILkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
 	public static synthetic fun decodeAuxiliaryImage$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BILkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
 	public final fun decodeDownscaledTo ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
@@ -644,6 +648,14 @@ public final class io/github/yuroyami/imagekodec/KiteAnimation {
 	public final fun getLoopCount ()J
 	public final fun getWidth ()I
 	public final fun isAnimated ()Z
+}
+
+public final class io/github/yuroyami/imagekodec/KiteAnimationTiming {
+	public final fun getDelaysMillis ()Ljava/util/List;
+	public final fun getFrameCount ()I
+	public final fun getHeight ()I
+	public final fun getLoopCount ()J
+	public final fun getWidth ()I
 }
 
 public final class io/github/yuroyami/imagekodec/KiteBitmap {

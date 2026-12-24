@@ -41,6 +41,23 @@ val context = currentCoroutineContext()
 val frames = ImageKodec.decodeAnimation(bytes) { context.ensureActive() }
 ```
 
+## Take the frames one at a time
+
+`decodeAnimation` keeps every decoded frame until it returns. An app that converts each frame to its own
+bitmap type then holds both sets. `decodeAnimationFrames` hands each frame to a callback instead and
+keeps none of them:
+
+```kotlin
+val bitmaps = ArrayList<PlatformBitmap>()
+val timing = ImageKodec.decodeAnimationFrames(bytes) { frame -> bitmaps += convert(frame.bitmap) }
+play(bitmaps, timing.delaysMillis, timing.loopCount)
+```
+
+Give it a `width` and a `height` to get the frames of `decodeAnimationDownscaledTo`. The frame limits are
+the same as for the calls that keep the frames. Play by the delays of the result: a HEIC sequence that
+opens with pictures no decoder can show corrects them only at its end. A file that is damaged after some
+frames has handed those out before the call throws.
+
 ## Play counts
 
 `KiteAnimation.loopCount` and `ImageInfo.loopCount` are a `Long` that counts total plays. GIF

@@ -840,6 +840,19 @@ final class io.github.yuroyami.imagekodec/KiteAnimation { // io.github.yuroyami.
         final fun <get-width>(): kotlin/Int // io.github.yuroyami.imagekodec/KiteAnimation.width.<get-width>|<get-width>(){}[0]
 }
 
+final class io.github.yuroyami.imagekodec/KiteAnimationTiming { // io.github.yuroyami.imagekodec/KiteAnimationTiming|null[0]
+    final val delaysMillis // io.github.yuroyami.imagekodec/KiteAnimationTiming.delaysMillis|{}delaysMillis[0]
+        final fun <get-delaysMillis>(): kotlin.collections/List<kotlin/Int> // io.github.yuroyami.imagekodec/KiteAnimationTiming.delaysMillis.<get-delaysMillis>|<get-delaysMillis>(){}[0]
+    final val frameCount // io.github.yuroyami.imagekodec/KiteAnimationTiming.frameCount|{}frameCount[0]
+        final fun <get-frameCount>(): kotlin/Int // io.github.yuroyami.imagekodec/KiteAnimationTiming.frameCount.<get-frameCount>|<get-frameCount>(){}[0]
+    final val height // io.github.yuroyami.imagekodec/KiteAnimationTiming.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // io.github.yuroyami.imagekodec/KiteAnimationTiming.height.<get-height>|<get-height>(){}[0]
+    final val loopCount // io.github.yuroyami.imagekodec/KiteAnimationTiming.loopCount|{}loopCount[0]
+        final fun <get-loopCount>(): kotlin/Long // io.github.yuroyami.imagekodec/KiteAnimationTiming.loopCount.<get-loopCount>|<get-loopCount>(){}[0]
+    final val width // io.github.yuroyami.imagekodec/KiteAnimationTiming.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // io.github.yuroyami.imagekodec/KiteAnimationTiming.width.<get-width>|<get-width>(){}[0]
+}
+
 final class io.github.yuroyami.imagekodec/KiteBitmap { // io.github.yuroyami.imagekodec/KiteBitmap|null[0]
     constructor <init>(kotlin/Int, kotlin/Int, kotlin/IntArray) // io.github.yuroyami.imagekodec/KiteBitmap.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.IntArray){}[0]
 
@@ -1037,6 +1050,8 @@ final object io.github.yuroyami.imagekodec/ImageKodec { // io.github.yuroyami.im
     final fun decode16(kotlin/ByteArray, kotlin/Int = ..., kotlin/Boolean = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap16 // io.github.yuroyami.imagekodec/ImageKodec.decode16|decode16(kotlin.ByteArray;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decodeAnimation(kotlin/ByteArray, kotlin/Boolean = ..., kotlin/Int = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteAnimation // io.github.yuroyami.imagekodec/ImageKodec.decodeAnimation|decodeAnimation(kotlin.ByteArray;kotlin.Boolean;kotlin.Int;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decodeAnimationDownscaledTo(kotlin/ByteArray, kotlin/Int, kotlin/Int, kotlin/Boolean = ..., kotlin/Int = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteAnimation // io.github.yuroyami.imagekodec/ImageKodec.decodeAnimationDownscaledTo|decodeAnimationDownscaledTo(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.Int;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun decodeAnimationFrames(kotlin/ByteArray, kotlin/Boolean = ..., kotlin/Int = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ..., kotlin/Function1<io.github.yuroyami.imagekodec/KiteFrame, kotlin/Unit>): io.github.yuroyami.imagekodec/KiteAnimationTiming // io.github.yuroyami.imagekodec/ImageKodec.decodeAnimationFrames|decodeAnimationFrames(kotlin.ByteArray;kotlin.Boolean;kotlin.Int;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?;kotlin.Function1<io.github.yuroyami.imagekodec.KiteFrame,kotlin.Unit>){}[0]
+    final fun decodeAnimationFrames(kotlin/ByteArray, kotlin/Int, kotlin/Int, kotlin/Boolean = ..., kotlin/Int = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ..., kotlin/Function1<io.github.yuroyami.imagekodec/KiteFrame, kotlin/Unit>): io.github.yuroyami.imagekodec/KiteAnimationTiming // io.github.yuroyami.imagekodec/ImageKodec.decodeAnimationFrames|decodeAnimationFrames(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.Int;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?;kotlin.Function1<io.github.yuroyami.imagekodec.KiteFrame,kotlin.Unit>){}[0]
     final fun decodeAuxiliaryImage(kotlin/ByteArray, kotlin/Int, kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap16 // io.github.yuroyami.imagekodec/ImageKodec.decodeAuxiliaryImage|decodeAuxiliaryImage(kotlin.ByteArray;kotlin.Int;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decodeDownscaledTo(kotlin/ByteArray, kotlin/Int, kotlin/Int, kotlin/Boolean = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/ImageKodec.decodeDownscaledTo|decodeDownscaledTo(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decodeGainMap(kotlin/ByteArray, kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/HeifGainMap? // io.github.yuroyami.imagekodec/ImageKodec.decodeGainMap|decodeGainMap(kotlin.ByteArray;kotlin.Function0<kotlin.Unit>?){}[0]

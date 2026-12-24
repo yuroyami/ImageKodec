@@ -394,6 +394,8 @@ class FuzzTest {
         mustFailCleanly("$label decodeAnimation") { ImageKodec.decodeAnimation(bytes, applyOrientation = true) }
         // The frame-by-frame scale runs the decoders with a hook on their live canvas (#193).
         if (variant == 1) mustFailCleanly("$label decodeAnimationDownscaledTo") { ImageKodec.decodeAnimationDownscaledTo(bytes, 1, 1, applyOrientation = true) }
+        // Handing frames out leaves the decoder without them, so what follows the last frame runs on stand-ins (#200).
+        if (variant == 2) mustFailCleanly("$label decodeAnimationFrames") { ImageKodec.decodeAnimationFrames(bytes, applyOrientation = true) {} }
         mustFailCleanly("$label probe") { ImageKodec.probe(bytes) }
         // Metadata is read apart from the pixels, and a damaged block is left out, never an error (#186).
         mustFailCleanly("$label readMetadata") { ImageKodec.readMetadata(bytes) }
