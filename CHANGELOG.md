@@ -61,6 +61,8 @@ reviewable in the diff.
 
 ### Fixed
 
+- `repackJpeg` marks a file with 16-bit quantization tables as extended sequential (SOF1), not as
+  baseline (#277).
 - `repackJpeg` gives each component its own scan when the sampling factors add up to more than 10 blocks.
   Before, it wrote one interleaved scan that libjpeg refuses to read (#276).
 - `repackJpeg` returns a file unchanged when it replaces a quantization table that an earlier scan used.

@@ -1,6 +1,7 @@
 package io.github.yuroyami.imagekodec
 
 import io.github.yuroyami.imagekodec.codec.JpegEncoder
+import io.github.yuroyami.imagekodec.codec.JpegRepack
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -100,6 +101,34 @@ class JpegRepackTest {
                 assertTrue(scans.all { out[it + 4].toInt() == 1 }, "$factors, progressive=$progressive")
             }
         }
+    }
+
+    @Test
+    fun a_file_with_16_bit_tables_is_not_baseline() {
+        // The same tables with 16-bit entries, which T.81 Table B.4 allows from SOF1 on.
+        val file = ImageKodec.encodeJpeg(photo(120, 88, 10), 60)
+        var wide = file.copyOf(2)
+        var at = 2
+        while (file[at + 1] != 0xDA.toByte()) {
+            val end = at + 2 + (((file[at + 2].toInt() and 0xFF) shl 8) or (file[at + 3].toInt() and 0xFF))
+            when (file[at + 1].toInt() and 0xFF) {
+                0xDB -> for (table in at + 4 until end step 65) {
+                    val entries = (1..64).flatMap { listOf(0, file[table + it]) }.toByteArray()
+                    wide += jpegSegment(0xDB, byteArrayOf((0x10 or file[table].toInt()).toByte()) + entries)
+                }
+                0xC0 -> wide += jpegSegment(0xC1, file.copyOfRange(at + 4, end))
+                else -> wide += file.copyOfRange(at, end)
+            }
+            at = end
+        }
+        wide += file.copyOfRange(at, file.size)
+        val pixels = ImageKodec.decode(file).argb
+        val sequential = ImageKodec.repackJpeg(wide)
+        val progressive = ImageKodec.repackJpeg(wide, progressive = true)
+        assertEquals(0xC1, frameMarker(sequential))
+        assertEquals(0xC2, frameMarker(progressive))
+        assertEquals(0xC1, frameMarker(assertNotNull(JpegRepack.rewrite(progressive, progressive = false))))
+        for (out in listOf(wide, sequential, progressive)) assertContentEquals(pixels, ImageKodec.decode(out).argb)
     }
 
     @Test

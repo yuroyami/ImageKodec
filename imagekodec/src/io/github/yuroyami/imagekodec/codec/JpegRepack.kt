@@ -109,11 +109,14 @@ internal object JpegRepack {
         // of that slot gets. A file that means another one for a scan cannot be written this way (#275).
         for (c in f.components) if (c.quantization != null && !c.quantization.contentEquals(quantization[c.tq])) return null
 
+        // T.81 Table B.4: a baseline frame has 8-bit quantization tables only (#277).
+        val wideTables = kept.any { (from, to) -> (data[from + 1].toInt() and 0xFF) == 0xDB && holdsWideTable(data, from + 4, to) }
+
         val out = ByteArrayBuilder(data.size)
         out.append(data, 0, 2)
         for ((i, segment) in kept.withIndex()) {
             val bytes = data.copyOfRange(segment[0], segment[1])
-            if (i == frameSegment) bytes[1] = (if (progressive) 0xC2 else if (f.precision == 8) 0xC0 else 0xC1).toByte()
+            if (i == frameSegment) bytes[1] = (if (progressive) 0xC2 else if (f.precision == 8 && !wideTables) 0xC0 else 0xC1).toByte()
             out.append(bytes)
         }
         if (progressive) writeProgressive(out, f) else writeSequential(out, f)
@@ -190,6 +193,16 @@ internal object JpegRepack {
             if (info shr 4 == 0) dc[info and 15] = table else ac[info and 15] = table
             at += 17 + total
         }
+    }
+
+    /** Whether a DQT segment that [readQuantization] has read holds a table of 16-bit entries. */
+    private fun holdsWideTable(d: ByteArray, from: Int, end: Int): Boolean {
+        var at = from
+        while (at < end) {
+            if ((d[at].toInt() and 0xFF) shr 4 == 1) return true
+            at += 65
+        }
+        return false
     }
 
     private fun readQuantization(d: ByteArray, from: Int, end: Int, tables: Array<IntArray?>) {
