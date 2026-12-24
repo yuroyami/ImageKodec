@@ -283,10 +283,10 @@ internal class Av1FrameDecoder(
 
     // ---- tiles -------------------------------------------------------------------------
 
-    /** Decodes tile [tileNum] from [size] bytes of [data] at [start]. */
     /** A caller's cancellation check, run once a row of superblocks of each tile (#123). */
     var cancel: (() -> Unit)? = null
 
+    /** Decodes tile [tileNum] from [size] bytes of [data] at [start]. */
     fun decodeTile(tileNum: Int, data: ByteArray, start: Int, size: Int) {
         beginTile(tileNum)
         sd = Av1SymbolDecoder(data, start, size, fh.disableCdfUpdate)

@@ -426,8 +426,10 @@ public object JpxDecoder {
         val width: Int, val height: Int, val drop: Int,
     )
 
-    /** Tier-2, tier-1, the inverse wavelet and the component transform of every tile, into one plane per component. */
-    /** [cancel] runs before each tile and each code block (#123). */
+    /**
+     * Tier-2, tier-1, the inverse wavelet and the component transform of every tile, into one plane per component.
+     * [cancel] runs before each tile and each code block (#123).
+     */
     private fun reconstruct(data: ByteArray, levels: Int, cancel: (() -> Unit)? = null): Reconstruction {
         val jp2 = parseContainer(data)
         val cs = jp2.codestream

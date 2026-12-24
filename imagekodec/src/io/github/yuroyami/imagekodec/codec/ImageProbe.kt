@@ -770,7 +770,6 @@ internal object ImageProbe {
         return null
     }
 
-    /** The codestream box bounds a marker reader even when another box follows it. */
     // --- WebP -------------------------------------------------------------------
 
     private fun webp(data: ByteArray): ImageInfo {

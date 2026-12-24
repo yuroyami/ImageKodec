@@ -54,7 +54,7 @@ public enum class TiffPhotometric {
 
     /**
      * One sample a pixel, BlackIsZero (photometric 1). A pixel that is not gray is stored as its
-     * luma, `(77 R + 150 G + 29 B + 128) / 256` (BT.601 weights in eighths of a level), so a gray
+     * luma, `(77 R + 150 G + 29 B + 128) / 256` (BT.601 weights in 256ths), so a gray
      * page is kept exactly. Refused with an RGB profile in the metadata.
      */
     Gray,

@@ -1,11 +1,11 @@
 package io.github.yuroyami.imagekodec
 
-/**
- * Geometric pixel operations on a decoded [KiteBitmap]. Pixel remaps copy packed
- * ints without colour maths or precision loss. A full-size [cropped] rectangle
- * and [Orientation.Normal] return the original bitmap, sharing its pixel array.
+/*
+ * Geometric pixel operations on a decoded KiteBitmap. Pixel remaps copy packed
+ * ints without colour maths or precision loss. A full-size cropped rectangle
+ * and Orientation.Normal return the original bitmap, sharing its pixel array.
  *
- * They exist mostly so [oriented] can exist: EXIF orientation is unfixable
+ * They exist mostly so oriented can exist: EXIF orientation is unfixable
  * without rotate and flip, and "the photo is sideways" is the single most
  * common complaint about a decoder that ignores it.
  */
