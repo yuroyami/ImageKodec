@@ -282,6 +282,8 @@ reviewable in the diff.
 - `decodeAnimation` and `decodeAnimationDownscaledTo` with a colour target convert the frames of a 10,
   12 or 16-bit AVIF, HEIC, APNG or JPEG XL animation at full precision, as `decode` does. Before, a PQ
   file could be 49 levels off (#326).
+- An AVIF or HEIC in limited-range YCgCo (matrix coefficients 8) decodes with its full colour. It was up
+  to 5 levels off (#327).
 
 ## [0.5.0] - 2026-12-14
 

@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 /**
  * AVIF pictures of the matrices that are not linear (#189): BT.2020 constant luminance (10),
  * chromaticity-derived constant luminance (13) and ICtCp (14), against zimg, which converts all
- * three. zimg (ffmpeg's `zscale`) makes the YUV samples from a photo-like scene, avifenc codes them
+ * three, and limited-range YCgCo (8). zimg (ffmpeg's `zscale`) makes the YUV samples from a photo-like scene, avifenc codes them
  * as they are (a y4m keeps its samples, range and depth), avifdec gives the decoded samples back as
  * a y4m, and zimg converts those to RGB, which the decode must match.
  */
@@ -35,19 +35,29 @@ class AvifMatrixOracleTest {
 
     @Test
     fun nonLinearMatricesMatchZimg() {
-        assumeTrue("ffmpeg, avifenc or avifdec is not installed", Tools.hasAll("ffmpeg", "avifenc", "avifdec"))
-        val ffmpeg = Tools.require("ffmpeg").path
-        val scene = PhotoScenes.landscape(64, 48).bitmap
-        val png = temp(".png").apply { writeBytes(ImageKodec.encodePng(scene)) }
-        val reports = ArrayList<String>()
-        for (c in listOf(
+        compare(
             Case("2020_cl", 10, "bt2020-10", 14, 10),
             Case("2020_cl", 10, "709", 1, 8),
             Case("chroma-derived-c", 13, "bt2020-12", 15, 12),
             Case("chroma-derived-c", 13, "709", 1, 10, primaries = 1),
             Case("ictcp", 14, "smpte2084", 16, 10),
             Case("ictcp", 14, "arib-std-b67", 18, 12),
-        )) {
+        )
+    }
+
+    /** YCgCo in limited range, whose chroma spans 219 steps (#327). avifdec 1.0.4 converts none of it to RGB. */
+    @Test
+    fun limitedRangeYcgcoMatchesZimg() {
+        compare(Case("ycgco", 8, "709", 1, 8, primaries = 1), Case("ycgco", 8, "709", 1, 10, primaries = 1))
+    }
+
+    private fun compare(vararg cases: Case) {
+        assumeTrue("ffmpeg, avifenc or avifdec is not installed", Tools.hasAll("ffmpeg", "avifenc", "avifdec"))
+        val ffmpeg = Tools.require("ffmpeg").path
+        val scene = PhotoScenes.landscape(64, 48).bitmap
+        val png = temp(".png").apply { writeBytes(ImageKodec.encodePng(scene)) }
+        val reports = ArrayList<String>()
+        for (c in cases) {
             val prim = if (c.primaries == 9) "2020" else "709"
             val pix = if (c.depth == 8) "yuv444p" else "yuv444p${c.depth}le"
             val y4m = temp(".y4m")

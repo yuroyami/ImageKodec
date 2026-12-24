@@ -221,9 +221,10 @@ internal object AvifColor {
         val biasY = if (full) 0.0 else (16 shl (depth - 8)).toDouble()
         val rangeY = if (full) max.toDouble() else (219 shl (depth - 8)).toDouble()
         val biasUV = (1 shl (depth - 1)).toDouble()
-        val rangeUV = if (full) max.toDouble() else (224 shl (depth - 8)).toDouble()
         val identity = cicp.matrix == 0
         val ycgco = cicp.matrix == 8
+        // H.273 takes YCgCo from R, G and B already scaled to the limited range, so Cg and Co span luma's 219 steps.
+        val rangeUV = if (full) max.toDouble() else ((if (ycgco) 219 else 224) shl (depth - 8)).toDouble()
         val tableY = DoubleArray(max + 1) { (it - biasY) / rangeY }
         val tableUV = if (identity) tableY else DoubleArray(max + 1) { (it - biasUV) / rangeUV }
         val (kr, kb) = coefficients(cicp).let { it[0] to it[1] }
