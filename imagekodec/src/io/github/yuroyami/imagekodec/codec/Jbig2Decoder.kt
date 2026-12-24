@@ -97,10 +97,26 @@ public object Jbig2Decoder {
         }
     }
 
-    private fun decodeIAID(mq: MqDecoder, cx: IntArray, codeLen: Int): Int {
-        var prev = 1
-        repeat(codeLen) { prev = (prev shl 1) or mq.bit(cx, prev) }
-        return prev - (1 shl codeLen)
+    /**
+     * The contexts of the IAID procedure (Annex A.3) for IDs of [codeLen] bits, twice as many as there are
+     * IDs, in blocks made when a bit first needs one. A region of a few bytes may refer to a million symbols
+     * and name one of them.
+     */
+    private class IdContexts(val codeLen: Int) {
+        private val blocks = arrayOfNulls<IntArray>((2 shl codeLen shr BLOCK_BITS) + 1)
+
+        fun decode(mq: MqDecoder): Int {
+            var prev = 1
+            repeat(codeLen) {
+                val block = blocks[prev shr BLOCK_BITS] ?: IntArray(1 shl BLOCK_BITS).also { blocks[prev shr BLOCK_BITS] = it }
+                prev = (prev shl 1) or mq.bit(block, prev and (1 shl BLOCK_BITS) - 1)
+            }
+            return prev - (1 shl codeLen)
+        }
+
+        private companion object {
+            const val BLOCK_BITS = 8
+        }
     }
 
     /**
@@ -111,10 +127,22 @@ public object Jbig2Decoder {
 
     /**
      * The most symbols a segment may name, those of all the dictionaries it refers to together. Each
-     * reference is a byte and can name a dictionary of 100000 symbols again, and the contexts of a
-     * symbol ID take twice as many entries as there are symbols.
+     * reference is a byte and can name a dictionary of 100000 symbols again.
      */
     private const val MAX_KNOWN_SYMBOLS = 1 shl 20
+
+    /**
+     * The most entries the dictionaries of a page may hold together: each new symbol, each exported one and
+     * each pattern. An entry takes no more than a bit or two of coded data, and none at all when a run of a
+     * few bytes exports the symbols of another dictionary again.
+     */
+    private const val MAX_DICTIONARY_ENTRIES = 1 shl 20
+
+    /**
+     * The most pixels the pattern dictionaries of a page may hold together, which has room for 256 grays of
+     * the largest pattern, 255 by 255. A header of a few bytes sizes them, whatever data follows.
+     */
+    private const val MAX_PATTERN_PIXELS = 1L shl 24
 
     /** How many times over a halftone grid's patterns may cover its region (#128). */
     private const val HALFTONE_COVER = 16L
@@ -290,7 +318,7 @@ public object Jbig2Decoder {
         /** Full-height vertical slice starting at column [x0], [w2] wide. */
         fun slice(x0: Int, w2: Int): Bitmap {
             val out = Bitmap(w2, h)
-            for (y in 0 until h) for (x in 0 until w2) out.set(x, y, get(x0 + x, y))
+            for (y in 0 until h) bits.copyInto(out.bits, y * w2, y * w + x0, y * w + x0 + w2)
             return out
         }
     }
@@ -542,6 +570,11 @@ public object Jbig2Decoder {
         private var keptContextBytes = 0L
         private val patternsBySegment = HashMap<Long, List<Bitmap>>()
         private val tablesBySegment = HashMap<Long, HuffTable>()
+
+        /** The pixels and the entries of all the dictionaries so far, and the pixels of the pattern dictionaries among them. */
+        private var dictionaryPixels = 0L
+        private var dictionaryEntries = 0L
+        private var patternPixels = 0L
 
         /** The regions that wait for a refinement and are not on the page (8.2), by segment. */
         private val regionsBySegment = HashMap<Long, Bitmap>()
@@ -802,6 +835,10 @@ public object Jbig2Decoder {
                 throw ImageDecodeException("JBIG2: a dictionary of ${grayMax + 1L} patterns of ${hdpw}x$hdph")
             }
             val w = (grayMax + 1) * hdpw
+            patternPixels += w.toLong() * hdph
+            if (patternPixels > MAX_PATTERN_PIXELS) throw ImageDecodeException("JBIG2: the pattern dictionaries pass $MAX_PATTERN_PIXELS pixels")
+            holdPixels(w, hdph)
+            holdEntries(grayMax + 1)
             val coll = if (mmr == 1) {
                 decodeMmr(s.data, r.pos, s.end, w, hdph)
             } else {
@@ -933,6 +970,9 @@ public object Jbig2Decoder {
                 throw ImageDecodeException("JBIG2: a dictionary of ${numNewSyms.toUInt()} new and ${numExSyms.toUInt()} exported symbols")
             }
 
+            holdEntries(numNewSyms)
+            holdEntries(numExSyms)
+
             // Every symbol of the dictionaries this one refers to, and each new one once it is decoded.
             val known = Known(s.refs.toList().mapNotNull { symbolsBySegment[it] })
 
@@ -959,11 +999,10 @@ public object Jbig2Decoder {
             }
             val totalSyms = known.size + numNewSyms
             val symCodeLen = ceilLog2(totalSyms)
-            val iaid = IntArray(1 shl (symCodeLen + 1))
+            val iaid = IdContexts(symCodeLen)
 
             val newSyms = known.added
             var hcHeight = 0
-            var area = 0L
             // The count is a header field, so a damaged one asks for symbols the data never coded.
             // Once the coder runs out, the classes it reads are noise, and a class that holds no
             // symbol makes no progress, so the walk stops there.
@@ -977,14 +1016,14 @@ public object Jbig2Decoder {
                     symWidth += dw
                     if (symWidth !in 0..MAX_SYMBOL_SIDE) throw ImageDecodeException("JBIG2: a symbol width of $symWidth")
                     if (newSyms.size >= numNewSyms) throw ImageDecodeException("JBIG2: more symbols than the $numNewSyms declared")
-                    area += symbolArea(symWidth, hcHeight, area)
+                    holdPixels(symWidth, hcHeight)
                     if (refAgg == 0) {
                         newSyms.add(decodeGeneric(mq, genCx, symWidth, hcHeight, template, at, false))
                     } else {
                         val nInst = decodeInt(mq, iaai) ?: 1
                         if (nInst == 1) {
                             // 6.5.8.2.2: refine one existing symbol into the new one.
-                            val id = decodeIAID(mq, iaid, symCodeLen)
+                            val id = iaid.decode(mq)
                             val rdx = decodeInt(mq, iardx) ?: 0
                             val rdy = decodeInt(mq, iardy) ?: 0
                             val refSym = known.getOrNull(id)
@@ -1004,7 +1043,7 @@ public object Jbig2Decoder {
                                 fs = { decodeInt(mq, iafs) },
                                 ds = { decodeInt(mq, iads) },
                                 curt = { decodeInt(mq, iait) ?: 0 },
-                                symId = { decodeIAID(mq, iaid, symCodeLen) },
+                                symId = { iaid.decode(mq) },
                                 ri = { decodeInt(mq, iari) ?: 0 },
                                 refine = { sym ->
                                     val rdw = decodeInt(mq, iardw) ?: 0
@@ -1091,15 +1130,20 @@ public object Jbig2Decoder {
         }
 
         /**
-         * The pixels a [w] by [h] symbol adds to a dictionary that already holds [held]. Every symbol
-         * is kept at a byte a pixel until the page is done, so the dictionary as a whole answers to
-         * the same ceiling as a page: thousands of blank glyphs of the largest size cost a few bytes
-         * of coded data each and would otherwise reserve gigabytes.
+         * Counts a [w] by [h] bitmap that a dictionary is about to hold. Every symbol and pattern is kept at a
+         * byte a pixel until the page is done, so the dictionaries together answer to the same ceiling as a
+         * page: thousands of blank glyphs of the largest size cost a few bytes of coded data each and would
+         * otherwise reserve gigabytes.
          */
-        private fun symbolArea(w: Int, h: Int, held: Long): Long {
-            val a = w.toLong() * h
-            if (held + a > Budget.MAX_PIXELS) throw ImageDecodeException("JBIG2: the symbol dictionary passes ${Budget.MAX_PIXELS} pixels")
-            return a
+        private fun holdPixels(w: Int, h: Int) {
+            dictionaryPixels += w.toLong() * h
+            if (dictionaryPixels > Budget.MAX_PIXELS) throw ImageDecodeException("JBIG2: the dictionaries pass ${Budget.MAX_PIXELS} pixels")
+        }
+
+        /** Counts [count] entries that a dictionary is about to hold, see [MAX_DICTIONARY_ENTRIES]. */
+        private fun holdEntries(count: Int) {
+            dictionaryEntries += count
+            if (dictionaryEntries > MAX_DICTIONARY_ENTRIES) throw ImageDecodeException("JBIG2: the dictionaries hold more than $MAX_DICTIONARY_ENTRIES symbols and patterns")
         }
 
         /**
@@ -1125,7 +1169,6 @@ public object Jbig2Decoder {
             // The IDs are plain numbers of this many bits, at least one in the Huffman form (6.5.8.2.3).
             val symCodeLen = maxOf(1, ceilLog2(known.size + numNewSyms))
             var hcHeight = 0
-            var area = 0L
             while (newSyms.size < numNewSyms) {
                 hcHeight += tDH.decode(hr) ?: throw ImageDecodeException("JBIG2: out-of-band height class delta")
                 if (hcHeight !in 1..MAX_SYMBOL_SIDE) throw ImageDecodeException("JBIG2: bad height class")
@@ -1141,7 +1184,7 @@ public object Jbig2Decoder {
                         widths.add(symWidth)
                         continue
                     }
-                    area += symbolArea(symWidth, hcHeight, area)
+                    holdPixels(symWidth, hcHeight)
                     val instances = tAggInst.decode(hr) ?: throw ImageDecodeException("JBIG2: out-of-band REFAGGNINST")
                     newSyms.add(
                         if (instances == 1) {
@@ -1158,7 +1201,7 @@ public object Jbig2Decoder {
                 }
                 if (widths.isEmpty()) continue
                 val totWidth = widths.sum()
-                area += symbolArea(totWidth, hcHeight, area)
+                holdPixels(totWidth, hcHeight)
                 // 6.5.9: collective bitmap; 0 size means uncompressed rows padded to bytes.
                 val bmSize = tBM.decode(hr) ?: throw ImageDecodeException("JBIG2: out-of-band BMSIZE")
                 hr.align()
@@ -1296,7 +1339,7 @@ public object Jbig2Decoder {
 
             val strips = 1 shl logStrips
             val region = Bitmap(ri.w, rowsShown(ri, s)).also { if (defPixel == 1) it.bits.fill(1) }
-            val refCx = newCx()
+            val refCx = if (refine == 1) newCx() else IntArray(0)
 
             val io: TextIo
             if (huff == 1) {
@@ -1313,14 +1356,14 @@ public object Jbig2Decoder {
                 val iadt = newIntCx(); val iafs = newIntCx(); val iads = newIntCx(); val iait = newIntCx()
                 val iari = newIntCx(); val iardw = newIntCx(); val iardh = newIntCx()
                 val iardx = newIntCx(); val iardy = newIntCx()
-                val iaid = IntArray(1 shl (symCodeLen + 1))
+                val iaid = IdContexts(symCodeLen)
                 io = TextIo(
                     exhausted = { mq.exhausted },
                     dt = { decodeInt(mq, iadt) },
                     fs = { decodeInt(mq, iafs) },
                     ds = { decodeInt(mq, iads) },
                     curt = { decodeInt(mq, iait) ?: 0 },
-                    symId = { decodeIAID(mq, iaid, symCodeLen) },
+                    symId = { iaid.decode(mq) },
                     ri = { if (refine == 1) decodeInt(mq, iari) ?: 0 else 0 },
                     refine = { sym ->
                         val rdw = decodeInt(mq, iardw) ?: 0

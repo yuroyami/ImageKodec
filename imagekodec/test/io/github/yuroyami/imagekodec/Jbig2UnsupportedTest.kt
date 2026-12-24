@@ -6,6 +6,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class Jbig2UnsupportedTest {
     private fun segment(number: Int, type: Int, body: ByteArray, length: Int = body.size, page: Int = 1): ByteArray =
@@ -132,6 +133,35 @@ class Jbig2UnsupportedTest {
         val damaged = arithmetic(listOf(0, 5), 5)
         damaged[damaged.size - 3] = (damaged[damaged.size - 3].toInt() xor 0x40).toByte()
         refuses("a damaged bit", damaged)
+    }
+
+    /**
+     * The dictionaries of a page answer to one limit together. Each had its own, and a header of a few bytes
+     * sizes a dictionary: eight of 65,536 patterns of 64 by 63 ran out of memory in 190 bytes.
+     */
+    @Test
+    fun theDictionariesOfAPageShareTheirLimits() {
+        val page = Jbig2Writer.pageInfo(64, 32)
+        fun patterns(number: Int, count: Int, w: Int, h: Int) =
+            Jbig2Writer.segment(number, 16, emptyList(), byteArrayOf(0, w.toByte(), h.toByte()) + beBytes(count - 1) + ByteArray(8))
+        fun decode(vararg segments: ByteArray) = Jbig2Decoder.decodeChecked(segments.fold(page) { all, s -> all + s }, null, 64, 32)
+        fun refuses(name: String, vararg segments: ByteArray) {
+            assertTrue(assertFailsWith<ImageDecodeException>(name) { decode(*segments) }.message!!.contains("dictionaries"), name)
+        }
+        refuses("one pattern dictionary", patterns(1, 65_536, 64, 63))
+        refuses("several pattern dictionaries", *Array(5) { patterns(it + 1, 4096, 32, 32) })
+        // Tiny patterns: few pixels, but each is an entry.
+        refuses("a million patterns", *Array(17) { patterns(it + 1, 65_536, 1, 1) })
+        // 256 grays of 32 by 32 pixels, many times what a halftone uses, four times.
+        assertNotNull(decode(*Array(4) { patterns(it + 1, 256, 32, 32) }))
+
+        val dot = Jbig2Writer.Glyph(1, 1, intArrayOf(1))
+        val many = 20_000
+        val dictionary = Jbig2Writer.symbolDictionary(1, emptyList(), 0, List(many) { dot })
+        fun again(number: Int) = Jbig2Writer.symbolDictionary(number, listOf(1), 0, emptyList(), exportRuns = listOf(0, many), exported = many)
+        assertNotNull(decode(dictionary, *Array(10) { again(it + 2) }))
+        refuses("dictionaries that export another's symbols", dictionary, *Array(60) { again(it + 2) })
+
     }
 
     /** A region the page does not reach has no rows to decode, whatever its coding. */

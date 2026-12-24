@@ -145,6 +145,10 @@ and fail during the decode.
   of the same dictionaries is held to jbig2dec.
 - A segment of unknown length is allowed only for an immediate generic region, as T.88 7.2.7 says;
   its end is the first end marker after the region's header, as jbig2dec finds it.
+- The dictionaries of one page together hold at most 2^28 pixels of symbols and patterns, 2^24 of them
+  in patterns (256 grays of the largest pattern, 255 by 255), and 2^20 entries: each new symbol, each
+  exported symbol and each pattern. A segment refers to at most 2^20 symbols. A symbol is at most 10,000
+  pixels on a side. A page past one of these is refused.
 
 ## PNG
 
