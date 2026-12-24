@@ -16,6 +16,7 @@ internal class IccProfile private constructor(
     val colorSpace: String,
     val pcs: String,
     private val tags: Map<String, IntArray>,
+    private val pow: PowerFunction,
 ) {
     fun has(signature: String): Boolean = signature in tags
 
@@ -62,7 +63,7 @@ internal class IccProfile private constructor(
                 val n = count.toInt()
                 val curve = when (n) {
                     0 -> IccCurve.Identity
-                    1 -> IccCurve.Gamma(u16(at + 12) / 256.0)
+                    1 -> IccCurve.Gamma(u16(at + 12) / 256.0, pow)
                     else -> IccCurve.Table(IntArray(n) { u16(at + 12 + 2 * it) })
                 }
                 curve to (at + 12 + 2 * n + 3) / 4 * 4
@@ -78,7 +79,7 @@ internal class IccProfile private constructor(
                     else -> return null
                 }
                 if (at + 12 + 4 * count > end) return null
-                IccCurve.Parametric(function, DoubleArray(count) { s15f16(at + 12 + 4 * it) }) to (at + 12 + 4 * count + 3) / 4 * 4
+                IccCurve.Parametric(function, DoubleArray(count) { s15f16(at + 12 + 4 * it) }, pow) to (at + 12 + 4 * count + 3) / 4 * 4
             }
             else -> null
         }
@@ -90,8 +91,12 @@ internal class IccProfile private constructor(
     internal fun bytes(): ByteArray = data
 
     companion object {
-        /** [data] as a profile, or null when its header or tag table is damaged or it is not v2 or v4. */
-        fun parse(data: ByteArray): IccProfile? {
+        /**
+         * [data] as a profile, or null when its header or tag table is damaged or it is not v2 or v4.
+         * Its curves raise to a power with [pow]: an encoder whose file must be the same on every target
+         * gives one of its own, since the platforms' may differ in the last bit.
+         */
+        fun parse(data: ByteArray, pow: PowerFunction = PowerFunction.Platform): IccProfile? {
             if (data.size < 132) return null
             fun u32(at: Int): Long = ((data[at].toLong() and 0xFF) shl 24) or ((data[at + 1].toLong() and 0xFF) shl 16) or
                 ((data[at + 2].toLong() and 0xFF) shl 8) or (data[at + 3].toLong() and 0xFF)
@@ -109,8 +114,18 @@ internal class IccProfile private constructor(
                 if (offset > data.size || size > data.size - offset) continue
                 tags.getOrPut(text(entry)) { intArrayOf(offset.toInt(), size.toInt()) }
             }
-            return IccProfile(data, version, text(12), text(16), text(20), tags)
+            return IccProfile(data, version, text(12), text(16), text(20), tags, pow)
         }
+    }
+}
+
+/** A number at or above zero to a power, for the curves of a profile. */
+internal fun interface PowerFunction {
+    fun of(x: Double, y: Double): Double
+
+    companion object {
+        /** The platform's own, whose last bit may differ from one target to the next. */
+        val Platform = PowerFunction { x, y -> x.pow(y) }
     }
 }
 
@@ -122,8 +137,8 @@ internal sealed class IccCurve {
         override fun eval(x: Double): Double = x
     }
 
-    class Gamma(private val g: Double) : IccCurve() {
-        override fun eval(x: Double): Double = power(x, g)
+    class Gamma(private val g: Double, private val pow: PowerFunction = PowerFunction.Platform) : IccCurve() {
+        override fun eval(x: Double): Double = power(x, g, pow)
     }
 
     companion object {
@@ -132,8 +147,8 @@ internal sealed class IccCurve {
          * zero, except that a gamma within 0.0001 of 1 passes a negative value through, as a B2A
          * table's PCS side can see one.
          */
-        fun power(x: Double, g: Double): Double = when {
-            x >= 0.0 -> if (x == 0.0) 0.0 else x.pow(g)
+        fun power(x: Double, g: Double, pow: PowerFunction): Double = when {
+            x >= 0.0 -> if (x == 0.0) 0.0 else pow.of(x, g)
             kotlin.math.abs(g - 1.0) < 0.0001 -> x
             else -> 0.0
         }
@@ -172,12 +187,12 @@ internal sealed class IccCurve {
     }
 
     /** ICC.1 Table 68's five functions, parameters g, a, b, c, d, e, f as many as the type has. */
-    class Parametric(val type: Int, val p: DoubleArray) : IccCurve() {
+    class Parametric(val type: Int, val p: DoubleArray, private val pow: PowerFunction = PowerFunction.Platform) : IccCurve() {
         override fun eval(x: Double): Double {
             val g = p[0]
-            fun power(v: Double) = if (v <= 0.0) 0.0 else v.pow(g)
+            fun power(v: Double) = if (v <= 0.0) 0.0 else pow.of(v, g)
             return when (type) {
-                0 -> power(x, g)
+                0 -> power(x, g, pow)
                 1 -> if (x >= -p[2] / p[1]) power(p[1] * x + p[2]) else 0.0
                 2 -> if (x >= -p[2] / p[1]) power(p[1] * x + p[2]) + p[3] else p[3]
                 3 -> if (x >= p[4]) power(p[1] * x + p[2]) else p[3] * x

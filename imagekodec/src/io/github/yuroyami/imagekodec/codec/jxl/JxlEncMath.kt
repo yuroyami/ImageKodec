@@ -13,6 +13,7 @@ internal object JxlEncMath {
     /** The base 2 logarithm of [x], for x > 0; within a few units in the last place. */
     fun log2(x: Double): Double {
         if (!(x > 0.0)) return Double.NEGATIVE_INFINITY
+        if (x == Double.POSITIVE_INFINITY) return x
         // x = m * 2^e with m in [sqrt(1/2), sqrt(2)).
         var m = x
         var e = 0
@@ -41,6 +42,8 @@ internal object JxlEncMath {
     /** 2 to the power [x]. */
     fun exp2(x: Double): Double {
         if (x < -1074.0) return 0.0
+        // Past the largest Double. A gamma from a hostile profile gets here.
+        if (x >= 1024.0) return Double.POSITIVE_INFINITY
         var n = kotlin.math.floor(x).toInt()
         var f = x - n
         if (f > 0.5) {

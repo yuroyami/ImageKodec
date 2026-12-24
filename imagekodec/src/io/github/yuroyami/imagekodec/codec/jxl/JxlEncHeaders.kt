@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec.codec.jxl
 
+import io.github.yuroyami.imagekodec.internal.color.IccForward
+
 /** What the image header of an encoded file says (18181-1 A.6 ImageMetadata). */
 internal class JxlEncImage(
     val width: Int,
@@ -14,6 +16,8 @@ internal class JxlEncImage(
     val icc: ByteArray?,
     /** A black extra channel (kBlack) ahead of alpha: the colour channels are then C, M and Y. */
     val black: Boolean = false,
+    /** The way from the samples of [icc] to linear sRGB, for a picture coded in XYB. */
+    val toLinear: IccForward? = null,
 ) {
     val extraChannels: Int get() = (if (black) 1 else 0) + (if (alpha) 1 else 0)
 }

@@ -1,6 +1,8 @@
 package io.github.yuroyami.imagekodec.codec.jxl
 
 import io.github.yuroyami.imagekodec.JxlEncodeOptions
+import io.github.yuroyami.imagekodec.internal.color.ColorMath
+import io.github.yuroyami.imagekodec.internal.color.IccForward
 
 /**
  * The lossy mode, VarDCT (18181-1 I): the picture goes to XYB, is cut into transforms of 8 by 8
@@ -155,7 +157,7 @@ internal object JxlVarDctEncoder {
         val dim = JxlEncoder.frameDim(picture.w, picture.h, false)
         val xb = dim.xsizeBlocks
         val yb = dim.ysizeBlocks
-        val ctx = Ctx(xb, yb, toXyb(picture, xb * 8, yb * 8), xb * 8)
+        val ctx = Ctx(xb, yb, toXyb(picture, image.toLinear, xb * 8, yb * 8), xb * 8)
         cancel?.invoke()
         adaptiveQuant(ctx, distance)
         if (Tuning.gaborish) inverseGaborish(ctx)
@@ -262,21 +264,58 @@ internal object JxlVarDctEncoder {
         JxlEncHeaders.writeSections(bw, asm.finish(cancel))
     }
 
-    /** The picture in XYB, padded to whole blocks by repeating its last row and column. */
-    private fun toXyb(p: JxlEncPicture, pw: Int, ph: Int): Array<DoubleArray> {
+    /**
+     * The picture in XYB, padded to whole blocks by repeating its last row and column. XYB is absolute
+     * colour, so the samples of a picture with a profile go through it, [profile], and else through sRGB.
+     */
+    private fun toXyb(p: JxlEncPicture, profile: IccForward?, pw: Int, ph: Int): Array<DoubleArray> {
         val out = Array(3) { DoubleArray(pw * ph) }
-        val lin = if (p.bits == 8) linear8 else linear16
+        val max = (1 shl p.bits) - 1
         val r = p.planes[0]
         val g = p.planes[if (p.colors == 1) 0 else 1]
         val b = p.planes[if (p.colors == 1) 0 else 2]
-        val m = OPSIN
+        // The samples' linear light and the matrix from there to the cone signals. A table profile
+        // gives a colour's linear sRGB whole, so it has no curve a channel.
+        val shaper = profile?.takeIf { it.isShaper }
+        val table = profile?.takeIf { !it.isShaper }
+        val srgb = if (p.bits == 8) linear8 else linear16
+        val curves = if (shaper == null) Array(3) { srgb } else {
+            val own = Array(shaper.channels) { shaper.table(it, max) }
+            Array(3) { own[minOf(it, own.size - 1)] }
+        }
+        val m = if (shaper == null) OPSIN else ColorMath.multiply(OPSIN, shaper.matrix!!)
+        val device = DoubleArray(table?.channels ?: 0)
+        var lastR = -1
+        var lastG = -1
+        var lastB = -1
+        var linear = DoubleArray(3)
         for (y in 0 until ph) {
             val sy = minOf(y, p.h - 1)
             for (x in 0 until pw) {
                 val i = sy * p.w + minOf(x, p.w - 1)
-                val lr = lin[r[i]]
-                val lg = lin[g[i]]
-                val lb = lin[b[i]]
+                val lr: Double
+                val lg: Double
+                val lb: Double
+                if (table == null) {
+                    lr = curves[0][r[i]]
+                    lg = curves[1][g[i]]
+                    lb = curves[2][b[i]]
+                } else {
+                    if (r[i] != lastR || g[i] != lastG || b[i] != lastB) {
+                        lastR = r[i]
+                        lastG = g[i]
+                        lastB = b[i]
+                        device[0] = lastR.toDouble() / max
+                        if (device.size == 3) {
+                            device[1] = lastG.toDouble() / max
+                            device[2] = lastB.toDouble() / max
+                        }
+                        linear = table.convert(device)
+                    }
+                    lr = linear[0]
+                    lg = linear[1]
+                    lb = linear[2]
+                }
                 val l = JxlEncMath.cbrt(m[0] * lr + m[1] * lg + m[2] * lb + OPSIN_BIAS) - BIAS_ROOT
                 val mm = JxlEncMath.cbrt(m[3] * lr + m[4] * lg + m[5] * lb + OPSIN_BIAS) - BIAS_ROOT
                 val s = JxlEncMath.cbrt(m[6] * lr + m[7] * lg + m[8] * lb + OPSIN_BIAS) - BIAS_ROOT

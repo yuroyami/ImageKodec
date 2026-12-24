@@ -5,6 +5,7 @@ import io.github.yuroyami.imagekodec.JxlEncodeOptions
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
+import io.github.yuroyami.imagekodec.internal.color.IccForward
 
 /**
  * The samples of one picture to encode: [colors] colour planes (gray, or red, green and blue, or
@@ -34,11 +35,18 @@ internal class JxlEncPicture(
             return JxlEncPicture(bitmap.width, bitmap.height, 8, colors, keepAlpha, planes)
         }
 
-        fun of(bitmap: KiteBitmap16): JxlEncPicture {
+        /** With [narrowGray], red, green and blue that are equal in every pixel become one gray plane. */
+        fun of(bitmap: KiteBitmap16, narrowGray: Boolean = false): JxlEncPicture {
             val n = bitmap.width * bitmap.height
             val ch = bitmap.channels
-            val planes = Array(ch) { c -> IntArray(n) { bitmap.samples[it * ch + c].toInt() and 0xFFFF } }
-            val colors = if (ch <= 2) 1 else 3
+            val s = bitmap.samples
+            val gray = ch <= 2 || (narrowGray && (0 until n).all { s[it * ch] == s[it * ch + 1] && s[it * ch] == s[it * ch + 2] })
+            val colors = if (gray) 1 else 3
+            // Alpha is the bitmap's last channel, whatever the count of the colours before it.
+            val planes = Array(colors + if (bitmap.hasAlpha) 1 else 0) { c ->
+                val from = if (c == colors) ch - 1 else c
+                IntArray(n) { s[it * ch + from].toInt() and 0xFFFF }
+            }
             return JxlEncPicture(bitmap.width, bitmap.height, 16, colors, bitmap.hasAlpha, planes)
         }
     }
@@ -55,10 +63,27 @@ internal object JxlEncoder {
     private const val MAX_SIDE = 1 shl 18
 
     fun encode(bitmap: KiteBitmap, options: JxlEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray =
-        encodePictures(listOf(JxlEncPicture.of(bitmap)), null, 0, options, metadata, cancel)
+        encodePictures(listOf(JxlEncPicture.of(bitmap)), null, 0, options, described(metadata, options), cancel)
 
     fun encode16(bitmap: KiteBitmap16, options: JxlEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray =
-        encodePictures(listOf(JxlEncPicture.of(bitmap)), null, 0, options, metadata, cancel)
+        described(metadata, options).let { m ->
+            encodePictures(listOf(JxlEncPicture.of(bitmap, narrowGray = isGray(m.icc))), null, 0, options, m, cancel)
+        }
+
+    /** The colour space of the samples a profile describes, from its header (ICC.1 7.2.6). */
+    private fun profileSpace(icc: ByteArray): String = if (icc.size < 20) "" else icc.decodeToString(16, 20)
+
+    private fun isGray(icc: ByteArray?): Boolean = icc != null && profileSpace(icc) == "GRAY"
+
+    /**
+     * [metadata] without a profile of another space than gray or RGB. A CMYK photo decodes to sRGB,
+     * so the profile of its ink says nothing of the pixels.
+     */
+    private fun described(metadata: ImageMetadata, options: JxlEncodeOptions): ImageMetadata {
+        val space = profileSpace(metadata.icc ?: return metadata)
+        if (options.lossless || space == "GRAY" || space == "RGB ") return metadata
+        return ImageMetadata(exif = metadata.exif, xmp = metadata.xmp)
+    }
 
     /**
      * A lossless CMYK file (#189): [ink] holds cyan, magenta, yellow and black of each pixel at
@@ -104,7 +129,7 @@ internal object JxlEncoder {
         // A frame of no ticks is a layer that a decoder composes and never shows (18181-1 C.2), so a
         // frame of 0 ms, as fast as possible, gets the shortest time a shown frame can have.
         val durations = LongArray(animation.frames.size) { maxOf(1L, animation.frames[it].delayMillis.toLong()) }
-        return encodePictures(pictures, durations, animation.loopCount, options, metadata, cancel)
+        return encodePictures(pictures, durations, animation.loopCount, options, described(metadata, options), cancel)
     }
 
     /**
@@ -123,17 +148,23 @@ internal object JxlEncoder {
         val first = pictures[0]
         require(first.w <= MAX_SIDE && first.h <= MAX_SIDE) { "JPEG XL: ${first.w}x${first.h} passes the encoder's side limit of $MAX_SIDE" }
         val lossless = options.lossless
+        val icc = metadata.icc
+        val grayProfile = isGray(icc)
+        if (!lossless) require(!grayProfile || first.colors == 1) { "JPEG XL: a gray ICC profile cannot describe a picture with colour" }
         val image = JxlEncImage(
             width = first.w,
             height = first.h,
             bits = first.bits,
-            gray = first.colors == 1 && lossless,
+            gray = first.colors == 1 && (lossless || grayProfile),
             alpha = first.alpha,
             xyb = !lossless,
             animation = if (durations != null) intArrayOf(1000, 1) else null,
             loops = loops,
-            icc = metadata.icc,
+            icc = icc,
             black = first.black,
+            toLinear = if (lossless || icc == null) null else requireNotNull(IccForward.of(icc, JxlEncMath::pow)) {
+                "JPEG XL: a lossy file holds absolute colour, and the ICC profile that gives it cannot be read"
+            },
         )
         val bw = JxlBitWriter(1 shl 16)
         JxlEncHeaders.writeImageHeader(bw, image)

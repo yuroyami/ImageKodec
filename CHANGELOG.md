@@ -163,6 +163,9 @@ reviewable in the diff.
   when the page starts black (#273).
 - `encodeJxl` of an animation wrote a frame with a delay of 0 so that no decoder showed it. The frame now
   gets the shortest delay JPEG XL shows, 1 ms (#301).
+- A lossy `encodeJxl` or `encodeJxl16` with an ICC profile took the samples as sRGB, so a Display P3 or Adobe
+  RGB picture came out in the wrong colours. The samples are now read through the profile, and a profile
+  that cannot be read is refused (#304).
 
 ## [0.5.0] - 2026-12-14
 

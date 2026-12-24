@@ -271,6 +271,44 @@ class JxlColorOracleTest {
         println(reports.joinToString("\n"))
     }
 
+    /**
+     * What ImageKodec writes of a picture with a profile (#304): djxl's sRGB of the lossy file, which it
+     * takes from XYB with no regard to the profile, against lcms2's conversion of the source through it.
+     */
+    @Test
+    fun aLossyFileOfOursHoldsTheColoursOfItsProfile() {
+        assumeTrue("libjxl, a C compiler or lcms2 is not installed", Tools.hasAll("djxl", "cc") && lcms != null)
+        val reports = ArrayList<String>()
+        // Colours inside sRGB's gamut in every profile, so that no reader has to clip one.
+        val colours = intArrayOf(0xA06464, 0x64A064, 0x6464A0, 0xD2B48C, 0x808080, 0x303030, 0xF0F0F0, 0x606878, 0x8CB4B4)
+        val table = made("io-mab-v4").readBytes()
+        for ((name, icc) in IccProfiles.rgb + IccProfiles.gray + listOf("tables" to table)) {
+            val gray = icc.decodeToString(16, 20) == "GRAY"
+            val patches = KiteBitmap(96, 96, IntArray(96 * 96) {
+                val k = it / 96 / 32 * 3 + it % 96 / 32
+                (0xFF shl 24) or if (gray) (k * 24 + 48) * 0x010101 else colours[k]
+            })
+            val jxl = temp(".jxl").apply { writeBytes(ImageKodec.encodeJxl(patches, JxlEncodeOptions(distance = 0.5), ImageMetadata(icc = icc))) }
+            val out = temp(".png")
+            val space = if (gray) "Gra_D65_Rel_SRG" else "RGB_D65_SRG_Rel_SRG"
+            assertEquals(0, run(Tools.require("djxl").path, jxl.path, out.path, "--color_space=$space", "--bits_per_sample=16"), name)
+            val read = ImageKodec.decode16(out.readBytes())
+            val theirs = KiteBitmap16(96, 96, 3, ShortArray(96 * 96 * 3) { read.samples[it / 3 * read.channels + if (read.channels < 3) 0 else it % 3] })
+
+            val channels = if (gray) 1 else 3
+            val samples = temp(".raw").apply {
+                writeBytes(ByteArray(96 * 96 * channels) { (patches.argb[it / channels] ushr (if (gray) 0 else 16 - 8 * (it % 3))).toByte() })
+            }
+            val profile = temp(".icc").apply { writeBytes(icc) }
+            val proc = ProcessBuilder(lcms!!.path, "convert", profile.path, "1", "$channels").redirectInput(samples).start()
+            val floats = java.nio.ByteBuffer.wrap(proc.inputStream.readBytes()).order(java.nio.ByteOrder.nativeOrder())
+            assertEquals(0, proc.waitFor(), name)
+            val want = KiteBitmap16(96, 96, 3, ShortArray(96 * 96 * 3) { (floats.float.toDouble().coerceIn(0.0, 1.0) * 65535 + 0.5).toInt().toShort() })
+            reports += compare("$name, djxl's sRGB against lcms2's", want, theirs, 2.0)
+        }
+        println(reports.joinToString("\n"))
+    }
+
     /** Wide primaries, red, green and blue x and y, beyond what any code point names. */
     private val wide = doubleArrayOf(0.70, 0.29, 0.17, 0.78, 0.13, 0.05)
 

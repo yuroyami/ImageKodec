@@ -1800,12 +1800,14 @@ public object ImageKodec {
      * Encode [bitmap] as a JPEG XL with [options]: lossy VarDCT at a distance, or, with
      * [JxlEncodeOptions.lossless], lossless Modular, which decodes to exactly the input. A
      * bitmap whose pixels are all gray is coded as gray when lossless, and alpha is kept only
-     * when some pixel is not opaque. [metadata]'s ICC profile goes into the codestream, which
-     * then describes the samples; its EXIF block and XMP packet go into `Exif` and `xml `
+     * when some pixel is not opaque. [metadata]'s ICC profile goes into the codestream and
+     * describes the samples: a lossy file, which holds absolute colour, reads them through it
+     * (#304), and leaves out a profile that is neither gray nor RGB. Its EXIF block and XMP packet go into `Exif` and `xml `
      * boxes, which put the codestream in the ISO BMFF container. [cancellationCheck] runs
      * between the steps of the encode and may throw to stop it (#179).
      *
-     * @throws IllegalArgumentException if a side of [bitmap] is larger than 262144
+     * @throws IllegalArgumentException if a side of [bitmap] is larger than 262144, or, for a
+     *   lossy file, if the ICC profile cannot be read or is gray and a pixel is not
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeJxl(
@@ -1838,7 +1840,8 @@ public object ImageKodec {
      * lossless as [options] says (#179).
      *
      * @throws IllegalArgumentException if a frame is not of the canvas's size, a delay is
-     *   negative, the play count does not fit 32 bits, or a side is larger than 262144
+     *   negative, the play count does not fit 32 bits, a side is larger than 262144, or the ICC
+     *   profile does not fit as for a still picture
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeJxl(

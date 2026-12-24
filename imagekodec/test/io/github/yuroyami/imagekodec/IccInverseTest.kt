@@ -8,7 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** A small RGB display profile whose only way back from the PCS is a lutBToAType table, built here. */
+/** A small RGB display profile whose only ways to the PCS and back are lookup tables, built here. */
 internal object TableProfile {
 
     /** The gamma of the table's A curves, on the device side. */
@@ -24,7 +24,8 @@ internal object TableProfile {
      * An ICC v4 RGB profile with an XYZ PCS whose B2A0 (ICC.1 10.13) has every element: B curves of
      * gamma 1, a matrix from the PCS's XYZ encoding to linear sRGB with an offset of nothing, M curves
      * of gamma 1, a grid of two points a side that is the identity, and A curves of [GAMMA]. It takes
-     * linear sRGB to its samples to [GAMMA], clipped.
+     * linear sRGB to its samples to [GAMMA], clipped. Its A2B0 (ICC.1 10.12) undoes that with the
+     * inverse of each element.
      */
     fun build(): ByteArray {
         val maxXyz = 1.0 + 32767.0 / 32768.0
@@ -44,8 +45,12 @@ internal object TableProfile {
         val offA = offClut + grid.size
         val mba = text("mBA ") + ByteArray(4) + byteArrayOf(3, 3, 0, 0) + u32(offB) + u32(offMatrix) + u32(offM) + u32(offClut) +
             u32(offA) + curves1 + matrix + curves1 + grid + curvesA
+        val toPcs = ColorMath.SRGB_TO_D50
+        val back = (0 until 9).fold(ByteArray(0)) { acc, i -> acc + fixed(toPcs[i] / maxXyz) } + fixed(0.0) + fixed(0.0) + fixed(0.0)
+        // The two types list their elements' offsets alike, and these two are of the same sizes.
+        val mab = text("mAB ") + mba.copyOfRange(4, offMatrix) + back + curves1 + grid + gammaCurve(1 / GAMMA).let { it + it + it }
         val wtpt = text("XYZ ") + ByteArray(4) + fixed(ColorMath.D50[0]) + fixed(ColorMath.D50[1]) + fixed(ColorMath.D50[2])
-        val tags = listOf("wtpt" to wtpt, "B2A0" to mba)
+        val tags = listOf("wtpt" to wtpt, "A2B0" to mab, "B2A0" to mba)
         var at = 128 + 4 + 12 * tags.size
         var table = u32(tags.size)
         var data = ByteArray(0)
@@ -99,16 +104,13 @@ class IccInverseTest {
         val jxl = ImageKodec.encodeJxl(source, JxlEncodeOptions(quality = 95), ImageMetadata(icc = icc))
         kotlin.test.assertContentEquals(icc, ImageKodec.probe(jxl).colorProfile?.icc)
         val decoded = ImageKodec.decode(jxl)
-        var total = 0.0
+        var total = 0
         for (i in source.argb.indices) {
             for (shift in intArrayOf(16, 8, 0)) {
-                // The encoder took the samples as sRGB; the profile holds linear sRGB to the 1/2.2.
-                val linear = ColorMath.srgbDecode(((source.argb[i] ushr shift) and 0xFF) / 255.0)
-                val want = linear.pow(TableProfile.GAMMA) * 255
-                total += abs(((decoded.argb[i] ushr shift) and 0xFF) - want)
+                total += abs(((decoded.argb[i] ushr shift) and 0xFF) - ((source.argb[i] ushr shift) and 0xFF))
             }
         }
-        val mean = total / (source.argb.size * 3)
-        assertTrue(mean < 1.5, "mean $mean of 255 from the source taken into the profile")
+        val mean = total.toDouble() / (source.argb.size * 3)
+        assertTrue(mean < 1.5, "mean $mean of 255 from the source, whose samples are the profile's")
     }
 }

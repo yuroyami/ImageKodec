@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.internal.color.ColorMath
+import io.github.yuroyami.imagekodec.internal.color.IccWriter
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -168,6 +170,73 @@ class JxlEncoderTest {
                 if (lossless) for (i in delays.indices) assertContentEquals(anim.frames[i].bitmap.argb, back.frames[i].bitmap.argb, "$delays, frame $i")
             }
         }
+    }
+
+    /**
+     * XYB holds absolute colour, so the encoder has to read the samples through their profile, or the
+     * decoder, which goes back through it, gives others (#304).
+     */
+    @Test
+    fun aLossyFileKeepsTheColoursOfItsProfile() {
+        val colours = listOf(0xC83C3C, 0x3CB43C, 0x3C3CC8, 0xD2B48C, 0x808080, 0x202020, 0xFFFFFF, 0x000000, 0x5AC8D2)
+        // Flat patches of 32 by 32, so what is left of the loss is the colour's own.
+        val patches = KiteBitmap(96, 96, IntArray(96 * 96) { (0xFF shl 24) or colours[it / 96 / 32 * 3 + it % 96 / 32] })
+        for ((name, icc) in IccProfiles.rgb) for (effort in 1..2) {
+            val data = ImageKodec.encodeJxl(patches, JxlEncodeOptions(distance = 0.5, effort = effort), ImageMetadata(icc = icc))
+            assertContentEquals(icc, ImageKodec.probe(data).colorProfile?.icc, name)
+            assertPatches(name, patches, ImageKodec.decode(data))
+            val deep = KiteBitmap16(96, 96, 3, ShortArray(96 * 96 * 3) { (((patches.argb[it / 3] ushr (16 - 8 * (it % 3))) and 0xFF) * 257).toShort() })
+            val wide = ImageKodec.encodeJxl16(deep, JxlEncodeOptions(distance = 0.5, effort = effort), ImageMetadata(icc = icc))
+            assertPatches("$name, 16 bits", patches, ImageKodec.decode16(wide).toBitmap())
+        }
+        val grays = KiteBitmap(96, 96, IntArray(96 * 96) { (0xFF shl 24) or ((it / 96 / 32 * 3 + it % 96 / 32) * 24 + 48) * 0x010101 })
+        for ((name, icc) in IccProfiles.gray) {
+            val data = ImageKodec.encodeJxl(grays, JxlEncodeOptions(distance = 0.5), ImageMetadata(icc = icc))
+            assertPatches(name, grays, ImageKodec.decode(data))
+            assertEquals(1, ImageKodec.decode16(data).channels, "$name: a gray profile describes one channel")
+        }
+        // A second round starts where the first ended.
+        var again = patches
+        repeat(3) { again = ImageKodec.decode(ImageKodec.encodeJxl(again, JxlEncodeOptions(quality = 95), ImageMetadata(icc = IccProfiles.displayP3))) }
+        assertPatches("three rounds", patches, again)
+    }
+
+    private fun assertPatches(name: String, want: KiteBitmap, got: KiteBitmap) {
+        var worst = 0
+        for (i in want.argb.indices) for (s in 0 until 24 step 8) {
+            worst = maxOf(worst, kotlin.math.abs(((want.argb[i] ushr s) and 0xFF) - ((got.argb[i] ushr s) and 0xFF)))
+        }
+        assertTrue(worst <= 2, "$name: $worst levels away from the source")
+    }
+
+    /** What the encoder cannot read it refuses, where it wrote the colours of another space before (#304). */
+    @Test
+    fun aLossyFileRefusesAProfileItCannotRead() {
+        val b = photo(16, 16, alpha = false)
+        val lossy = JxlEncodeOptions()
+        val damaged = IccProfiles.displayP3.copyOf().also { "XXXX".encodeToByteArray().copyInto(it, 36) }
+        assertFailsWith<IllegalArgumentException> { ImageKodec.encodeJxl(b, lossy, ImageMetadata(icc = damaged)) }
+        val gray = ImageMetadata(icc = IccProfiles.gray[0].second)
+        assertFailsWith<IllegalArgumentException> { ImageKodec.encodeJxl(b, lossy, gray) }
+        // Ink's profile says nothing of the sRGB pixels a CMYK photo decodes to, so it stays out.
+        val cmyk = ImageMetadata(xmp = "<x/>", icc = IccProfiles.displayP3.copyOf().also { "CMYK".encodeToByteArray().copyInto(it, 16) })
+        val data = ImageKodec.encodeJxl(b, lossy, cmyk)
+        assertEquals(null, ImageKodec.probe(data).colorProfile?.icc)
+        assertEquals("<x/>", ImageKodec.readMetadata(data).xmp)
+        assertContentEquals(ImageKodec.decode(ImageKodec.encodeJxl(b, lossy)).argb, ImageKodec.decode(data).argb)
+    }
+
+    /** Curves and matrices that a hostile profile makes huge, infinite or not a number still end in a file. */
+    @Test
+    fun aHostileProfileDoesNotStopTheEncoder() {
+        val b = photo(16, 16, alpha = false)
+        for (curve in listOf(doubleArrayOf(-30000.0), doubleArrayOf(30000.0), doubleArrayOf(30000.0, 30000.0, 30000.0, 0.0, 0.0), doubleArrayOf(0.0))) {
+            val icc = IccWriter.matrixShaper(ColorMath.SRGB_TO_D50, curve)
+            val data = ImageKodec.encodeJxl(b, JxlEncodeOptions(effort = 1), ImageMetadata(icc = icc))
+            assertEquals(16, ImageKodec.decode(data).width)
+        }
+        val huge = IccWriter.matrixShaper(DoubleArray(9) { if (it % 4 == 0) 30000.0 else 1.0 }, doubleArrayOf(1.0))
+        assertFailsWith<IllegalArgumentException> { ImageKodec.encodeJxl(b, JxlEncodeOptions(), ImageMetadata(icc = huge)) }
     }
 
     @Test

@@ -223,7 +223,7 @@ internal class SrgbConverter private constructor(
         }
 
         /** The matrix/TRC (or gray TRC) parts of [profile], or null when it has none. */
-        private fun shaper(profile: IccProfile): Pair<Array<IccCurve>, DoubleArray?>? {
+        internal fun shaper(profile: IccProfile): Pair<Array<IccCurve>, DoubleArray?>? {
             if (profile.colorSpace == "GRAY") {
                 val curve = profile.curve("kTRC") ?: return null
                 return arrayOf(if (profile.pcs == "Lab ") IccCurve.LStar(curve) else curve) to null
