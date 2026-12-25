@@ -22,7 +22,7 @@ request, run the JVM tests of every module and the public API check:
 it a `-p` list without the Apple platforms. Android needs the Android SDK in
 `ANDROID_HOME`.
 
-The build uses JDK 25; the three JVM library variants target Java 11 and restrict
+The build uses JDK 25; the JVM variants of the library modules target Java 11 and restrict
 JDK API use to that release. CI also runs their suites on Java 11. The toolchain
 runs tests on JDK 17 or later only, so `tools/java11_tests.py` runs the compiled
 tests with JUnit on the JDK you name:
@@ -243,7 +243,7 @@ Match the file you are editing. Beyond that:
   or another implementation. Name that source, so the next reader can check it.
 - **Prefer deriving over transcribing.** Nobody can mistype a generated table.
   Someone can mistype a copied table, and the tests may still pass.
-- **The core module depends on `kotlin-stdlib` and nothing else.** Anything that
+- **The core module depends on `kotlin-stdlib` and ArchiveKodec, and nothing else.** Anything that
   needs Compose, Coil or a platform API belongs in one of the binding modules.
 - Use integer arithmetic in codecs, so the output is identical on every target.
 

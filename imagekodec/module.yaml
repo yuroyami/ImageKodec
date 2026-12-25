@@ -56,9 +56,9 @@ settings:
     pom:
       name: ImageKodec
       description: >-
-        Pure-Kotlin image codec core for Kotlin Multiplatform. Decodes PNG and APNG, JPEG, GIF, BMP, TIFF, JPEG 2000,
-        WebP (lossy, lossless and animated), AVIF, JPEG XL and JPEG XR; encodes PNG and APNG, JPEG, GIF, BMP, TIFF and
-        lossless WebP. Header-only probing, EXIF orientation, EXIF, XMP and ICC metadata kept through a re-encode,
+        Pure-Kotlin image codec core for Kotlin Multiplatform. Decodes and encodes PNG and APNG, JPEG, GIF, BMP, TIFF,
+        WebP, JPEG 2000, AVIF, JPEG XL and JPEG XR, stills and animations, lossy and lossless, and HEIC with the
+        imagekodec-heic module; reads and writes CCITT fax and JBIG2 data. Header-only probing, EXIF orientation, EXIF, XMP and ICC metadata kept through a re-encode,
         colour conversion to sRGB, geometry ops and hostile-input guards. Pure Kotlin; 21 targets across
         Android, JVM, Apple, Linux, Windows, androidNative, JS and Wasm.
 

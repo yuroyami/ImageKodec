@@ -3,10 +3,9 @@ package io.github.yuroyami.imagekodec
 import io.github.yuroyami.imagekodec.codec.avif.AvifContainer
 
 /**
- * Image container formats ImageKodec can *identify* from magic bytes. Sniffing
- * intentionally recognises more formats than [ImageKodec.decode] currently
- * handles: "that's a WebP we can't decode yet" is a far better error than
- * "unknown format".
+ * The image formats ImageKodec tells apart by their magic bytes. [ImageKodec.decode] reads
+ * each of them, [HEIC] with the `imagekodec-heic` module. A file can still use a feature that
+ * this build lacks, which [ImageKodec.probe] reports.
  */
 public enum class ImageFormat {
     PNG,

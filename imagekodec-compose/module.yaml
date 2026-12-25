@@ -47,8 +47,8 @@ settings:
       name: ImageKodec Compose
       description: >-
         Compose Multiplatform binding for ImageKodec: the KiteImage() composable, which auto-detects animated versus
-        static input and plays GIF, APNG, animated WebP, animated AVIF and animated JPEG XL with correct delays,
-        disposal and loop count, plus KiteBitmap-to-ImageBitmap conversion. Builds for the seven Compose
+        static input and plays every animated format of the core with correct delays, disposal and loop
+        count, plus KiteBitmap-to-ImageBitmap conversion. Builds for the seven Compose
         Multiplatform targets, not the full ImageKodec core set.
 
 # Gradle named the klib "io.github.yuroyami:imagekodec-compose". Keep that name, or libraries built against

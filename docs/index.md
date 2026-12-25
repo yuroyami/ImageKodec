@@ -2,8 +2,8 @@
 
 # ImageKodec
 
-Image codecs written in Kotlin, for Kotlin Multiplatform. Decode PNG, JPEG, GIF, BMP, TIFF,
-JPEG 2000, WebP, AVIF, JPEG XL and JPEG XR from a `ByteArray`, and HEIC with the separate `imagekodec-heic`
+Image codecs written in Kotlin, for Kotlin Multiplatform. Decode and encode PNG, JPEG, GIF, BMP, TIFF,
+WebP, JPEG 2000, AVIF, JPEG XL and JPEG XR, and HEIC with the separate `imagekodec-heic`
 module. The same code runs on Android, iOS, desktop, native, the browser and Wasm.
 
 <div class="kite-hero-actions" markdown>
@@ -30,6 +30,8 @@ commonMain.dependencies {
     implementation("io.github.yuroyami:imagekodec:0.5.0")
 }
 ```
+
+HEIC needs the `imagekodec-heic` module as well; read [HEIC](heic.md) before you add it.
 
 The Compose and Coil bindings are separate, optional modules that build for 7 of the 21 targets
 of the core. Read [Compose and Coil](compose-and-coil.md) before you add them.
@@ -73,7 +75,7 @@ for (frame in anim.frames) draw(frame.bitmap, frame.delayMillis)
 
 <a class="kite-card" href="encoding/">
 <strong>Writing images</strong>
-<span>PNG, APNG, JPEG, GIF, BMP, TIFF, WebP, AVIF, JPEG XR and HEIC.</span>
+<span>An encoder for every format, with its options, and a photo's metadata kept.</span>
 </a>
 
 <a class="kite-card" href="resizing/">

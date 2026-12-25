@@ -52,14 +52,6 @@ untrusted image.
 converts the colors to sRGB as a browser does. Pass `colorTarget = ColorTarget.Source` to draw the
 samples as stored.
 
-## HEIC
-
-The core reads HEIF files, and decodes AVIF on its own. HEIC holds HEVC pictures, whose decoder is
-in the `imagekodec-heic` module. Neither binding depends on it: add it and call
-`ImageKodecHeic.install()` once at startup, before the first decode. Without it, `KiteImage`
-reports an `UnsupportedImageException` to `onError`, and `KiteImageDecoder.Factory` leaves the file
-to the platform decoder of Coil.
-
 Four more declarations are public, for code that runs its own decode:
 
 - an overload of `KiteImage` that takes a `KiteBitmap`
@@ -70,6 +62,14 @@ Four more declarations are public, for code that runs its own decode:
   is the form for an app that converts frames as `ImageKodec.decodeAnimationFrames` hands them out.
   Give it a `KiteAnimation`, and it converts each frame once while a player shows it. When the last
   player leaves the composition, it drops every frame but the first.
+
+## HEIC
+
+The core reads HEIF files, and decodes AVIF on its own. HEIC holds HEVC pictures, whose decoder is
+in the `imagekodec-heic` module. Neither binding depends on it: add it and call
+`ImageKodecHeic.install()` once at startup, before the first decode. Without it, `KiteImage`
+reports an `UnsupportedImageException` to `onError`, and `KiteImageDecoder.Factory` leaves the file
+to the platform decoder of Coil.
 
 ## Use it with Coil
 

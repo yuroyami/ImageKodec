@@ -149,8 +149,8 @@ jobs:
 
       # A skipped oracle test reads exactly like a passing one, so the tools are installed
       # rather than left to chance, and a missing one fails this step. The tests find them on
-      # PATH. Ubuntu's ImageMagick is version 6, whose command is `convert`; the tests fall
-      # back to it when there is no `magick`.
+      # PATH. Ubuntu 26.04's ImageMagick is version 7. 24.04 has version 6, whose command is
+      # `convert`; the tests fall back to it when there is no `magick`.
       - name: Install the oracle tools
         run: |
           echo "$HOME/oracle-tools" >> "$GITHUB_PATH"

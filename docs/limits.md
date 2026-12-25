@@ -20,8 +20,7 @@ ImageKodec does not do, and the bounds it puts on hostile input.
   AVIF and HEIC at 16 bits. Other formats come through it at 8 bits, widened. A JPEG 2000 sample that converts to RGB stays inside the 8-bit level that
   `decode` rounds it to, so that `toBitmap` gives what `decode` gives: a sample of more than 8 bits
   can move by up to 255 sixteen-bit units to stay in that level.
-- The AVIF encoder writes still intra pictures only (see [AVIF](#avif)), and the JPEG XL
-  encoder writes a part of the format. See
+- Each encoder writes a part of its format. See
   [Writing images](encoding.md#what-the-encoders-do-not-write).
 - `encodeCcitt` and `CcittFax.encode` write rows of up to 65536 pixels and refuse a wider page
   with `IllegalArgumentException`; T.4 pages are 1728 to 4864 wide. `encodeJbig2` writes one generic
@@ -62,7 +61,8 @@ ImageKodec does not do, and the bounds it puts on hostile input.
 
 ## Size ceilings
 
-- All image decoders cap their output at 2^28 pixels (about 1 GiB of ARGB).
+- All image decoders cap their output at 2^28 pixels (about 1 GiB of ARGB). The ceiling bounds the
+  output size. It does not promise that a device has enough free memory.
 - WebP, AVIF, HEIC, JPEG XL, JPEG XR, fax-compressed TIFF, `CcittFax` and `Jbig2Decoder` use that ceiling alone.
   Constant VP8L pixels and fax reference rows can take no entropy bits, or one bit a row, so a
   ratio to the input size would refuse valid files.
@@ -99,7 +99,6 @@ The decoder counts the work as follows:
 
 A file that the full decode accepts is never refused by `decodeAnimationDownscaledTo`.
 `ImageKodec.framesThatFit` gives the largest `maxFrames` that fits, from the header alone.
-- The ceiling bounds the output size. It does not promise that a device has enough free memory.
 
 ## Probe
 
@@ -499,10 +498,11 @@ those targets.
 
 ### Encoding
 
-`encodeHeic` writes intra HEVC still images only (#174): no image sequence, depth map, gain map,
-premultiplied alpha, limited range, HDR transfer or matrix other than BT.601 (identity when lossless).
-HEVC holds 12 bits at most, so `encodeHeic16` rounds to 8, 10 or 12 bits. A side may be 65535 at most
-and a grid 256 by 256 tiles; a single picture (`tileSize = null`) is held to HEVC's levels.
+`encodeHeic` writes stills of intra HEVC pictures (#174) and animations of P and B pictures (#177), measured
+in [HEVC sequences](heic.md#hevc-sequences). It writes no depth map, gain map, premultiplied alpha, limited
+range, HDR transfer or matrix other than BT.601 (identity when lossless). HEVC holds 12 bits at most, so
+`encodeHeic16` rounds to 8, 10 or 12 bits. A side may be 65535 at most and a grid 256 by 256 tiles; a single
+picture (`tileSize = null`) is held to HEVC's levels.
 
 `HeicEncodeBenchmarkTest` (run with `IMAGEKODEC_HEIC_ENCODE_BENCHMARK=1`) encodes the 4000 by 3000
 landscape of the photo-like test scenes at quality 50 and 80, effort 2, 8-bit 4:2:0 in tiles of 512,
@@ -655,7 +655,7 @@ picture.
 ## Orientation
 
 `probe` reports the orientation that a file declares: the EXIF tag of a JPEG, PNG, WebP or TIFF, the rotation
-and mirror of an AVIF, the header of a JPEG XL and the Transformation tag of a JPEG XR. `decode` applies it only when you pass
+and mirror of an AVIF or HEIC, the header of a JPEG XL and the Transformation tag of a JPEG XR. `decode` applies it only when you pass
 `applyOrientation = true`. The Compose binding and the Coil decoder apply it for you. The EXIF tag of a JPEG 2000
 file is not applied, as other readers do not apply it. A WebP has its EXIF block after the image, and a PNG can have
 it there, so `probe` needs the whole file to report the orientation of those two.

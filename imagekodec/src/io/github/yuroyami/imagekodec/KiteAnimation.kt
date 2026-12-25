@@ -21,11 +21,11 @@ public class KiteFrame(
 )
 
 /**
- * A decoded animation: GIF, APNG, animated WebP, animated AVIF and animated JPEG XL all arrive in this shape.
+ * A decoded animation: GIF, APNG, animated WebP and JPEG XL, and AVIF and HEIC image sequences all arrive in this shape.
  * Static images decode as a single frame, so [ImageKodec.decodeAnimation] is total
  * over every supported format.
  *
- * [loopCount] means the same thing in all three formats: `0` = loop forever,
+ * [loopCount] means the same thing in every format: `0` = loop forever,
  * `n > 0` = play the sequence `n` times. A file that carries no loop count at
  * all gets `1` (play once), which is what its absence has always meant in
  * practice.

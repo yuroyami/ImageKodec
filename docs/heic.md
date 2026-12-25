@@ -138,10 +138,11 @@ default runner, `TileRunner.Serial`, is the one to keep there.
 
 ## Writing HEIC
 
-`ImageKodec.encodeHeic` writes a HEIC file (#174). The core writes the HEIF container and converts
-RGB to planes; the module's intra HEVC encoder, which `install()` registers beside the decoder, codes
-each picture. The encoder is written from ITU-T H.265: one IDR picture of one I slice, with the
-decoder's own reconstruction, deblocking and SAO.
+`ImageKodec.encodeHeic` writes a HEIC file (#174). The core writes the HEIF container and converts RGB
+to planes; the module's HEVC encoder, which `install()` registers beside the decoder, codes each
+picture. The encoder is written from ITU-T H.265: a still is one IDR picture of one I slice, with the
+decoder's own reconstruction, deblocking and SAO. An animation becomes an [HEVC
+sequence](#hevc-sequences).
 
 ```kotlin
 ImageKodecHeic.install()
@@ -163,6 +164,7 @@ val tenBits = ImageKodec.encodeHeic16(bitmap16, HeifEncodeOptions(quality = 70))
 | `tileSize` | 0 | A picture wider or taller than this is a `grid` of tiles of this size. 0 leaves the size to the codec: 512 for HEIC. Null writes one picture. |
 | `thumbnailSize` | null | The longest side of a thumbnail item, scaled down from the picture. |
 | `orientation` | `Normal` | Written as `irot` and `imir`, so a reader shows `bitmap.oriented(orientation)`. |
+| `keyFrameInterval` | 0 | In an animation, a key frame at least every this many frames. 0 makes only the first frame one. |
 
 What the file holds:
 
@@ -215,17 +217,17 @@ The output is the same on every platform. `HeicEncodeOracleTest` checks it again
 XMP and ICC). On 4:2:0 and 4:2:2, heif-convert repeats each chroma sample where ImageKodec
 interpolates, so the two differ by up to 17 levels at colour edges and by 0.3 to 1.5 on average.
 
-Not written: image sequences (the HEVC side is below, the tracks are #177's other half), depth maps,
-gain maps, premultiplied alpha, limited range, other matrices or primaries than sRGB's and HDR
-transfer functions. A grid holds at most 256 by 256 tiles, and a side of 65535 is the most a reader
-accepts.
+Not written: depth maps, gain maps, premultiplied alpha, limited range, other matrices or primaries than
+sRGB's and HDR transfer functions. A grid holds at most 256 by 256 tiles, and a side of 65535 is the
+most a reader accepts.
 
 ### HEVC sequences
 
-The module also codes sequences of P and B pictures (#177), for the image sequence tracks that the
-core's HEIF writer adds. The entry point is internal: `HevcHeifEncoder.encodeSequence(frames,
-durations, parameters, sequence, cancellationCheck)` takes the planes of each frame, all of one size
-and format, with each frame's duration, and returns a `HevcSequence`:
+`ImageKodec.encodeHeic(animation, options)` writes an animation as an image sequence of P and B pictures
+(#177). The core writes the track, and the module codes the frames, through an internal function that
+this section describes: `HevcHeifEncoder.encodeSequence(frames, durations, parameters, sequence,
+cancellationCheck)` takes the planes of each frame, all of one size and format, with each frame's
+duration, and returns a `HevcSequence`:
 
 | Field | What a track writer does with it |
 | --- | --- |
@@ -318,14 +320,13 @@ about a tenth less size, and effort 1 a quarter of it for about two thirds more.
 x265's target, but `-tune ssim`, which turns its psycho-visual tuning off, moves the ratios by less
 than 0.04. The scenes are synthetic and short; no camera footage was measured.
 
-`encodeHeic(animation, options)` is in place for image sequences (#177): the core writes the track as it
-does for an animated AVIF, and asks the `hvc1` encoder for a sequence encoder through
-`HeifEncoder.openSequence`. The module's sequence encoder keeps every picture until the last, as the
-B pictures of a group refer to the pictures after them, then codes them with `encodeSequence` and hands
-the samples back in decoding order, each naming the picture it codes. The core writes the composition
-offsets (`ctts`) that reordered pictures need, and `keyFrameInterval` becomes the IDR period. Without
-the module the call throws `UnsupportedImageException` that names the module, as `encodeHeic` of a bitmap
-does.
+For `encodeHeic(animation, options)` the core writes the track as it does for an animated AVIF, and asks
+the `hvc1` encoder for a sequence encoder through `HeifEncoder.openSequence`. The module's sequence
+encoder keeps every picture until the last, as the B pictures of a group refer to the pictures after
+them, then codes them with `encodeSequence` and hands the samples back in decoding order, each naming
+the picture it codes. The core writes the composition offsets (`ctts`) that reordered pictures need, and
+`keyFrameInterval` becomes the IDR period. Without the module the call throws
+`UnsupportedImageException` that names the module, as `encodeHeic` of a bitmap does.
 
 The file leads with the brand of its first picture, `heic` or `heix`, since that picture is also the
 primary item, and lists `hevc` or `hevx` among the compatible brands: libheif 1.17 refuses a file whose

@@ -374,14 +374,14 @@ Pixel and Samsung phones save Ultra HDR JPEGs: after the main image comes a smal
 
 ## Removing the video of a Motion Photo
 
-Pixel and Samsung cameras save Motion Photos: a JPEG with a short MP4 video after the image, often as large as the photo. `motionPhoto` says where the video sits, and `removeMotion` returns the still photo without it:
+Pixel and Samsung cameras save Motion Photos: a JPEG with a short MP4 video after the image, or a HEIC or AVIF with the video in its `mpvd` box, often as large as the photo. `motionPhoto` says where the video sits, and `removeMotion` returns the still photo without it:
 
 ```kotlin
 val info = ImageKodec.motionPhoto(photo)          // null for a photo with no video
 val still = ImageKodec.removeMotion(photo)        // the photo, the video and its XMP item gone
 ```
 
-The still keeps the photo up to the video, with two segments changed. The MPF segment gets the new size of the image and the new offsets of the images after it. In the XMP, `GCamera:MotionPhoto` becomes 0, and the video's directory item and the older MicroVideo fields go. A gain map item and its bytes stay. A Samsung file is cut after its JPEG and any gain map, with its trailer. The still decodes to the same pixels.
+A HEIC or AVIF loses only its `mpvd` box. A JPEG keeps the photo up to the video, with two segments changed. The MPF segment gets the new size of the image and the new offsets of the images after it. In the XMP, `GCamera:MotionPhoto` becomes 0, and the video's directory item and the older MicroVideo fields go. A gain map item and its bytes stay. A Samsung file is cut after its JPEG and any gain map, with its trailer. The still decodes to the same pixels.
 
 ## Making a JPEG smaller without touching its pixels
 
@@ -401,7 +401,7 @@ val progressive = ImageKodec.repackJpeg(photo, progressive = true) // often smal
 ## HEIC
 
 `encodeHeic` writes a HEIF file of HEVC pictures (#174). The core writes the container and converts
-RGB to Y, Cb and Cr; the intra HEVC encoder of the `imagekodec-heic` module codes the pictures, so
+RGB to Y, Cb and Cr; the HEVC encoder of the `imagekodec-heic` module codes the pictures, so
 call `ImageKodecHeic.install()` first. Without it, `encodeHeic` throws `UnsupportedImageException`
 that names the module.
 
@@ -417,7 +417,7 @@ val kept = ImageKodec.encodeHeic(upright, HeifEncodeOptions(thumbnailSize = 320)
 
 ## AVIF
 
-`encodeAvif` writes an AVIF file: HEIF with AV1 pictures, coded by the core's own intra AV1 encoder
+`encodeAvif` writes an AVIF file: HEIF with AV1 pictures, coded by the core's own AV1 encoder
 (#176). AV1 is royalty-free, so the encoder needs no module. It takes the same `HeifEncodeOptions` as
 `encodeHeic`, and the file has the same structure: colour in BT.601's matrix in full range signalled as
 sRGB, alpha as an auxiliary image (`auxC` `urn:mpeg:mpegB:cicp:systems:auxiliary:alpha`), a thumbnail, `irot` and `imir`, and the ICC profile, EXIF and
@@ -624,8 +624,7 @@ ImageKodec.encodeJxl(animation, JxlEncodeOptions(lossless = true))       // dela
   skip mode, no global or warped motion, no OBMC, no inter-intra or masked compound, no distance
   weights, no switchable or dual interpolation filters, no eighth-sample vectors and no motion field
   projection.
-- The HEIC encoder writes still images only, with no image sequence, depth map, gain map or
-  premultiplied alpha. See [Writing HEIC](heic.md#writing-heic).
+- The HEIC encoder writes no depth map, gain map or premultiplied alpha, and no grid in an animation. See [Writing HEIC](heic.md#writing-heic).
 - The JPEG XR encoder writes neither hard tiles (the decoder reads them), 4:2:2 chroma, CMYK with
   alpha or N-channel formats through the public API (the tests write them through internal
   entries), CMYKDIRECT, fixed-point, half, float, RGBE, premultiplied or packed 5, 5-6-5 and 10-bit

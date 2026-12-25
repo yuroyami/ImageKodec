@@ -4,7 +4,7 @@ import io.github.yuroyami.imagekodec.ImageKodec
 
 /**
  * The entry point of the HEIC module: it adds the HEVC codec to the HEIF reader of the core, and the
- * intra HEVC encoder to its HEIF writer.
+ * HEVC encoder, for stills and animations, to its HEIF writer.
  *
  * ```kotlin
  * ImageKodecHeic.install()
@@ -22,7 +22,7 @@ import io.github.yuroyami.imagekodec.ImageKodec
 public object ImageKodecHeic {
     /**
      * Registers the HEVC codec of `hvc1` items and of `hvc1` and `hev1` tracks with
-     * [ImageKodec.registerHeifCodec], and the intra HEVC encoder of `hvc1` items with
+     * [ImageKodec.registerHeifCodec], and the HEVC encoder of `hvc1` items and tracks with
      * [ImageKodec.registerHeifEncoder], which `ImageKodec.encodeHeic` uses. Call it once at startup;
      * a second call changes nothing. It is safe to call from several threads.
      */

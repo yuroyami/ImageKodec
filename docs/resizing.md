@@ -49,7 +49,8 @@ Each reads the header, decodes a JPEG, JPEG 2000 or JPEG XR at the largest reduc
 covers the target, and finishes with the same box filter. So the result is never smaller than you
 asked for and never upscaled. A 6000 by 4000 JPEG asked for at 200 by 200 takes about a fifth of
 the time of a full decode followed by `scaled`, and it allocates 2.6 MiB where that allocates
-126 MiB. Other formats decode in full and filter once.
+126 MiB. A HEIC or AVIF grid decodes its tiles in full, and scales one row of them at a time, so the
+full-size image never exists there either. Other formats decode in full and filter once.
 
 To pick the reduction yourself:
 

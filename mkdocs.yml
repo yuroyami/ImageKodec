@@ -1,6 +1,6 @@
 site_name: ImageKodec
 site_url: https://yuroyami.github.io/ImageKodec/
-site_description: Image codecs written in Kotlin for Kotlin Multiplatform. Decode PNG, JPEG, GIF, BMP, TIFF, JPEG 2000, WebP, AVIF and JPEG XL from common code, with no platform image APIs underneath.
+site_description: Image codecs written in Kotlin for Kotlin Multiplatform. Decode and encode PNG, JPEG, GIF, BMP, TIFF, WebP, JPEG 2000, AVIF, JPEG XL, JPEG XR and HEIC from common code, with no platform image APIs underneath.
 site_author: yuroyami
 copyright: Apache-2.0
 

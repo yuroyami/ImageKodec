@@ -50,9 +50,9 @@ A `KiteBitmap` holds non-premultiplied ARGB_8888 pixels in a plain `IntArray`. N
 means the red, green and blue channels hold the original color, not the color already multiplied
 by the alpha value.
 
-`probe` reports the orientation that a file declares as `info.orientation`: the EXIF tag of a
-JPEG, PNG, WebP or TIFF, the rotation and mirror of an AVIF, and the header of a JPEG XL. `decode` applies it only
-when you pass `applyOrientation = true`.
+`probe` reports the orientation that a file declares as `info.orientation`: the EXIF tag of a JPEG,
+PNG, WebP or TIFF, the rotation and mirror of an AVIF or HEIC, the header of a JPEG XL and the
+Transformation tag of a JPEG XR. `decode` applies it only when you pass `applyOrientation = true`.
 
 ## What each format decodes
 
@@ -67,7 +67,7 @@ when you pass `applyOrientation = true`.
 | TIFF | TIFF and BigTIFF, strips and tiles, raw/PackBits/LZW/Deflate/Zstandard/LZMA/CCITT G3 (1D/mixed 2D)/G4 with the uncompressed mode/JPEG (Technical Note 2 at 8 and 12 bits, YCbCr in one plane or separate ones, and old-style, in tiles of any layout and in separate planes), photometric 0/1/2/3/5/6 including subsampled YCbCr and CMYK, unsigned integers of 1 to 32 bits, signed integers, IEEE floats of 16, 24, 32 and 64 bits, predictors 2 and 3, both planar configurations (subsampled YCbCr in separate planes only as JPEG), every page |
 | JPEG 2000 | JP2 and JPH containers and raw J2K codestream, all of Part 1: every code-block style, progression order changes (POC), packed packet headers (PPM and PPT) and regions of interest (RGN); HTJ2K (ITU-T T.814), the HT block coder's cleanup, SigProp and MagRef passes, alone or beside Part 1 tile-components; the sRGB, gray, sYCC, e-sYCC, CMYK, CMY and CIELab colour spaces |
 | AVIF | still images and animated image sequences: every AV1 coding tool, intra and inter, with the loop filter, CDEF, superres, loop restoration and film grain, 8 to 12 bits in 4:0:0, 4:2:0, 4:2:2 and 4:4:4, every matrix but SMPTE ST 2085 (constant luminance and ICtCp as zimg converts them), alpha straight or premultiplied, grids, sample transforms, overlays, clean aperture, rotation and mirror |
-| HEIC | with the `imagekodec-heic` module installed: intra, P and B HEVC pictures and image sequences of the Main, Main 10, Main Still Picture and format range extensions profiles with their range extension tools, 8 to 16 bits in 4:0:0, 4:2:0, 4:2:2 and 4:4:4, with deblocking, SAO, wavefront rows, tiles and dependent slices, and the HEIF structure of the AVIF row. Without the module, `probe` and `readMetadata` still read the container |
+| HEIC | with the `imagekodec-heic` module installed: intra, P and B HEVC pictures and image sequences of the Main, Main 10, Main Still Picture, format range extensions and screen content coding extensions profiles, 8 to 16 bits in 4:0:0, 4:2:0, 4:2:2 and 4:4:4, with deblocking, SAO, wavefront rows, tiles and dependent slices, and the HEIF structure of the AVIF row. Without the module, `probe` and `readMetadata` still read the container |
 | JPEG XL | the bare codestream and the container, both coding modes: lossy VarDCT with every transform size, and Modular, lossless or lossy. Progressive passes, LF frames, patches, splines, noise, both smoothing filters, upsampling, samples of up to 16 bits and float samples, alpha straight or premultiplied, extra channels, spot colors, CMYK with its black channel and profile, recompressed JPEGs, layers with every blend mode, animations |
 | JPEG XR | the container of T.832 Annex A and HD Photo's, lossless and lossy, spatial and frequency order, the three overlap modes, Y only, 4:2:0, 4:2:2 and 4:4:4, soft and hard tiles, planar and interleaved alpha, straight or premultiplied, in the gray, RGB and BGR pixel formats at 8 and 16 bits, 16-bit and 32-bit fixed point, half and float, the packed 5-5-5, 5-6-5 and 10-10-10 formats, 32bppRGBE, a mantissa a channel and a shared exponent, CMYK at 8 and 16 bits with or without alpha, and the N-channel formats of 3 to 8 channels |
 
@@ -181,7 +181,7 @@ a scientific or medical image or a graded photograph, `decode16` keeps the whole
 - every bit that a 16-bit PNG or TIFF stores
 - every bit of a JPEG 2000 component up to 16 bits deep
 - every bit of a 12-bit JPEG, or of a lossless JPEG of 9 to 16 bits, as medical images carry them
-- a 10- or 12-bit AVIF, converted to RGB at 16 bits
+- an AVIF or HEIC of more than 8 bits, converted to RGB at 16 bits
 - a JPEG XL sample of up to 16 bits (a deeper sample or a float sample is rounded to 16 bits)
 - a JPEG XR sample of 16 bits, and a fixed-point, half or float sample converted to sRGB at 16 bits
 
@@ -214,12 +214,12 @@ c[x, y, 3]         // the K sample of a CMYK pixel, 0..255
 
 It runs the same decode and upsampling as `decodeReduced`, at about the same cost. The color
 conversion of the decoder, applied to these samples, gives exactly the pixels that `decodeReduced`
-returns.
+returns. `decodeJpxComponents` does the same for a JPEG 2000 image.
 
 ## Format sniffing
 
-`ImageFormat.sniff` (and `ImageKodec.detect`) recognize PNG, JPEG, GIF, BMP, WEBP, TIFF, JP2, AVIF
-and JXL from the magic bytes alone. Every one of them has a decoder, but a feature inside a format
+`ImageFormat.sniff` (and `ImageKodec.detect`) recognize every format of the
+[table](#what-each-format-decodes) from the magic bytes alone; an APNG is a `PNG`. A feature inside a format
 can still be unsupported. `probe` is the call that reports that, through `isDecodable`.
 
 ## JBIG2 and CCITT fax

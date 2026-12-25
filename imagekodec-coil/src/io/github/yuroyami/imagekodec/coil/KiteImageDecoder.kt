@@ -38,8 +38,8 @@ import okio.use
  *
  * The factory uses `ImageKodec.probe` and a complete WebP chunk-header walk to
  * decide whether this build can decode the bytes. It claims PNG and APNG, JPEG,
- * GIF, BMP, lossy and lossless WebP (including animations), TIFF, JP2, AVIF
- * and JPEG XL, and HEIC once a codec for its items is installed: HEVC needs the
+ * GIF, BMP, lossy and lossless WebP (including animations), TIFF, JP2, AVIF,
+ * JPEG XL and JPEG XR, and HEIC once a codec for its items is installed: HEVC needs the
  * `imagekodec-heic` module and a call to `ImageKodecHeic.install()` at startup,
  * which this module does not make. Without it a HEIC file falls through to the
  * platform decoder. A HEIF file whose `meta` box runs past the first 64 KiB is

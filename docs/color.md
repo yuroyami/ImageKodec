@@ -66,7 +66,7 @@ PNG's own chunks convert too, in the order of the PNG third edition: `cICP`, the
 `sRGB`, then `gAMA` with `cHRM`. When `gAMA` or `cHRM` stands alone, the missing half means the
 primaries or the curve of sRGB, as Chrome reads them.
 
-An AVIF converts through its `nclx` code points after its profile.
+An AVIF or HEIC converts through its `nclx` code points after its profile.
 
 A JPEG XL file converts through its profile, or through the color encoding that its header names.
 Without a target, a lossy JPEG XL file still converts from its internal XYB space to that encoding.

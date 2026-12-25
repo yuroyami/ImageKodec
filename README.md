@@ -1,8 +1,8 @@
 # ImageKodec
 
-Image codecs written in Kotlin for Kotlin Multiplatform: decode PNG, JPEG, GIF,
-BMP, TIFF, JPEG 2000, WebP, AVIF, JPEG XL and JPEG XR from a `ByteArray`, with the same code
-on every target. HEIC decodes and encodes with the separate `imagekodec-heic` module.
+Image codecs written in Kotlin for Kotlin Multiplatform: decode and encode PNG, JPEG, GIF,
+BMP, TIFF, WebP, JPEG 2000, AVIF, JPEG XL and JPEG XR, with the same code on every target,
+and HEIC with the separate `imagekodec-heic` module.
 
 <sub>AI tools wrote much of the code, tests and documentation in this project, under the
 direction and review of its author.</sub>
@@ -27,7 +27,8 @@ and chroma subsampling (color stored at a lower resolution than brightness) are 
 you see a pixel.
 
 The core artifact is pure Kotlin. Its one dependency is [ArchiveKodec](https://github.com/yuroyami/ArchiveKodec),
-which supplies DEFLATE, zlib, LZW, PackBits, Zstandard and LZMA. Compose and Coil bindings come as two optional modules.
+which supplies DEFLATE, zlib, LZW, PackBits, Zstandard and LZMA. HEIC and the bindings
+for Compose and Coil come as three optional modules.
 
 ## Install
 
@@ -44,15 +45,24 @@ dependencies:
   - io.github.yuroyami:imagekodec:0.5.0
 ```
 
-The optional modules are `imagekodec-compose` and `imagekodec-coil`, at the same version.
+Three optional modules have the same version:
+
+```kotlin
+implementation("io.github.yuroyami:imagekodec-heic:0.5.0")      // HEIC, on every target of the core
+implementation("io.github.yuroyami:imagekodec-compose:0.5.0")   // the KiteImage composable
+implementation("io.github.yuroyami:imagekodec-coil:0.5.0")      // the Coil 3 decoder
+```
+
+HEIC also needs one call at startup, `ImageKodecHeic.install()`. HEVC is covered by patents, so read
+[HEIC](docs/heic.md) before you ship that module.
 
 > [!IMPORTANT]
-> The two optional modules build for seven targets only: Android, `jvm`, `iosArm64`,
+> The Compose and Coil modules build for seven targets only: Android, `jvm`, `iosArm64`,
 > `iosSimulatorArm64`, `macosArm64`, `js` and `wasmJs`. A project that also targets `iosX64`,
 > Linux, Windows, tvOS, watchOS, androidNative or wasmWasi resolves the core and then fails to
 > resolve them. Keep them out of any source set that includes those targets.
 
-The optional modules depend on Compose Multiplatform `1.13.0`, so dependency resolution
+Those two modules depend on Compose Multiplatform `1.13.0`, so dependency resolution
 can raise the Compose version of your app to that release. On Android they need `compileSdk` 37.1
 or newer.
 
@@ -115,7 +125,7 @@ The Compose and Coil bindings convert to sRGB by default. See [Color management]
 
 ### Make a thumbnail
 
-`decodeScaled` decodes a JPEG or JPEG 2000 at a reduced size inside the decoder, so the full-size
+`decodeScaled` decodes a JPEG, JPEG 2000 or JPEG XR at a reduced size inside the decoder, so the full-size
 image never exists. A 6000 by 4000 JPEG decoded for a 200 by 200 box takes about a fifth of the time
 of a full decode and allocates 2.6 MiB instead of 126 MiB.
 
@@ -132,10 +142,7 @@ val png: ByteArray = ImageKodec.encodePng(bitmap)
 val jpeg: ByteArray = ImageKodec.encodeJpeg(bitmap, quality = 85)
 ```
 
-There are encoders for PNG and APNG, JPEG (stb_image_write's, or a port of Jpegli for smaller
-files), GIF, BMP, TIFF, WebP (lossy and lossless, still and animated), AVIF, JPEG XR and, with the
-`imagekodec-heic` module, HEIC. See
-[Writing images](docs/encoding.md).
+Every format of the table below has an encoder. See [Writing images](docs/encoding.md).
 
 ### Show an image in Compose
 
@@ -165,7 +172,7 @@ keeps its fetching and caching while ImageKodec decodes. See [Compose and Coil](
 | AVIF | stills and image sequences, 8 to 12 bits | stills and grids, and image sequences of inter frames, 8 to 12 bits, alpha, lossless |
 | JPEG XL | both coding modes, layers, animation and CMYK | lossy VarDCT and lossless Modular, 8 or 16 bits, alpha, animation |
 | JPEG XR | HD Photo and JPEG XR, 8 and 16 bits, fixed point, half, float, RGBE, CMYK and N channels, alpha | lossy and lossless, 8 and 16 bits, alpha, CMYK, tiles |
-| HEIC | stills, grids, alpha, depth and gain maps, and image sequences, 8 to 16 bits, with the `imagekodec-heic` module | intra stills and grids, 8 to 12 bits, alpha, lossless, with the `imagekodec-heic` module |
+| HEIC | stills, grids, alpha, depth and gain maps, and image sequences, 8 to 16 bits, with the `imagekodec-heic` module | stills and grids, and image sequences of P and B pictures, 8 to 12 bits, alpha, lossless, with the `imagekodec-heic` module |
 
 `readMetadata` reads the EXIF block, XMP packet and ICC profile of every format above that carries
 them, and each encoder writes those its format has a place for: GIF keeps XMP and ICC, BMP only ICC.

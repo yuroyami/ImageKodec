@@ -10,9 +10,9 @@ deblocking filter, sample adaptive offset, tiles, wavefront rows and dependent s
 keeps the decoded picture buffer from one sample of a track to the next. A picture that needs a tool
 it lacks, a CTB of 8 samples for one, reports so in `ImageInfo.unsupportedReason`.
 
-`install()` also registers an intra HEVC encoder, written from ITU-T H.265, through which
+`install()` also registers an HEVC encoder, written from ITU-T H.265, through which
 `ImageKodec.encodeHeic` and `encodeHeic16` write HEIC files: one I picture of 8 to 12 bits in any
-chroma format for each item, lossy or lossless.
+chroma format for each item, lossy or lossless, and I, P and B pictures for the frames of an animation.
 
 HEVC is covered by patents that pools such as Access Advance and Via LA license. Check what
 applies to your product before you ship this module.
