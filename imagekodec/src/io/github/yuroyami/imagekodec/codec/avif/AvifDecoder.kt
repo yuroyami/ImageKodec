@@ -392,11 +392,30 @@ internal object AvifDecoder {
     }
 
     /**
-     * The check of one still of [shown] size, whose data of [bytes] bytes may code pictures before the one it
+     * The check of one still of [shown] size in a file of [bytes] bytes. Its data may code pictures before the one it
      * shows, each with a size of its own: lower layers, or frames that are only referred to (#274).
      */
-    private class StillCheck(private val shown: Pair<Int, Int>, bytes: Int) : PictureCheck(FrameGuard.absolute("AVIF", bytes, 1)) {
+    private class StillCheck(private val shown: Pair<Int, Int>, bytes: Int) :
+        PictureCheck(FrameGuard("AVIF", bytes, 1, Budget.MAX_PIXELS, Budget.workCap(bytes, 8, MIN_WORK), inputRelative = false)) {
         override fun checkSize(width: Int, height: Int) = checkCoded(width, height, shown)
+    }
+
+    /**
+     * The pictures that the data of one item codes, as its headers name them: how many [pixels] they have together, and the
+     * size of the largest. The plan of a file adds up those of all its items, so what it refuses does not depend on
+     * which tile decodes first, and [probe] refuses the same (#274).
+     */
+    class CodedPictures : HeifPictureCheck {
+        var pixels = 0L
+            private set
+        var largest = 0 to 0
+            private set
+
+        override fun beforePicture(width: Int, height: Int) {
+            val size = width.toLong() * height
+            pixels += size
+            if (size > largest.first.toLong() * largest.second) largest = width to height
+        }
     }
 
     // ---- codecs -----------------------------------------------------------------------
@@ -424,12 +443,16 @@ internal object AvifDecoder {
     private fun inspect(c: AvifContainer, item: AvifItem, codec: HeifCodec): HeifCodecInfo? {
         c.inspected[item.id]?.let { return it }
         val span = c.itemSpanOrNull(item) ?: return null
-        return inspect(item, codec, span).also { c.inspected[item.id] = it }
+        val pictures = CodedPictures()
+        return inspect(item, codec, span, pictures).also {
+            c.inspected[item.id] = it
+            c.pictures[item.id] = pictures
+        }
     }
 
-    private fun inspect(item: AvifItem, codec: HeifCodec, span: AvifSpan): HeifCodecInfo {
+    private fun inspect(item: AvifItem, codec: HeifCodec, span: AvifSpan, check: HeifPictureCheck): HeifCodecInfo {
         val config = configuration(item.properties, codec)
-        return if (codec === Av1Codec) Av1Codec.inspect(config, span, operatingPoint(item), layer(item)) else codec.inspect(config, span.data, span.start, span.end)
+        return if (codec === Av1Codec) Av1Codec.inspect(config, span, operatingPoint(item), layer(item), check) else codec.inspect(config, span.data, span.start, span.end, check)
     }
 
     private fun operatingPoint(item: AvifItem): Int = item.property<AvifProperty.OperatingPoint>()?.index ?: 0
@@ -849,7 +872,9 @@ internal object AvifDecoder {
         val codec = codecOf(item)
         if (codec != null) {
             // Data a probe cannot see yet is checked when it decodes.
-            return inspect(c, item, codec)?.unsupportedReason
+            val h = inspect(c, item, codec) ?: return null
+            if (h.unsupportedReason == null && h.width > 0 && h.height > 0) checkedSize(item, h, c.pictures[item.id])
+            return h.unsupportedReason
         }
         val ids = c.referencesFrom(item.id, DIMG)
         val used = if (item.type == TMAP) ids.take(1) else ids.toSet()
@@ -875,13 +900,17 @@ internal object AvifDecoder {
     /**
      * Why making the picture of [item] and its [alpha] image takes too long or keeps too much in memory, or null. A few
      * bytes of a derived image name a whole input again, so its size alone does not bound the work: a small file can
-     * draw one large flat picture tens of thousands of times.
+     * draw one large flat picture tens of thousands of times. The data of one coded picture may also code many that
+     * never show, and the tiles of a grid may share that data (#274).
      */
     private fun tooMuchWork(c: AvifContainer, item: AvifItem, alpha: AvifItem?): String? {
         val count = WorkCount(c)
         val work = count.work(item, 0) + (alpha?.let { count.work(it, 0) } ?: 0)
         val limit = Budget.workCap(c.data.size, 8, MIN_WORK)
-        if (work > limit) return "AVIF derived item ${item.id} whose inputs come to $work pixels of work, more than $limit"
+        if (work > limit) {
+            val what = if (item.type in DERIVED_TYPES) "derived item ${item.id} whose inputs come" else "item ${item.id} whose pictures come"
+            return "AVIF $what to $work pixels of work, more than $limit"
+        }
         val most = Budget.limits.maxPixels
         return if (count.kept > most) "AVIF derived item ${item.id} that keeps ${count.kept} pixels of its inputs in memory, more than $most" else null
     }
@@ -904,7 +933,7 @@ internal object AvifDecoder {
             private set
 
         /**
-         * The work of making [item], in pixels: those of each coded picture under it, which decodes once, and those of each
+         * The work of making [item], in pixels: those of each picture that the coded items under it code, which decode once, and those of each
          * use of an input. An item made before counts nothing. One that is damaged counts nothing either, since it fails first.
          */
         fun work(item: AvifItem, depth: Int): Long {
@@ -913,7 +942,7 @@ internal object AvifDecoder {
                 if (item.type == IOVL) return overlay(item, depth)
                 val pixels = pixels(itemSize(c, item, depth))
                 if (c.isShared(item.id)) kept += pixels
-                if (item.type !in DERIVED_TYPES) return pixels
+                if (item.type !in DERIVED_TYPES) return maxOf(pixels, c.pictures[item.id]?.pixels ?: 0)
                 return derived(item, depth, pixels)
             } catch (_: ImageDecodeException) {
                 return 0
@@ -1058,7 +1087,7 @@ internal object AvifDecoder {
                 } catch (_: ImageDecodeException) {
                     null
                 }
-                if (coded != null && coded.width > 0 && coded.height > 0) return checkedSize(item, coded)
+                if (coded != null && coded.width > 0 && coded.height > 0) return checkedSize(item, coded, c.pictures[item.id])
             }
             // The same ceiling as a grid or an overlay, so probe promises no size past it.
             if (ispe.width !in 1..MAX_SIDE || ispe.height !in 1..MAX_SIDE || ispe.width * ispe.height > Budget.MAX_PIXELS) {
@@ -1069,7 +1098,7 @@ internal object AvifDecoder {
         val codec = codecOf(item)
         if (codec != null) {
             val h = inspect(c, item, codec) ?: throw ImageDecodeException("AVIF: item ${item.id} has no 'ispe' and its data is cut off")
-            return checkedSize(item, h)
+            return checkedSize(item, h, c.pictures[item.id])
         }
         val first = c.referencesFrom(item.id, DIMG).firstOrNull()?.let { c.items[it] }
             ?: throw ImageDecodeException("AVIF: item ${item.id} has no size")
@@ -1110,10 +1139,11 @@ internal object AvifDecoder {
         }
     }
 
-    /** The size [item] shows where [h] is what its codec reads from its data. */
-    private fun checkedSize(item: AvifItem, h: HeifCodecInfo): Pair<Int, Int> {
+    /** The size [item] shows where [h] is what its codec reads from its data, and [pictures] what that data codes. */
+    private fun checkedSize(item: AvifItem, h: HeifCodecInfo, pictures: CodedPictures?): Pair<Int, Int> {
         val shown = shownSize(item.property<AvifProperty.Extent>(), h.width to h.height)
         checkCoded(h.width, h.height, shown)
+        if (pictures != null && pictures.pixels > 0) checkCoded(pictures.largest.first, pictures.largest.second, shown)
         return shown
     }
 
@@ -1423,15 +1453,14 @@ internal object AvifDecoder {
             val check = StillCheck(h.width to h.height, c.data.size)
             return TrackReader(c, track, cancel, check).next() ?: throw ImageDecodeException("AVIF: track ${track.id} shows no frame")
         }
-        return still(codec, config, first, h.width to h.height, 0, 0xFFFF, cancel)
+        return still(codec, config, first, StillCheck(h.width to h.height, c.data.size), 0, 0xFFFF, cancel)
     }
 
     /**
-     * The picture of [shown] size that [span] shows, decoded by [codec]. The core's own AV1 decoder reads it in place; a
+     * The picture that [span] shows, decoded by [codec] under [check]. The core's own AV1 decoder reads it in place; a
      * session takes an array.
      */
-    private fun still(codec: HeifCodec, config: ByteArray?, span: AvifSpan, shown: Pair<Int, Int>, operatingPoint: Int, layer: Int, cancel: (() -> Unit)?): AvifPlanes {
-        val check = StillCheck(shown, span.end - span.start)
+    private fun still(codec: HeifCodec, config: ByteArray?, span: AvifSpan, check: StillCheck, operatingPoint: Int, layer: Int, cancel: (() -> Unit)?): AvifPlanes {
         if (codec === Av1Codec) return planesOf(Av1Codec.still(config, span, operatingPoint, layer, check, cancel))
         return planesOf(codec.open(config, check).decode(span.bytes(), cancel) ?: throw ImageDecodeException("AVIF: an item of type '${codec.itemType}' shows no picture"))
     }
@@ -1461,8 +1490,9 @@ internal object AvifDecoder {
                 val data = c.itemSpan(item)
                 // The plan has read every item's headers; one it did not is read without keeping it, as a tile runner
                 // may be running this.
-                val shown = checkedSize(item, c.inspected[item.id] ?: inspect(item, codec, data))
-                val planes = still(codec, config, data, shown, operatingPoint(item), layer(item), cancel)
+                val pictures = c.pictures[item.id] ?: CodedPictures()
+                val shown = checkedSize(item, c.inspected[item.id] ?: inspect(item, codec, data, pictures), pictures)
+                val planes = still(codec, config, data, StillCheck(shown, c.data.size), operatingPoint(item), layer(item), cancel)
                 shown(planes, shownSize(item.property<AvifProperty.Extent>(), planes.width to planes.height))
             }
         }

@@ -68,8 +68,8 @@ ImageKodec does not do, and the bounds it puts on hostile input.
   ratio to the input size would refuse valid files.
 - An AVIF or HEIC item may code more samples than its `ispe` shows, as padding. One that codes over
   2^20 pixels and over four times its `ispe` is refused before it decodes. The bound holds for every picture
-  of the data, shown or not, and all of them together have the work limit of an animation. The layers over the
-  one that `lsel` names are not decoded.
+  of the data, shown or not, and all of them count toward the work limit of a derived image, below. The layers
+  over the one that `lsel` names are not decoded.
 - Other paths also keep a loose bound relative to the input: 4096 pixels for each input byte,
   scaled by eight divided by the stored bits per pixel for PNG and TIFF pixels smaller than a byte.
   That bound can still refuse a file that compresses unusually well.
@@ -223,13 +223,15 @@ where the image does not.
   refuses it as unsupported, and no tool here writes it, so no file could be checked.
 - A sample transform token outside the set the AVIF specification defines (0 to 32, 64 to 67 and 128 to 137)
   throws `UnsupportedImageException`: the others are reserved.
-- A derived image (`grid`, `iovl`, `sato`, `iden`, `tmap`) may take the work of 4,096 pixels for each byte of the
-  file, at least 536,870,912 (2^29), what the largest grid takes with its alpha, and at most 1,073,741,824 (2^30), in
-  AVIF and in HEIC. Past that `isDecodable` is false and a decode throws `UnsupportedImageException`, because a file
-  of a few hundred kilobytes can name one large flat picture tens of thousands of times. Each coded picture counts its
-  pixels once. Each use of an input by an overlay counts the pixels that lie on the canvas and 2 to the power of its
-  bit depth more; each use by another derived image counts all the input's pixels, except the first use of a coded
-  picture. A sample transform counts one pixel more for every 4 tokens a sample, a power as 64 tokens.
+- An image item with its alpha, derived (`grid`, `iovl`, `sato`, `iden`, `tmap`) or not, may take the work of 4,096
+  pixels for each byte of the file, at least 536,870,912 (2^29), what the largest grid takes with its alpha, and at
+  most 1,073,741,824 (2^30), in AVIF and in HEIC. Past that `isDecodable` is false and a decode throws
+  `UnsupportedImageException`, because a file of a few hundred kilobytes can name one large flat picture tens of
+  thousands of times. Each picture that a coded item codes, shown or not, counts its pixels once; a codec that an app
+  registers and that does not name them all in `HeifCodec.inspect` counts the shown one, and has the same limit for
+  the others of each item. Each use of an input by an overlay counts the pixels that lie on the canvas and 2 to the
+  power of its bit depth more; each use by another derived image counts all the input's pixels, except the first use
+  of a coded picture. A sample transform counts one pixel more for every 4 tokens a sample, a power as 64 tokens.
 - The pictures that a derived image keeps in memory may come to 268,435,456 (2^28) pixels, and one that needs more is
   refused in the same way. They are the ones that are used more than once, the inputs of a sample transform after the
   second, and the canvas of a grid while its tiles are derived images themselves.

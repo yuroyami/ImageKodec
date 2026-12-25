@@ -192,8 +192,8 @@ internal class Av1Decoder(private val operatingPoint: Int = 0, private val topLa
         }
         frameHeader = fh
         lastSize = fh.upscaledWidth to fh.frameHeight
-        if (headersOnly) return
         pictureCheck?.invoke(fh.upscaledWidth, fh.frameHeight)
+        if (headersOnly) return
         val cdfs = if (fh.primaryRefFrame == Av1FrameHeader.PRIMARY_REF_NONE) {
             Av1Cdfs.initial(fh.baseQIdx)
         } else {
@@ -383,10 +383,8 @@ internal class Av1Decoder(private val operatingPoint: Int = 0, private val topLa
                 refs.copy(idx, i)
             }
         }
-        if (picture != null && !headersOnly) {
-            pictureCheck?.invoke(refs.upscaledWidth[idx], refs.frameHeight[idx])
-            output(fh, picture)
-        }
+        if (picture != null || headersOnly) pictureCheck?.invoke(refs.upscaledWidth[idx], refs.frameHeight[idx])
+        if (picture != null && !headersOnly) output(fh, picture)
         frameHeader = null
     }
 
@@ -414,10 +412,15 @@ internal class Av1Decoder(private val operatingPoint: Int = 0, private val topLa
 
         /**
          * The sequence header of [config] and [data], from [start] to [end], and what their frame headers need, without
-         * decoding a tile: the size of the last frame, and why a frame cannot be decoded.
+         * decoding a tile: the size of the last frame, and why a frame cannot be decoded. [check] runs with the size of
+         * each frame that a decode would run its [pictureCheck] with.
          */
-        fun inspect(config: ByteArray?, data: ByteArray, start: Int, end: Int, operatingPoint: Int = 0, topLayer: Int = 0xFFFF): Av1Inspection {
+        fun inspect(
+            config: ByteArray?, data: ByteArray, start: Int, end: Int, operatingPoint: Int = 0, topLayer: Int = 0xFFFF,
+            check: ((width: Int, height: Int) -> Unit)? = null,
+        ): Av1Inspection {
             val d = Av1Decoder(operatingPoint, topLayer)
+            d.pictureCheck = check
             d.headersOnly = true
             if (config != null && config.isNotEmpty()) d.configure(config)
             d.run(data, start, end)

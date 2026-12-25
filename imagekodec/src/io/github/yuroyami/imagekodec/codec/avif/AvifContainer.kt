@@ -197,6 +197,9 @@ internal class AvifContainer(
     /** What each item's codec reads from its headers, by item id: the size, the colour and the frame check all ask (#245). */
     val inspected = HashMap<Long, HeifCodecInfo>()
 
+    /** The pictures that the data of each inspected item codes, by item id (#274). */
+    val pictures = HashMap<Long, AvifDecoder.CodedPictures>()
+
     /** What each item shows, and what its properties and those of the items under it say, by item id. */
     val shown = HashMap<Long, AvifDecoder.Shown>()
     val sizes = PerItem<Pair<Int, Int>>()

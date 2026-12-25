@@ -19,8 +19,10 @@ internal object HevcHeaderReader {
     /**
      * The headers of [data] from [start] to [end], with the parameter sets of [config] first. Parameter sets may also sit in
      * the sample data, as a Sony camera writes them (#140). Returns null when there is no SPS at all.
+     *
+     * With [check], it reads the first slice segment header of every picture of [data], and [check] runs with the size of each.
      */
-    fun read(config: HevcConfig?, data: ByteArray?, start: Int = 0, end: Int = data?.size ?: 0): HevcHeaders? {
+    fun read(config: HevcConfig?, data: ByteArray?, start: Int = 0, end: Int = data?.size ?: 0, check: HeifPictureCheck? = null): HevcHeaders? {
         val store = ParameterSetStore()
         var firstSps: Sps? = null
         fun sliceHeader(bytes: ByteArray, from: Int, to: Int, end: Int): SliceHeader {
@@ -49,13 +51,27 @@ internal object HevcHeaderReader {
         }
         config?.nalUnits?.forEach { parameterSet(it, 0, it.size) }
         if (data != null) {
+            var first: HevcHeaders? = null
             for (range in splitSample(data, config?.lengthSize ?: 4, start, end)) {
-                val slice = parameterSet(data, range.first, range.last + 1) ?: continue
-                return HevcHeaders(slice.sps, slice.pps, slice)
+                val slice = try {
+                    if (first != null && !startsPicture(data, range)) continue
+                    parameterSet(data, range.first, range.last + 1) ?: continue
+                } catch (e: ImageDecodeException) {
+                    // The first picture decides what the item is. The decoder stops at a damaged header after it.
+                    return first ?: throw e
+                }
+                if (first == null) first = HevcHeaders(slice.sps, slice.pps, slice)
+                if (check == null) return first
+                check.beforePicture(slice.sps.width, slice.sps.height)
             }
+            if (first != null) return first
         }
         return firstSps?.let { HevcHeaders(it, null, null) }
     }
+
+    /** False for a slice segment that goes on with the picture before it: its first_slice_segment_in_pic_flag, after the two header bytes, is 0. */
+    private fun startsPicture(data: ByteArray, nal: IntRange): Boolean =
+        !NalType.isSlice((data[nal.first].toInt() shr 1) and 0x3F) || nal.first + 2 > nal.last || data[nal.first + 2] < 0
 }
 
 /**
@@ -90,10 +106,13 @@ internal object HevcCodec : HeifCodec {
 
     override fun inspect(configuration: ByteArray?, data: ByteArray, start: Int, end: Int): HeifCodecInfo = describe(configuration, data, start, end)
 
-    private fun describe(configuration: ByteArray?, data: ByteArray?, start: Int, end: Int): HeifCodecInfo {
+    override fun inspect(configuration: ByteArray?, data: ByteArray, start: Int, end: Int, check: HeifPictureCheck): HeifCodecInfo =
+        describe(configuration, data, start, end, check)
+
+    private fun describe(configuration: ByteArray?, data: ByteArray?, start: Int, end: Int, check: HeifPictureCheck? = null): HeifCodecInfo {
         val config = configuration?.let { HevcConfig.parse(it) }
         val headers = try {
-            HevcHeaderReader.read(config, data, start, end)
+            HevcHeaderReader.read(config, data, start, end, check)
         } catch (e: UnsupportedImageException) {
             // A header this parser cannot follow: the fixed fields of hvcC still give the depths.
             return fromConfig(config, e.message)

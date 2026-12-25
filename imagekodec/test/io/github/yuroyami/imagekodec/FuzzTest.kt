@@ -228,6 +228,7 @@ class FuzzTest {
         "avif-ictcp-hlg" to AvifMatrixFixtures.m14t18,
         // A picture of 256 by 256 that is never shown, before the one of 12 by 10 that is (#274).
         "avif-hidden" to AvifHiddenPictures.before(256),
+        "avif-hidden-grid" to AvifHiddenPictures.grid(rows = 1, columns = 2, hidden = 2, side = 128),
         // An AVIF the core's own encoder writes: 4:4:4 with alpha, palette blocks among intra ones, CDEF and restoration (#176).
         "avif-encoded" to ImageKodec.encodeAvif(
             KiteBitmap(24, 16, IntArray(24 * 16) { i -> (((i % 24) * 9 + (i / 24) * 40) shl 24) or (if ((i % 24) / 6 % 2 == 0) 0x1080E0 else 0xF0F020) or ((i % 7) * 3) }),

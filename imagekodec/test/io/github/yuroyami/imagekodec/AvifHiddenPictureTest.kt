@@ -1,12 +1,15 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.HeifParts.add
 import io.github.yuroyami.imagekodec.codec.avif.AvifContainer
 import io.github.yuroyami.imagekodec.codec.avif.AvifProperty
 import io.github.yuroyami.imagekodec.internal.Budget
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** AVIF items whose data codes pictures beside the one they show, each held to the size of that one (#274). */
@@ -17,25 +20,65 @@ class AvifHiddenPictureTest {
 
     private fun refused(file: ByteArray): String = assertFailsWith<ImageTooLargeException> { ImageKodec.decode(file) }.message.orEmpty()
 
+    @AfterTest
+    fun restoreLimits() {
+        Budget.limits = Budget.Limits()
+    }
+
+    /** With a work limit of [pixels] probe and decode both take [file], and with one pixel less both refuse it. */
+    private fun assertWork(pixels: Long, file: ByteArray, decode: Boolean = true) {
+        Budget.limits = Budget.Limits(maxWork = pixels)
+        val info = ImageKodec.probe(file)
+        assertTrue(info.isDecodable, info.unsupportedReason)
+        if (decode) ImageKodec.decode(file)
+        Budget.limits = Budget.Limits(maxWork = pixels - 1)
+        val reason = "$pixels pixels of work"
+        assertTrue(reason in ImageKodec.probe(file).unsupportedReason.orEmpty())
+        assertTrue(reason in assertFailsWith<UnsupportedImageException> { ImageKodec.decode(file) }.message.orEmpty())
+    }
+
     @Test
     fun aHiddenPictureMayBeLargerThanTheShownOneByABound() {
         val want = ImageKodec.decode(plain).argb
         assertContentEquals(want, ImageKodec.decode(AvifHiddenPictures.before(1024)).argb)
         val file = AvifHiddenPictures.before(16384)
-        assertEquals(12, ImageKodec.probe(file).width)
         assertTrue(refusal in refused(file))
+        assertTrue(refusal in assertFailsWith<ImageTooLargeException> { ImageKodec.probe(file) }.message.orEmpty())
     }
 
     @Test
     fun hiddenPicturesAddUpToTheWorkLimit() {
-        val before = Budget.limits
-        Budget.limits = Budget.Limits(maxWork = 3L shl 20)
-        try {
-            ImageKodec.decode(AvifHiddenPictures.before(1024, count = 2))
-            assertTrue("passes the work limit" in refused(AvifHiddenPictures.before(1024, count = 3)))
-        } finally {
-            Budget.limits = before
-        }
+        assertWork(2L * 1024 * 1024 + 12 * 10, AvifHiddenPictures.before(1024, count = 2))
+    }
+
+    /** The tiles of a grid and its alpha image may all name the same bytes, so the limit holds for all of them together. */
+    @Test
+    fun hiddenPicturesInTheTilesOfAGridAddUp() {
+        assertWork(8L * (3 * 256 * 256 + 64 * 64), AvifHiddenPictures.grid(rows = 2, columns = 2, hidden = 3, side = 256, alpha = true))
+        val many = AvifHiddenPictures.grid(rows = 10, columns = 20, hidden = 250, side = 1024)
+        Budget.limits = Budget.Limits()
+        assertFalse(ImageKodec.probe(many).isDecodable)
+        assertFailsWith<UnsupportedImageException> { ImageKodec.decode(many) }
+    }
+
+    /** A phone's 48 megapixels in tiles of 512 with an alpha image as large take less than a fifth of the limit, 2^29 pixels. */
+    @Test
+    fun aLargeGridStaysFarUnderTheWorkLimit() {
+        val tile = HeifParts.coded(ImageKodec.encodeAvif(KiteBitmap(512, 512, IntArray(512 * 512) { 0xFF406080.toInt() })))
+        val ids = 16 * 12
+        val file = HeifBuilder().apply {
+            shared = true
+            for (id in 1..2) {
+                add(id, "grid", HeifParts.grid(12, 16, 8064, 6048), listOf(HeifParts.ispe(8064, 6048)) + if (id == 2) listOf(HeifParts.alphaType) else emptyList(), hidden = id == 2)
+                references += Triple("dimg", id.toLong(), LongArray(ids) { (id * 1000 + it).toLong() })
+            }
+            references += Triple("auxl", 2L, longArrayOf(1))
+            for (id in 1..2) repeat(ids) { add(id * 1000 + it, tile) }
+        }.build()
+        assertTrue(ImageKodec.probe(file).isDecodable)
+        val work = 2L * ids * 512 * 512
+        assertTrue(work * 5 < 1L shl 29)
+        assertWork(work, file, decode = false)
     }
 
     @Test
@@ -79,6 +122,30 @@ internal object AvifHiddenPictures {
         var data = ByteArray(0)
         repeat(count) { data += large(side) }
         return file(data + shown, property)
+    }
+
+    /**
+     * A grid of tiles of 64 by 64, and with [alpha] such a grid as its alpha image. All tiles name the same data: [hidden]
+     * pictures of [side] by [side] and then the tile.
+     */
+    fun grid(rows: Int, columns: Int, hidden: Int, side: Int, alpha: Boolean = false): ByteArray {
+        val tile = HeifParts.coded(ImageKodec.encodeAvif(KiteBitmap(64, 64, IntArray(4096) { 0xFF406080.toInt() })))
+        var data = ByteArray(0)
+        repeat(hidden) { data += large(side) }
+        val coded = HeifParts.Coded(data + tile.data, tile.properties)
+        val count = rows * columns
+        return HeifBuilder().apply {
+            shared = true
+            add(1, "grid", HeifParts.grid(rows, columns, columns * 64, rows * 64), listOf(HeifParts.ispe(columns * 64, rows * 64)))
+            references += Triple("dimg", 1L, LongArray(count) { it + 2L })
+            repeat(count) { add(it + 2, coded) }
+            if (alpha) {
+                add(count + 2, "grid", HeifParts.grid(rows, columns, columns * 64, rows * 64), listOf(HeifParts.ispe(columns * 64, rows * 64), HeifParts.alphaType), hidden = true)
+                references += Triple("dimg", count + 2L, LongArray(count) { it + count + 3L })
+                references += Triple("auxl", count + 2L, longArrayOf(1))
+                repeat(count) { add(it + count + 3, coded) }
+            }
+        }.build()
     }
 
     /** The shown picture in layer 0, one of [side] by [side] in layer 1, and the shown picture again. */

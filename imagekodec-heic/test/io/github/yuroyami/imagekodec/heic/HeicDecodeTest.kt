@@ -4,6 +4,7 @@ import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageFormat
 import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.Orientation
+import io.github.yuroyami.imagekodec.UnsupportedImageException
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -76,6 +77,19 @@ class HeicDecodeTest {
         ImageKodecHeic.install()
         val refused = assertFailsWith<ImageDecodeException> { ImageKodec.decode(HeicCropVector.smallThenLarge) }
         assertTrue("a coded picture of 16384 by 16384 for an item of 64 by 64" in refused.message.orEmpty(), refused.message)
+    }
+
+    /** Every picture that the data of a tile codes counts, and the tiles may all name the same data (#274). */
+    @Test
+    fun aGridWhoseTilesCodeManyPicturesIsRefused() {
+        ImageKodecHeic.install()
+        val shown = ImageKodec.decode(HeicManyPictures.grid(1))
+        assertContentEquals(shown.argb, ImageKodec.decode(HeicManyPictures.grid(2)).argb)
+        // 4 tiles of 600 pictures of 512 by 512 come to more than 2^29 pixels.
+        val file = HeicManyPictures.grid(600)
+        val reason = "${4 * 600 * 512 * 512} pixels of work"
+        assertTrue(reason in ImageKodec.probe(file).unsupportedReason.orEmpty())
+        assertTrue(reason in assertFailsWith<UnsupportedImageException> { ImageKodec.decode(file) }.message.orEmpty())
     }
 
     private companion object {

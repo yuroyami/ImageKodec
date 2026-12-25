@@ -15,6 +15,9 @@ public annotation class ExperimentalHeifCodecApi
  * to RGB. A codec only turns the coded data of one item, or of one sample of a track, into planes.
  *
  * Register a codec with [ImageKodec.registerHeifCodec].
+ *
+ * A codec that wraps another with `by` has to override every form of [inspect] and [open] that it changes: the
+ * delegation sends the others to the wrapped codec, not to its own overrides.
  */
 @ExperimentalHeifCodecApi
 public interface HeifCodec {
@@ -47,6 +50,16 @@ public interface HeifCodec {
         inspect(configuration, data.copyOfRange(start, end))
 
     /**
+     * What [inspect] gives for the same data, which also calls [check] for each picture that a session would
+     * report while it decodes that data, from the headers alone. The core reads the headers of an item through
+     * this method, to refuse a file whose items code too many pictures before any of them decodes.
+     *
+     * The default does not call [check]. The core then counts the one picture that the item shows.
+     */
+    public fun inspect(configuration: ByteArray?, data: ByteArray, start: Int, end: Int, check: HeifPictureCheck): HeifCodecInfo =
+        inspect(configuration, data, start, end)
+
+    /**
      * A session that decodes the coded samples of one item or of one track, in order. A session
      * keeps state across the samples of a track, so the core opens one session for each.
      */
@@ -59,15 +72,13 @@ public interface HeifCodec {
      *
      * The default ignores [check]. The core then checks each picture that the session of a sequence returns,
      * after its decode.
-     *
-     * A codec that wraps another with `by` has to override this method too: the delegation sends it to the
-     * other codec, past an override of the method without [check].
      */
     public fun open(configuration: ByteArray?, check: HeifPictureCheck): HeifCodecSession = open(configuration)
 }
 
 /**
- * Where a [HeifCodecSession] reports each picture before it decodes it. See [HeifCodec.open].
+ * Where a [HeifCodecSession] reports each picture before it decodes it, and [HeifCodec.inspect] each picture
+ * that the headers name. See [HeifCodec.open].
  */
 @ExperimentalHeifCodecApi
 public fun interface HeifPictureCheck {

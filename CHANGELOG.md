@@ -185,8 +185,11 @@ Compile again everything that calls ImageKodec.
   `encodePng(bitmap, metadata)`, which can refuse an argument too. Swift code calls them with `try`,
   and Java code has to catch the checked `ImageDecodeException` of `new GainMap(bytes)` (#233).
 - A still AVIF or HEIC whose data codes a picture over 2^20 pixels and over four times the size it shows is
-  refused before that picture decodes, and all its pictures together have the work limit of an animation.
-  Damaged files of a few hundred bytes allocated over a gigabyte for a picture of 12 by 10 (#274).
+  refused before that picture decodes. All pictures that its items code count toward the work limit of a derived
+  image, in `probe` as in `decode`. Damaged files of a few hundred bytes allocated over a gigabyte for a picture of 12
+  by 10, and a grid of 17 KB whose tiles share hidden pictures took almost a minute (#274).
+- `probe` of an AVIF item with an `lsel` or an `a1op` property whose `ispe` has the full size reports the size of the
+  layer that `decode` gives (#274).
 - `encodeJpeg` takes the gain map fields out of an XMP packet in one pass. Before, 64 KB of text made to
   be slow took over a minute. `readMetadata` stops at MPF entries that name more bytes than the file has,
   which could take half a minute.

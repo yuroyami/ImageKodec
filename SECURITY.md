@@ -54,7 +54,8 @@ null instead. Anything else from a decoder entry point is a bug worth reporting:
   frames, AVIF and HEIC crops, and later AVIF and HEIC pictures count toward the
   work.
 - **A work budget for derived HEIF images**: the pixels that an AVIF or HEIC overlay, grid or
-  sample transform makes and uses, summed over every use of an input, must stay within a budget
+  sample transform makes and uses, summed over every use of an input and every picture that
+  the data of an item codes, shown or not, must stay within a budget
   of the input size, at most 2^30 pixels, and the pictures it keeps in memory for a later use
   within the pixel budget. Both are counted from the headers, so `probe` refuses the same files.
 - **A bound on shared data**: the strips or tiles of a compressed TIFF page, and the coded items and

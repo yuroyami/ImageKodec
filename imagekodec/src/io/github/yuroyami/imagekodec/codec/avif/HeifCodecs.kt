@@ -98,9 +98,17 @@ internal object Av1Codec : HeifCodec {
     override fun inspect(configuration: ByteArray?, data: ByteArray, start: Int, end: Int): HeifCodecInfo =
         inspect(configuration, AvifSpan(data, start, end), 0, 0xFFFF)
 
-    /** What the item data [span] says about the picture that [still] shows with the same [operatingPoint] and [layer]. */
-    fun inspect(configuration: ByteArray?, span: AvifSpan, operatingPoint: Int, layer: Int): HeifCodecInfo {
-        val h = Av1Decoder.inspect(obus(configuration), span.data, span.start, span.end, operatingPoint, layer)
+    override fun inspect(configuration: ByteArray?, data: ByteArray, start: Int, end: Int, check: HeifPictureCheck): HeifCodecInfo =
+        inspect(configuration, AvifSpan(data, start, end), 0, 0xFFFF, check)
+
+    /**
+     * What the item data [span] says about the picture that [still] shows with the same [operatingPoint] and [layer].
+     * [check] runs for each picture that [still] runs it for.
+     */
+    fun inspect(configuration: ByteArray?, span: AvifSpan, operatingPoint: Int, layer: Int, check: HeifPictureCheck? = null): HeifCodecInfo {
+        val h = Av1Decoder.inspect(
+            obus(configuration), span.data, span.start, span.end, operatingPoint, layer, check?.let { c -> { w, h -> c.beforePicture(w, h) } },
+        )
         val seq = h.seq
         return HeifCodecInfo(
             h.width, h.height, seq.bitDepth, seq.bitDepth,

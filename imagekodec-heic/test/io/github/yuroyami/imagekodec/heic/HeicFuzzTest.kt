@@ -117,6 +117,7 @@ class HeicFuzzTest {
         ImageKodecHeic.install()
         exercise("heic crop 16384", HeicCropVector.coded16384)
         exercise("heic small then large", HeicCropVector.smallThenLarge)
+        exercise("heic grid of many pictures", HeicManyPictures.grid(2))
         val rng = Rng(FuzzSettings.mix(0x63726f70))
         repeat(CROP_MUTANTS * FuzzSettings.rounds) {
             val bytes = HeicCropVector.coded1024.copyOf()
