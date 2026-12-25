@@ -336,15 +336,15 @@ internal object MetadataIo {
         }
     }
 
-    /** The first `eXIf` chunk of the PNG [data], before or after the image data, or null. */
-    fun pngExif(data: ByteArray): ByteArray? {
+    /** Where the EXIF block of the PNG [data] lies, its first `eXIf` chunk before or after the image data, or null. */
+    fun pngExif(data: ByteArray): IntRange? {
         var at = 8
         while (at + 12 <= data.size) {
             val length = be32(data, at)
             if (length < 0 || at + 12L + length > data.size) return null
             when (be32(data, at + 4)) {
-                0x65584966 -> return data.copyOfRange(at + 8, at + 8 + length)   // eXIf
-                0x49454E44 -> return null                                        // IEND
+                0x65584966 -> return at + 8 until at + 8 + length   // eXIf
+                0x49454E44 -> return null                           // IEND
             }
             at += 12 + length
         }
@@ -370,7 +370,7 @@ internal object MetadataIo {
             }
             at += 12 + length
         }
-        return ImageMetadata(pngExif(data), xmp, icc)
+        return ImageMetadata(pngExif(data)?.let(data::sliceArray), xmp, icc)
     }
 
     private fun pngXmp(body: ByteArray, budget: UnpackBudget): String? {
@@ -394,17 +394,21 @@ internal object MetadataIo {
         return budget.unzip(body.copyOfRange(nul + 2, body.size))
     }
 
-    /** The EXIF block in the first `EXIF` chunk of the WebP [data], which stands after the image, or null. */
-    fun webpExif(data: ByteArray): ByteArray? {
+    /** Where the RIFF of the WebP [data] ends. What stands behind it is not part of the file. */
+    private fun riffEnd(data: ByteArray): Int = minOf(data.size.toLong(), 8 + (le32(data, 4).toLong() and 0xFFFFFFFFL)).toInt()
+
+    /** Where the EXIF block of the WebP [data] lies, in its first `EXIF` chunk, which stands after the image, or null. */
+    fun webpExif(data: ByteArray): IntRange? {
+        val riffEnd = riffEnd(data)
         var at = 12
-        while (at + 8 <= data.size) {
+        while (at + 8 <= riffEnd) {
             val length = le32(data, at + 4)
-            if (length < 0 || at + 8L + length > data.size) return null
+            if (length < 0 || at + 8L + length > riffEnd) return null
             val start = at + 8
             val end = start + length
             if (be32(data, at) == 0x45584946) {
                 // Some writers keep the JPEG signature in front of the TIFF structure.
-                return data.copyOfRange(if (startsWith(data, start, end, EXIF_SIGNATURE)) start + 6 else start, end)
+                return (if (startsWith(data, start, end, EXIF_SIGNATURE)) start + 6 else start) until end
             }
             at = end + (length and 1)
         }
@@ -414,11 +418,12 @@ internal object MetadataIo {
     private fun readWebp(data: ByteArray): ImageMetadata {
         var xmp: String? = null
         var icc: ByteArray? = null
+        val riffEnd = riffEnd(data)
         var at = 12
-        while (at + 8 <= data.size) {
+        while (at + 8 <= riffEnd) {
             val type = ascii(data, at, 4)
             val length = le32(data, at + 4)
-            if (length < 0 || at + 8L + length > data.size) break
+            if (length < 0 || at + 8L + length > riffEnd) break
             val start = at + 8
             val end = start + length
             when (type) {
@@ -427,7 +432,7 @@ internal object MetadataIo {
             }
             at += 8 + length + (length and 1)
         }
-        return ImageMetadata(webpExif(data), xmp, icc)
+        return ImageMetadata(webpExif(data)?.let(data::sliceArray), xmp, icc)
     }
 
     /** The APP1 and APP2 segments of [metadata], each that fits a segment: an XMP packet or EXIF block too long for one is left out. */
@@ -475,27 +480,28 @@ internal object MetadataIo {
         return copy
     }
 
-    /** The IFD0 orientation of [exif], or null when it has none. */
-    fun orientation(exif: ByteArray): Int? {
-        val at = orientationAt(exif) ?: return null
-        return if (exif[0].toInt() == 0x49) (exif[at].toInt() and 0xFF) or ((exif[at + 1].toInt() and 0xFF) shl 8)
-            else ((exif[at].toInt() and 0xFF) shl 8) or (exif[at + 1].toInt() and 0xFF)
+    /** The IFD0 orientation of the EXIF block at [block] in [data], or null when it has none. Read in place, as a block can be large. */
+    fun orientation(data: ByteArray, block: IntRange = data.indices): Int? {
+        val at = orientationAt(data, block.first, block.last + 1) ?: return null
+        return if (data[block.first].toInt() == 0x49) (data[at].toInt() and 0xFF) or ((data[at + 1].toInt() and 0xFF) shl 8)
+            else ((data[at].toInt() and 0xFF) shl 8) or (data[at + 1].toInt() and 0xFF)
     }
 
-    /** Where the value of the IFD0 orientation entry of [exif] sits, or null when it has none. */
-    private fun orientationAt(exif: ByteArray): Int? {
-        if (exif.size < 8) return null
-        val little = exif[0].toInt() == 0x49 && exif[1].toInt() == 0x49
-        if (!little && !(exif[0].toInt() == 0x4D && exif[1].toInt() == 0x4D)) return null
+    /** Where the value of the IFD0 orientation entry sits of the EXIF block from [start] to [end] in [exif], or null when it has none. */
+    private fun orientationAt(exif: ByteArray, start: Int = 0, end: Int = exif.size): Int? {
+        if (end - start < 8) return null
+        val little = exif[start].toInt() == 0x49 && exif[start + 1].toInt() == 0x49
+        if (!little && !(exif[start].toInt() == 0x4D && exif[start + 1].toInt() == 0x4D)) return null
         fun u16(at: Int): Int = if (little) (exif[at].toInt() and 0xFF) or ((exif[at + 1].toInt() and 0xFF) shl 8)
             else ((exif[at].toInt() and 0xFF) shl 8) or (exif[at + 1].toInt() and 0xFF)
         fun u32(at: Int): Long = if (little) (u16(at).toLong() or (u16(at + 2).toLong() shl 16)) else ((u16(at).toLong() shl 16) or u16(at + 2).toLong())
-        val ifd = u32(4)
-        if (ifd < 8 || ifd + 2 > exif.size) return null
-        val count = u16(ifd.toInt())
+        val offset = u32(start + 4)
+        if (offset < 8 || offset + 2 > end - start) return null
+        val ifd = start + offset.toInt()
+        val count = u16(ifd)
         for (i in 0 until count) {
-            val entry = ifd.toInt() + 2 + i * 12
-            if (entry + 12 > exif.size) return null
+            val entry = ifd + 2 + i * 12
+            if (entry + 12 > end) return null
             if (u16(entry) != 0x0112 || u16(entry + 2) != 3) continue
             return entry + 8
         }

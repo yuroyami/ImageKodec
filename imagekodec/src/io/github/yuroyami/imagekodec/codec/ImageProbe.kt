@@ -69,8 +69,8 @@ internal object ImageProbe {
      * The orientation of the EXIF block that `readMetadata` gives for the same file, read as
      * `ImageMetadata.upright` reads it, so that a copied block can always be set upright (#213).
      */
-    private fun orientation(exif: ByteArray?): Orientation =
-        Orientation.fromExif(exif?.let(MetadataIo::orientation) ?: 1)
+    private fun orientation(data: ByteArray, exif: IntRange?): Orientation =
+        Orientation.fromExif(exif?.let { MetadataIo.orientation(data, it) } ?: 1)
 
     // --- PNG --------------------------------------------------------------------
 
@@ -157,7 +157,7 @@ internal object ImageProbe {
             hasAlpha = colorType == 4 || colorType == 6 || hasTrns,
             frameCount = frames,
             loopCount = loops,
-            orientation = orientation(MetadataIo.pngExif(data)),
+            orientation = orientation(data, MetadataIo.pngExif(data)),
             isDecodable = reason == null,
             unsupportedReason = reason,
             colorProfile = color.profile(),
@@ -916,7 +916,7 @@ internal object ImageProbe {
             hasAlpha = alpha,
             frameCount = if (animated) maxOf(1, frames) else 1,
             loopCount = if (animated) loops else 1L,
-            orientation = orientation(MetadataIo.webpExif(data)),
+            orientation = orientation(data, MetadataIo.webpExif(data)),
             isDecodable = reason == null,
             unsupportedReason = reason,
             colorProfile = ColorChunks.profile(icc),

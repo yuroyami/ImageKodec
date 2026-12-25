@@ -142,6 +142,7 @@ reviewable in the diff.
 
 ### Fixed
 
+- `readMetadata` no longer reads chunks behind the end of a WebP's RIFF.
 - `encodeJpeg` with `JpegGrayscale.Auto`, `encodeJxr`, `encodeAvif` and `encodeHeic` write a gray picture with an
   RGB ICC profile in three channels, so that readers apply the profile. Before, the file had one channel beside a
   profile of three. `encodePng16` does so too, where it refused such a picture.

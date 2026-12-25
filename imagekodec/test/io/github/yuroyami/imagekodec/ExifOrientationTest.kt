@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 /** The EXIF orientation of a PNG and a WebP turns the picture as a JPEG's does, in every decode call (#213). */
 class ExifOrientationTest {
@@ -14,7 +15,7 @@ class ExifOrientationTest {
     private val moving = KiteAnimation(24, 14, listOf(KiteFrame(picture(0), 40, 4), KiteFrame(picture(9), 50, 5)), loopCount = 0)
 
     /** [png] with its eXIf chunk after the image data, where PNG allows it too. */
-    private fun exifLast(png: ByteArray): ByteArray {
+    internal fun exifLast(png: ByteArray): ByteArray {
         var at = 8
         while (png.decodeToString(at + 4, at + 8) != "eXIf") at += 12 + be32(png, at)
         val end = at + 12 + be32(png, at)
@@ -75,6 +76,25 @@ class ExifOrientationTest {
                 assertSame(frame, handed[i], "$label: frame $i handed out")
                 assertSame(frame.downscaledTo(w, h), small.frames[i].bitmap, "$label: frame $i downscaled")
             }
+        }
+    }
+
+    /** Bytes behind the end that the RIFF header gives are no part of a WebP. */
+    @Test
+    fun anExifChunkBehindTheRiffIsNotRead() {
+        for (odd in listOf(false, true)) {
+            val tagged = ImageKodec.encodeWebp(picture(0), metadata(6))
+            var at = 12
+            while (tagged.decodeToString(at, at + 4) != "EXIF") {
+                val length = (0 until 4).fold(0) { v, i -> v or ((tagged[at + 4 + i].toInt() and 0xFF) shl (8 * i)) }
+                at += 8 + length + (length and 1)
+            }
+            // The same bytes, with a RIFF that ends before the chunk or in its first bytes.
+            val end = at - 8 + if (odd) 4 else 0
+            for (i in 0 until 4) tagged[4 + i] = (end ushr (8 * i)).toByte()
+            assertEquals(Orientation.Normal, ImageKodec.probe(tagged).orientation)
+            assertNull(ImageKodec.readMetadata(tagged).exif)
+            assertSame(picture(0), ImageKodec.decode(tagged, applyOrientation = true), "odd=$odd")
         }
     }
 
