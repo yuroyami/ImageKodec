@@ -66,7 +66,9 @@ public enum class Orientation(public val exifValue: Int) {
  *
  * Cost is proportional to the header, not the image: a few hundred bytes for
  * PNG/JPEG/BMP/TIFF/WebP. GIF walks frame descriptors while skipping compressed
- * sub-blocks. APNG reports the frame count declared by `acTL`; only animation
+ * sub-blocks. The EXIF block of a WebP stands after the image, and that of a PNG
+ * can, so [orientation] needs the whole file there; chunks are skipped, not read.
+ * APNG reports the frame count declared by `acTL`; only animation
  * decoding validates that the complete frame sequence matches that declaration.
  *
  * @property format the container, same value [ImageKodec.detect] returns
@@ -82,7 +84,9 @@ public enum class Orientation(public val exifValue: Int) {
  *   page of a TIFF, whose pages are separate images rather than frames
  * @property loopCount total animation plays, normalized across formats: 0 = forever,
  *   1 for stills. Long preserves the full unsigned APNG play field.
- * @property orientation the EXIF orientation, [Orientation.Normal] when absent
+ * @property orientation the orientation the file declares, [Orientation.Normal] when absent:
+ *   the EXIF tag of a JPEG, PNG, WebP or TIFF, or what the format has in its place. A JPEG 2000,
+ *   GIF or BMP file has none
  * @property isDecodable whether this build's [ImageKodec.decode] can actually
  *   produce pixels for this file. False means the format or a specific feature
  *   isn't implemented; [unsupportedReason] names it. It is also false for WebP data

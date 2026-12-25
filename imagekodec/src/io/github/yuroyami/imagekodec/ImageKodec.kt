@@ -1363,14 +1363,15 @@ public object ImageKodec {
      * [encodePng] that also writes [metadata]: `iCCP`, `eXIf` and an `iTXt` chunk with the
      * keyword `XML:com.adobe.xmp`, before the image data (#129). A gray bitmap with a gray ICC
      * profile is written as [encodePng] with options writes it, in a gray colour type, which such
-     * a profile needs. Any other file is in colour and takes an RGB profile only (#283).
+     * a profile needs. Any other file is in colour and takes an RGB profile only (#283). Pixels
+     * that are upright already take [ImageMetadata.upright], as for [encodeJpeg].
      */
     public fun encodePng(bitmap: KiteBitmap, metadata: ImageMetadata): ByteArray = PngEncoder.encode(bitmap, metadata)
 
     /**
      * [encodeWebp] that also writes [metadata], in the extended format: `VP8X`, `ICCP`, the
      * image, `EXIF` and `XMP ` (#129). A WebP is in colour, so a profile that is not RGB is
-     * left out (#283).
+     * left out (#283). Pixels that are upright already take [ImageMetadata.upright], as for [encodeJpeg].
      *
      * @throws IllegalArgumentException as [encodeWebp] does
      */

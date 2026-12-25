@@ -347,8 +347,22 @@ internal object MetadataIo {
         }
     }
 
+    /** The first `eXIf` chunk of the PNG [data], before or after the image data, or null. */
+    fun pngExif(data: ByteArray): ByteArray? {
+        var at = 8
+        while (at + 12 <= data.size) {
+            val length = be32(data, at)
+            if (length < 0 || at + 12L + length > data.size) return null
+            when (be32(data, at + 4)) {
+                0x65584966 -> return data.copyOfRange(at + 8, at + 8 + length)   // eXIf
+                0x49454E44 -> return null                                        // IEND
+            }
+            at += 12 + length
+        }
+        return null
+    }
+
     private fun readPng(data: ByteArray): ImageMetadata {
-        var exif: ByteArray? = null
         var xmp: String? = null
         var icc: ByteArray? = null
         var at = 8
@@ -360,14 +374,13 @@ internal object MetadataIo {
             val start = at + 8
             fun body() = data.copyOfRange(start, start + length)
             when (type) {
-                "eXIf" -> if (exif == null) exif = body()
                 "iTXt" -> if (xmp == null) xmp = pngXmp(body())
                 "iCCP" -> if (icc == null) icc = pngIcc(body())
                 "IEND" -> break
             }
             at += 12 + length
         }
-        return ImageMetadata(exif, xmp, icc)
+        return ImageMetadata(pngExif(data), xmp, icc)
     }
 
     private fun pngXmp(body: ByteArray): String? {
@@ -391,8 +404,24 @@ internal object MetadataIo {
         return runCatching { Zlib.decompress(body.copyOfRange(nul + 2, body.size), MAX_TEXT, 0, checkAdler = false) }.getOrNull()
     }
 
+    /** The EXIF block in the first `EXIF` chunk of the WebP [data], which stands after the image, or null. */
+    fun webpExif(data: ByteArray): ByteArray? {
+        var at = 12
+        while (at + 8 <= data.size) {
+            val length = le32(data, at + 4)
+            if (length < 0 || at + 8L + length > data.size) return null
+            val start = at + 8
+            val end = start + length
+            if (be32(data, at) == 0x45584946) {
+                // Some writers keep the JPEG signature in front of the TIFF structure.
+                return data.copyOfRange(if (startsWith(data, start, end, EXIF_SIGNATURE)) start + 6 else start, end)
+            }
+            at = end + (length and 1)
+        }
+        return null
+    }
+
     private fun readWebp(data: ByteArray): ImageMetadata {
-        var exif: ByteArray? = null
         var xmp: String? = null
         var icc: ByteArray? = null
         var at = 12
@@ -403,14 +432,12 @@ internal object MetadataIo {
             val start = at + 8
             val end = start + length
             when (type) {
-                // Some writers keep the JPEG signature in front of the TIFF structure.
-                "EXIF" -> if (exif == null) exif = data.copyOfRange(if (startsWith(data, start, end, EXIF_SIGNATURE)) start + 6 else start, end)
                 "XMP " -> if (xmp == null) xmp = data.decodeToString(start, end)
                 "ICCP" -> if (icc == null) icc = data.copyOfRange(start, end)
             }
             at += 8 + length + (length and 1)
         }
-        return ImageMetadata(exif, xmp, icc)
+        return ImageMetadata(webpExif(data), xmp, icc)
     }
 
     /** The APP1 and APP2 segments of [metadata], each that fits a segment: an XMP packet or EXIF block too long for one is left out. */

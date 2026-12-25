@@ -10,9 +10,12 @@ import coil3.size.Precision
 import coil3.size.Scale
 import coil3.size.Size
 import io.github.yuroyami.imagekodec.ImageKodec
+import io.github.yuroyami.imagekodec.ImageMetadata
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteFrame
+import io.github.yuroyami.imagekodec.Orientation
+import io.github.yuroyami.imagekodec.oriented
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -141,6 +144,27 @@ class KiteImageDecoderSizingTest {
             for (frame in image.animation.frames) {
                 assertEquals(image.width to image.height, frame.bitmap.width to frame.bitmap.height)
             }
+        }
+    }
+
+    /** An EXIF block that holds only the orientation [value] (#213). */
+    private fun tagged(value: Int) = ImageMetadata(
+        exif = "II".encodeToByteArray() + byteArrayOf(42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, value.toByte(), 0, 0, 0, 0, 0, 0, 0),
+    )
+
+    @Test
+    fun aTaggedPngOrWebpIsTurnedOnce() {
+        val picture = KiteBitmap(40, 20, IntArray(800) { (0xFF shl 24) or (it * 0x050B07 and 0xFFFFFF) })
+        val upright = picture.oriented(Orientation.Rotate90)
+        for ((name, bytes) in listOf(
+            "PNG" to ImageKodec.encodePng(picture, tagged(6)),
+            "WebP" to ImageKodec.encodeWebp(picture, tagged(6)),
+            "upright PNG" to ImageKodec.encodePng(upright, tagged(6).upright()),
+            "upright WebP" to ImageKodec.encodeWebp(upright, tagged(6).upright()),
+        )) {
+            val image = assertIs<coil3.BitmapImage>(load(bytes, Size.ORIGINAL, Scale.FIT, stock = false).image)
+            assertEquals(20 to 40, image.width to image.height, name)
+            for ((x, y) in listOf(0 to 0, 19 to 0, 0 to 39, 7 to 23)) assertEquals(upright[x, y], image.bitmap.getColor(x, y), "$name at $x, $y")
         }
     }
 }

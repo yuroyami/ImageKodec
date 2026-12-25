@@ -16,12 +16,12 @@ import io.github.yuroyami.imagekodec.internal.ByteReader
  * Each format gets the cheapest walk that still gives an exact answer:
  *
  *  - PNG/APNG: IHDR, plus the chunk walk up to the first data chunk for `tRNS`
- *    and `acTL` (frame count and loop count live there)
+ *    and `acTL` (frame count and loop count live there), and on to the `eXIf` chunk
  *  - JPEG: marker walk to the first SOF, plus the APP1 EXIF orientation
  *  - GIF: logical screen descriptor, then the block walk counting image
  *    descriptors: sub-block payloads are skipped, never LZW-decoded
  *  - JPEG 2000: main and tile-part marker headers, with packet bytes skipped
- *  - BMP/TIFF/WebP: fixed header fields (and, for animated WebP, the ANMF count)
+ *  - BMP/TIFF/WebP: fixed header fields (and, for WebP, the ANMF count and the `EXIF` chunk)
  *  - AVIF: the boxes of the file and the AV1 headers of what it shows, with no tile decoded
  *  - JPEG XL: the image header, the ICC profile and each frame's header and table of contents
  *  - JPEG XR: the file directory and the codestream's image and plane headers
@@ -62,6 +62,13 @@ internal object ImageProbe {
             "unrecognised image format (${data.size} bytes)",
         )
     }
+
+    /**
+     * The orientation of the EXIF block that `readMetadata` gives for the same file, read as
+     * `ImageMetadata.upright` reads it, so that a copied block can always be set upright (#213).
+     */
+    private fun orientation(exif: ByteArray?): Orientation =
+        Orientation.fromExif(exif?.let(MetadataIo::orientation) ?: 1)
 
     // --- PNG --------------------------------------------------------------------
 
@@ -144,7 +151,7 @@ internal object ImageProbe {
             hasAlpha = colorType == 4 || colorType == 6 || hasTrns,
             frameCount = frames,
             loopCount = loops,
-            orientation = Orientation.Normal,
+            orientation = orientation(MetadataIo.pngExif(data)),
             isDecodable = reason == null,
             unsupportedReason = reason,
             colorProfile = color.profile(),
@@ -850,7 +857,7 @@ internal object ImageProbe {
             hasAlpha = alpha,
             frameCount = if (animated) maxOf(1, frames) else 1,
             loopCount = if (animated) loops else 1L,
-            orientation = Orientation.Normal,
+            orientation = orientation(MetadataIo.webpExif(data)),
             isDecodable = reason == null,
             unsupportedReason = reason,
             colorProfile = ColorChunks.profile(icc),

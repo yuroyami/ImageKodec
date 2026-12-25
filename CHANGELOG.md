@@ -145,6 +145,8 @@ reviewable in the diff.
   HEIF files inside the `jpeg` items of others. A `jpeg` item that holds no JPEG is an `ImageDecodeException`.
 - `decodeAnimation` to sRGB of a 16-bit APNG with one frame gave the default image in place of the frame when the
   two differ, and lost the delay of the frame and the play count.
+- `probe` reports the EXIF orientation of a PNG and a WebP, and `applyOrientation = true`, `KiteImage` and the
+  Coil decoder turn such a picture. Before, they left it sideways, also in a file that this library wrote (#213).
 - `encodeJpeg` takes the gain map fields out of an XMP packet in one pass. Before, 64 KB of text made to
   be slow took over a minute. `readMetadata` stops at MPF entries that name more bytes than the file has,
   which could take half a minute.

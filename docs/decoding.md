@@ -49,8 +49,8 @@ A `KiteBitmap` holds non-premultiplied ARGB_8888 pixels in a plain `IntArray`. N
 means the red, green and blue channels hold the original color, not the color already multiplied
 by the alpha value.
 
-`probe` reports the orientation that a file declares as `info.orientation`: the EXIF tag of a JPEG
-or TIFF, the rotation and mirror of an AVIF, and the header of a JPEG XL. `decode` applies it only
+`probe` reports the orientation that a file declares as `info.orientation`: the EXIF tag of a
+JPEG, PNG, WebP or TIFF, the rotation and mirror of an AVIF, and the header of a JPEG XL. `decode` applies it only
 when you pass `applyOrientation = true`.
 
 ## What each format decodes

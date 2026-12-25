@@ -641,6 +641,8 @@ picture.
 
 ## Orientation
 
-`probe` reports the orientation that a file declares: the EXIF tag of a JPEG or TIFF, the rotation
+`probe` reports the orientation that a file declares: the EXIF tag of a JPEG, PNG, WebP or TIFF, the rotation
 and mirror of an AVIF, the header of a JPEG XL and the Transformation tag of a JPEG XR. `decode` applies it only when you pass
-`applyOrientation = true`. The Compose binding applies it for you.
+`applyOrientation = true`. The Compose binding and the Coil decoder apply it for you. The EXIF tag of a JPEG 2000
+file is not applied, as other readers do not apply it. A WebP has its EXIF block after the image, and a PNG can have
+it there, so `probe` needs the whole file to report the orientation of those two.
