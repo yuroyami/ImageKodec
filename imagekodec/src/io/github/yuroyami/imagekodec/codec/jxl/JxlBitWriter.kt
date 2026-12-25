@@ -3,34 +3,46 @@ package io.github.yuroyami.imagekodec.codec.jxl
 /**
  * Writes bits least significant first, as every part of a JPEG XL codestream is packed
  * (ISO/IEC 18181-1, 4.2). The field helpers write what [JxlBitReader] reads: the U32
- * distributions of [fv], [fo] and [fb], U64, F16 and enumerations.
+ * distributions of [fv], [fo] and [fb], U64, F16 and enumerations. The buffer is an `Int`,
+ * because Kotlin/JS does the arithmetic of a `Long` in software (#313).
  */
 internal class JxlBitWriter(initialCapacity: Int = 256) {
     private var buf = ByteArray(maxOf(16, initialCapacity))
     private var bytes = 0
-    private var acc = 0L
+    private var acc = 0
     private var accBits = 0
 
     /** Bits written so far. */
     val bitCount: Long get() = bytes.toLong() * 8 + accBits
 
-    /** Writes the low [n] bits of [value], 56 at most. */
+    /** Writes the low [n] bits of [value], 64 at most. */
     fun write(n: Int, value: Long) {
+        if (n <= 32) {
+            write(n, value.toInt())
+        } else {
+            write(32, value.toInt())
+            write(n - 32, (value ushr 32).toInt())
+        }
+    }
+
+    /** Writes the low [n] bits of [value], 32 at most. */
+    fun write(n: Int, value: Int) {
         if (n == 0) return
-        acc = acc or ((value and ((1L shl n) - 1)) shl accBits)
+        if (n > 24) {
+            write(16, value)
+            write(n - 16, value ushr 16)
+            return
+        }
+        acc = acc or ((value and ((1 shl n) - 1)) shl accBits)
         accBits += n
         while (accBits >= 8) {
-            push(acc.toInt())
+            push(acc)
             acc = acc ushr 8
             accBits -= 8
         }
     }
 
-    fun write(n: Int, value: Int) {
-        if (n <= 32) write(n, value.toLong() and 0xFFFFFFFFL) else write(n, value.toLong())
-    }
-
-    fun bool(b: Boolean) = write(1, if (b) 1L else 0L)
+    fun bool(b: Boolean) = write(1, if (b) 1 else 0)
 
     private fun push(b: Int) {
         if (bytes == buf.size) buf = buf.copyOf(buf.size * 2)
@@ -39,7 +51,7 @@ internal class JxlBitWriter(initialCapacity: Int = 256) {
 
     /** Pads with zero bits to the next byte boundary. */
     fun zeroPadToByte() {
-        if (accBits > 0) write(8 - accBits, 0L)
+        if (accBits > 0) write(8 - accBits, 0)
     }
 
     /** Appends whole bytes; the writer must be at a byte boundary. */
@@ -56,7 +68,7 @@ internal class JxlBitWriter(initialCapacity: Int = 256) {
         if (accBits == 0) {
             appendBytes(other.buf, 0, other.bytes)
         } else {
-            for (i in 0 until other.bytes) write(8, other.buf[i].toLong() and 0xFF)
+            for (i in 0 until other.bytes) write(8, other.buf[i].toInt())
         }
         if (other.accBits > 0) write(other.accBits, other.acc)
     }

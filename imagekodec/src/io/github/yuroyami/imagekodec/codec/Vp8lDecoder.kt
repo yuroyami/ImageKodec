@@ -560,7 +560,7 @@ internal object Vp8lDecoder {
     private fun select(top: Int, left: Int, topLeft: Int): Int {
         var pa = 0
         var pb = 0
-        for (shift in intArrayOf(24, 16, 8, 0)) {
+        for (shift in 24 downTo 0 step 8) {
             val t = (top ushr shift) and 0xFF
             val l = (left ushr shift) and 0xFF
             val tl = (topLeft ushr shift) and 0xFF
@@ -575,7 +575,7 @@ internal object Vp8lDecoder {
 
     private fun clampedAddSubtractFull(a: Int, b: Int, c: Int): Int {
         var out = 0
-        for (shift in intArrayOf(24, 16, 8, 0)) {
+        for (shift in 24 downTo 0 step 8) {
             val v = clamp255(((a ushr shift) and 0xFF) + ((b ushr shift) and 0xFF) - ((c ushr shift) and 0xFF))
             out = out or (v shl shift)
         }
@@ -585,7 +585,7 @@ internal object Vp8lDecoder {
     private fun clampedAddSubtractHalf(a: Int, b: Int, c: Int): Int {
         val ave = average2(a, b)
         var out = 0
-        for (shift in intArrayOf(24, 16, 8, 0)) {
+        for (shift in 24 downTo 0 step 8) {
             val av = (ave ushr shift) and 0xFF
             val cv = (c ushr shift) and 0xFF
             // Half the gradient away from the average. The division truncates
@@ -666,6 +666,8 @@ internal object Vp8lDecoder {
      * and stores prefix codes most-significant-bit first inside that stream.
      * A look ahead sees zeros past the end, but taking one of them is truncation,
      * even if zero bits form a valid prefix code.
+     *
+     * The buffer is an `Int`, because Kotlin/JS does the arithmetic of a `Long` in software (#313).
      */
     private class BitReader(private val data: ByteArray, offset: Int, length: Int) {
         private val end: Int
@@ -676,21 +678,22 @@ internal object Vp8lDecoder {
             end = offset + length
         }
         private var pos = offset
-        private var buf = 0L
+        private var buf = 0
         private var bits = 0
 
         fun remainingBits(): Long = (end - pos).toLong() * 8 + bits
 
         private fun fill() {
-            while (bits <= 56 && pos < end) {
-                buf = buf or ((data[pos++].toLong() and 0xFF) shl bits)
+            while (bits <= 24 && pos < end) {
+                buf = buf or ((data[pos++].toInt() and 0xFF) shl bits)
                 bits += 8
             }
         }
 
+        /** The next [n] bits, 25 at most: no field of the format has more than 18. */
         fun read(n: Int): Int {
             if (bits < n) fill()
-            val v = (buf and ((1L shl n) - 1)).toInt()
+            val v = buf and ((1 shl n) - 1)
             skip(n)
             return v
         }
@@ -698,7 +701,7 @@ internal object Vp8lDecoder {
         /** At least the next [MAX_ALLOWED_CODE_LENGTH] bits, without taking them. */
         fun peekCode(): Int {
             if (bits < MAX_ALLOWED_CODE_LENGTH) fill()
-            return buf.toInt()
+            return buf
         }
 
         fun skip(n: Int) {

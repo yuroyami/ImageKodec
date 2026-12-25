@@ -1246,10 +1246,10 @@ internal object Vp8lEncoder {
         code
     }
 
-    /** LSB-first bit writer. */
+    /** LSB-first bit writer. Its buffer is an `Int`, because Kotlin/JS does the arithmetic of a `Long` in software (#313). */
     internal class BitWriter {
         private val out = ByteArrayBuilder(1024)
-        private var acc = 0L
+        private var acc = 0
         private var count = 0
 
         /** The bits written so far. */
@@ -1258,14 +1258,14 @@ internal object Vp8lEncoder {
         /** Everything [other] holds, appended bit for bit. */
         fun append(other: BitWriter) {
             for (b in other.out.toByteArray()) write(b.toInt() and 0xFF, 8)
-            write(other.acc.toInt(), other.count)
+            write(other.acc, other.count)
         }
 
-        /** Writes the low [bits] of [value], which must hold all of it: a field cut short gives a file no decoder reads. */
+        /** Writes the low [bits] of [value], 24 at most, which must hold all of it: a field cut short gives a file no decoder reads. */
         fun write(value: Int, bits: Int) {
             check(value ushr bits == 0) { "$value does not fit in $bits bits" }
             if (bits == 0) return
-            acc = acc or (value.toLong() shl count)
+            acc = acc or (value shl count)
             count += bits
             while (count >= 8) {
                 out.append(acc.toByte())

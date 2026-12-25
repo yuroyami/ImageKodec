@@ -626,7 +626,8 @@ internal object TiffEncoder {
      */
     private fun lzw(raw: ByteArray): ByteArray {
         val out = ByteArrayBuilder(raw.size / 2 + 16)
-        var acc = 0L
+        // An Int, since Kotlin/JS does the arithmetic of a Long in software (#313): 7 bits left over and 12 new.
+        var acc = 0
         var count = 0
         // The next free code; the decoder's table is one entry behind it while it reads a code.
         var next = 258
@@ -638,13 +639,13 @@ internal object TiffEncoder {
                 held < 2047 -> 11
                 else -> 12
             }
-            acc = (acc shl width) or code.toLong()
+            acc = (acc shl width) or code
             count += width
             while (count >= 8) {
                 count -= 8
                 out.append((acc ushr count).toByte())
             }
-            acc = acc and ((1L shl count) - 1)
+            acc = acc and ((1 shl count) - 1)
         }
         // Open addressing over (prefix code, byte) pairs; a prime size keeps the probes short.
         val size = 5003

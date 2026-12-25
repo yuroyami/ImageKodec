@@ -129,6 +129,8 @@ reviewable in the diff.
   the cancellation check runs between tiles and rows (#294).
 - A lossless WebP decodes in about three quarters of the time, since its prefix codes are looked up in
   a table (#312).
+- On JavaScript a lossless WebP decodes four to five times as fast, and a JPEG encodes in half the time.
+  Bit buffers that fit 32 bits are no longer held in a `Long` (#313).
 
 ### Fixed
 

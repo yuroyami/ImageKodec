@@ -147,13 +147,14 @@ internal object JpegWriter {
     /**
      * A Huffman coder that either counts the symbols of each table, for tables built by K.2, or
      * writes them with the tables set. Bits pass through in the counting pass unwritten, so the
-     * two passes walk the same code.
+     * two passes walk the same code. The buffer is an `Int`, which holds the 7 bits left of a
+     * byte and a code of 16, because Kotlin/JS does the arithmetic of a `Long` in software (#313).
      */
     private class Huffman(val out: ByteArrayBuilder, tableCount: Int) {
         val counts = Array(tableCount) { IntArray(257) }
         var codes: Array<IntArray>? = null
         var lengths: Array<IntArray>? = null
-        private var buffer = 0L
+        private var buffer = 0
         private var bits = 0
 
         val writing: Boolean get() = codes != null
@@ -168,15 +169,15 @@ internal object JpegWriter {
 
         fun put(value: Int, n: Int) {
             if (codes == null || n == 0) return
-            buffer = (buffer shl n) or (value.toLong() and ((1L shl n) - 1))
+            buffer = (buffer shl n) or (value and ((1 shl n) - 1))
             bits += n
             while (bits >= 8) {
                 bits -= 8
-                val b = ((buffer ushr bits) and 0xFF).toInt()
+                val b = (buffer ushr bits) and 0xFF
                 out.append(b.toByte())
                 if (b == 0xFF) out.append(0)
             }
-            buffer = buffer and ((1L shl bits) - 1)
+            buffer = buffer and ((1 shl bits) - 1)
         }
 
         /** Pads the last byte with 1 bits (T.81 F.1.2.3). */

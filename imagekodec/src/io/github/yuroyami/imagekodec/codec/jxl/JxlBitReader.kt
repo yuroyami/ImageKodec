@@ -23,10 +23,12 @@ internal fun fb(bits: Int): Int = fo(bits, 0)
  *
  * [peek] gives zeros past the end, because a prefix code looks ahead by its longest code;
  * taking a bit past the end is an [ImageDecodeException], so no loop outruns its data.
+ *
+ * The buffer is an `Int`, because Kotlin/JS does the arithmetic of a `Long` in software (#313).
  */
 internal class JxlBitReader(private val data: ByteArray, private val start: Int, private val end: Int) {
     private var pos = start
-    private var buf = 0L
+    private var buf = 0
     private var count = 0
 
     /** Bits taken so far. */
@@ -48,16 +50,16 @@ internal class JxlBitReader(private val data: ByteArray, private val start: Int,
     }
 
     private fun refill() {
-        while (count <= 56 && pos < end) {
-            buf = buf or ((data[pos++].toLong() and 0xFF) shl count)
+        while (count <= 24 && pos < end) {
+            buf = buf or ((data[pos++].toInt() and 0xFF) shl count)
             count += 8
         }
     }
 
-    /** The next [n] bits, 32 at most, without taking them. */
+    /** The next [n] bits, 25 at most, without taking them. */
     fun peek(n: Int): Int {
         if (count < n) refill()
-        return (buf and ((1L shl n) - 1)).toInt()
+        return buf and ((1 shl n) - 1)
     }
 
     fun consume(n: Int) {
@@ -68,11 +70,15 @@ internal class JxlBitReader(private val data: ByteArray, private val start: Int,
 
     /** Takes [n] bits, 32 at most. */
     fun bits(n: Int): Int {
+        if (n > 25) {
+            val low = bits(16)
+            return low or (bits(n - 16) shl 16)
+        }
         if (count < n) {
             refill()
             if (count < n) short("a $n-bit field")
         }
-        val v = (buf and ((1L shl n) - 1)).toInt()
+        val v = buf and ((1 shl n) - 1)
         buf = buf ushr n
         count -= n
         return v

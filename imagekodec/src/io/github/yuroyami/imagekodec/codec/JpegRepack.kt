@@ -451,7 +451,9 @@ internal object JpegRepack {
         var codes: Array<IntArray>? = null
         var lengths: Array<IntArray>? = null
         var out: ByteArrayBuilder? = null
-        private var buffer = 0L
+
+        /** The bits to write, in an `Int` as in [JpegWriter]: at most 7 left over and 16 new. */
+        private var buffer = 0
         private var bits = 0
 
         fun symbol(table: Int, value: Int) {
@@ -464,10 +466,10 @@ internal object JpegRepack {
 
         fun put(value: Int, n: Int) {
             if (out == null || n == 0) return
-            buffer = (buffer shl n) or (value.toLong() and ((1L shl n) - 1))
+            buffer = (buffer shl n) or (value and ((1 shl n) - 1))
             bits += n
             while (bits >= 8) {
-                val byte = ((buffer shr (bits - 8)) and 0xFF).toInt()
+                val byte = (buffer ushr (bits - 8)) and 0xFF
                 out!!.append(byte.toByte())
                 if (byte == 0xFF) out!!.append(0)
                 bits -= 8
