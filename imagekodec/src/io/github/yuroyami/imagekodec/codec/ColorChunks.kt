@@ -64,7 +64,17 @@ internal object ColorChunks {
             ) {
                 null
             } else {
-                ColorProfile(icc, iccName, srgbIntent, gamma, chromaticities, cicp, contentLight, masteringDisplay).also { it.png = true }
+                // Not the form with braces alone, where these names are the builder's own.
+                ColorProfile.Builder().also {
+                    it.icc = icc
+                    it.iccName = iccName
+                    it.srgbIntent = srgbIntent
+                    it.gamma = gamma
+                    it.chromaticities = chromaticities
+                    it.cicp = cicp
+                    it.contentLight = contentLight
+                    it.masteringDisplay = masteringDisplay
+                }.build().also { it.png = true }
             }
     }
 
@@ -142,7 +152,7 @@ internal object ColorChunks {
     /** True for a GIF application extension named `ICCRGBG1` with authentication code `012`. */
     fun isGifIcc(name: String): Boolean = name == "ICCRGBG1012"
 
-    fun profile(icc: ByteArray?): ColorProfile? = icc?.takeIf { it.isNotEmpty() }?.let { ColorProfile(icc = it) }
+    fun profile(icc: ByteArray?): ColorProfile? = icc?.takeIf { it.isNotEmpty() }?.let { ColorProfile { this.icc = it } }
 
     /**
      * The data colour space of [icc] as its header names it (ICC.1 7.2.6), "RGB " or "GRAY" say, or

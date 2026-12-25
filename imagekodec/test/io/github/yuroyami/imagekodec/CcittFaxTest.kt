@@ -13,9 +13,9 @@ import kotlin.test.assertTrue
  */
 class CcittFaxTest {
 
-    private fun options(columns: Int, rows: Int = 0) = CcittOptions(
+    private fun options(columns: Int, rows: Int = 0, blackIs1: Boolean = false) = CcittOptions(
         columns = columns, rows = rows, endOfBlock = false,
-        blackIs1 = false, encodedByteAlign = false, endOfLine = false,
+        blackIs1 = blackIs1, encodedByteAlign = false, endOfLine = false,
     )
 
     @Test
@@ -35,7 +35,7 @@ class CcittFaxTest {
             val decoded = if (rows == 0 || rows > 200) 200 else rows
             val out = CcittFax.decode(data, k = -1, options = options(columns = 13, rows = rows))
             assertContentEquals(ByteArray(decoded * 2) { if (it % 2 == 0) 0xFF.toByte() else 0xF8.toByte() }, out, "$rows rows")
-            val black = CcittFax.decode(data, k = -1, options = options(columns = 13, rows = rows).copy(blackIs1 = true))
+            val black = CcittFax.decode(data, k = -1, options = options(columns = 13, rows = rows, blackIs1 = true))
             assertContentEquals(ByteArray(decoded * 2), black, "$rows rows with BlackIs1")
         }
     }
@@ -87,8 +87,8 @@ class CcittFaxTest {
             val row = "00110101$black"
             val stride = (width + 7) / 8
             // Group 4: the horizontal mode, and then a row like it.
-            assertContentEquals(ByteArray(2 * stride) { -1 }, CcittFax.decodeStrict(faxBits("001" + row + "11"), -1, options(width, 2).copy(blackIs1 = true)), "G4 $width")
-            assertContentEquals(ByteArray(2 * stride) { -1 }, CcittFax.decodeStrict(faxBits(row + row), 0, options(width, 2).copy(blackIs1 = true)), "G3 $width")
+            assertContentEquals(ByteArray(2 * stride) { -1 }, CcittFax.decodeStrict(faxBits("001" + row + "11"), -1, options(width, 2, blackIs1 = true)), "G4 $width")
+            assertContentEquals(ByteArray(2 * stride) { -1 }, CcittFax.decodeStrict(faxBits(row + row), 0, options(width, 2, blackIs1 = true)), "G3 $width")
             val tiff = ImageKodec.decode(faxTiff(faxBits(row), 3, width = width, height = 1))
             assertTrue(tiff.argb.all { it == gray(0) }, "TIFF $width")
         }

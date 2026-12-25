@@ -50,16 +50,13 @@ public enum class PngColorType {
  *   luminance), and six filter choices with three match searches are tried, and the best three are
  *   compressed again with a long lazy search: 7 to 24 times slower than 2, and 3 to 9 percent
  *   smaller on photographs. The output is the same on every platform at every effort.
- *
- * @throws IllegalArgumentException if [bitDepth] is not one [colorType] takes, or [effort] is
- *   outside 1..3
  */
-public class PngEncodeOptions @Throws(IllegalArgumentException::class) public constructor(
-    public val colorType: PngColorType = PngColorType.Auto,
-    public val bitDepth: Int? = null,
-    public val interlace: Boolean = false,
-    public val effort: Int = 2,
-) {
+public class PngEncodeOptions private constructor(builder: Builder) {
+    public val colorType: PngColorType = builder.colorType
+    public val bitDepth: Int? = builder.bitDepth
+    public val interlace: Boolean = builder.interlace
+    public val effort: Int = builder.effort
+
     init {
         require(effort in 1..3) { "effort must be 1 to 3, was $effort" }
         if (bitDepth != null) {
@@ -76,6 +73,54 @@ public class PngEncodeOptions @Throws(IllegalArgumentException::class) public co
         }
     }
 
+    /** Every value at its default. */
+    public constructor() : this(Builder())
+
+    /**
+     * What [configure] sets, and the default for the rest: `PngEncodeOptions { effort = 3 }`.
+     *
+     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
+     * `effort = effort` sets nothing there: write `this@Page.effort` for the property of a class `Page`.
+     *
+     * @throws IllegalArgumentException if [bitDepth] is not one [colorType] takes, or [effort] is
+     *   outside 1..3
+     */
+    @Throws(IllegalArgumentException::class)
+    public constructor(configure: Builder.() -> Unit) : this(Builder().apply(configure))
+
+    /** As 0.5.0 had it. It cannot take the options added since. */
+    @Deprecated("Use PngEncodeOptions { effort = 3 }. This constructor cannot take new options.")
+    @Throws(IllegalArgumentException::class)
+    public constructor(
+        colorType: PngColorType = PngColorType.Auto,
+        bitDepth: Int? = null,
+        interlace: Boolean = false,
+        effort: Int = 2,
+    ) : this(
+        Builder().also {
+            it.colorType = colorType
+            it.bitDepth = bitDepth
+            it.interlace = interlace
+            it.effort = effort
+        },
+    )
+
     override fun toString(): String =
         "PngEncodeOptions(colorType=$colorType, bitDepth=$bitDepth, interlace=$interlace, effort=$effort)"
+
+    /** The values for [PngEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    public class Builder {
+        public var colorType: PngColorType = PngColorType.Auto
+        public var bitDepth: Int? = null
+        public var interlace: Boolean = false
+        public var effort: Int = 2
+
+        /**
+         * The [PngEncodeOptions] with these values.
+         *
+         * @throws IllegalArgumentException for the values the constructor refuses
+         */
+        @Throws(IllegalArgumentException::class)
+        public fun build(): PngEncodeOptions = PngEncodeOptions(this)
+    }
 }

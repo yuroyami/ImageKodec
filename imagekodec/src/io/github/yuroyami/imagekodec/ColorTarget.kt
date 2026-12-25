@@ -23,7 +23,11 @@ public sealed class ColorTarget {
     }
 
     /** Converted to sRGB with [intent], perceptual by default as browsers and lcms2's tools convert. */
-    public data class Srgb(public val intent: RenderingIntent = RenderingIntent.Perceptual) : ColorTarget()
+    public class Srgb(public val intent: RenderingIntent = RenderingIntent.Perceptual) : ColorTarget() {
+        override fun equals(other: Any?): Boolean = other is Srgb && other.intent == intent
+        override fun hashCode(): Int = intent.hashCode()
+        override fun toString(): String = "Srgb(intent=$intent)"
+    }
 }
 
 /**

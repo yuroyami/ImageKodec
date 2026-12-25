@@ -193,10 +193,7 @@ internal object AvifDecoder {
             unsupportedReason = p.unsupported,
             pageCount = pageCount,
             colorProfile = if (p.icc != null || p.cicp != null || p.contentLight != null || p.masteringDisplay != null) {
-                ColorProfile(
-                    icc = p.icc, cicp = p.cicp?.toIntArray(),
-                    contentLight = p.contentLight, masteringDisplay = p.masteringDisplay,
-                )
+                ColorProfile { icc = p.icc; cicp = p.cicp?.toIntArray(); contentLight = p.contentLight; masteringDisplay = p.masteringDisplay }
             } else {
                 null
             },

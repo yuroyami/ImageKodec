@@ -26,19 +26,52 @@ package io.github.yuroyami.imagekodec
  *   it from the EXIF block of the metadata. A JPEG XL reader goes by the header and not by the EXIF
  *   tag, so an EXIF block written with an orientation given here takes the same one.
  */
-public class JxlEncodeOptions @Throws(IllegalArgumentException::class) public constructor(
-    public val quality: Int = 90,
-    public val distance: Double? = null,
-    public val lossless: Boolean = false,
-    public val effort: Int = 2,
-    public val container: Boolean = false,
-    public val orientation: Orientation? = null,
-) {
+public class JxlEncodeOptions private constructor(builder: Builder) {
+    public val quality: Int = builder.quality
+    public val distance: Double? = builder.distance
+    public val lossless: Boolean = builder.lossless
+    public val effort: Int = builder.effort
+    public val container: Boolean = builder.container
+    public val orientation: Orientation? = builder.orientation
+
     init {
         require(quality in 0..100) { "JPEG XL quality must be 0 to 100, was $quality" }
         require(distance == null || (distance >= 0.1 && distance <= 25.0)) { "JPEG XL distance must be 0.1 to 25, was $distance" }
         require(effort in 1..3) { "JPEG XL effort must be 1 to 3, was $effort" }
     }
+
+    /** Every value at its default. */
+    public constructor() : this(Builder())
+
+    /**
+     * What [configure] sets, and the default for the rest: `JxlEncodeOptions { quality = 80 }`.
+     *
+     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
+     * `quality = quality` sets nothing there: write `this@Page.quality` for the property of a class `Page`.
+     *
+     * @throws IllegalArgumentException if a value is out of its range, or two do not go together
+     */
+    @Throws(IllegalArgumentException::class)
+    public constructor(configure: Builder.() -> Unit) : this(Builder().apply(configure))
+
+    /** As 0.5.0 had it. It cannot take the options added since. */
+    @Deprecated("Use JxlEncodeOptions { quality = 80 }. This constructor cannot take new options.")
+    @Throws(IllegalArgumentException::class)
+    public constructor(
+        quality: Int = 90,
+        distance: Double? = null,
+        lossless: Boolean = false,
+        effort: Int = 2,
+        container: Boolean = false,
+    ) : this(
+        Builder().also {
+            it.quality = quality
+            it.distance = distance
+            it.lossless = lossless
+            it.effort = effort
+            it.container = container
+        },
+    )
 
     /** The distance a lossy encode uses: [distance], or the one [quality] maps to. */
     public val effectiveDistance: Double
@@ -46,4 +79,22 @@ public class JxlEncodeOptions @Throws(IllegalArgumentException::class) public co
 
     override fun toString(): String =
         "JxlEncodeOptions(quality=$quality, distance=$distance, lossless=$lossless, effort=$effort, container=$container, orientation=$orientation)"
+
+    /** The values for [JxlEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    public class Builder {
+        public var quality: Int = 90
+        public var distance: Double? = null
+        public var lossless: Boolean = false
+        public var effort: Int = 2
+        public var container: Boolean = false
+        public var orientation: Orientation? = null
+
+        /**
+         * The [JxlEncodeOptions] with these values.
+         *
+         * @throws IllegalArgumentException for the values the constructor refuses
+         */
+        @Throws(IllegalArgumentException::class)
+        public fun build(): JxlEncodeOptions = JxlEncodeOptions(this)
+    }
 }

@@ -165,7 +165,7 @@ internal object UltraHdr {
         val xmp = metadata.xmp?.let { if (gainMap != null) withDirectory(it, gainMap.jpeg.size) else withoutHdr(it) }
             ?.let { MotionPhoto.stillXmp(it) }
         val head = ByteArrayBuilder(256)
-        head.append(MetadataIo.jpegSegments(ImageMetadata(metadata.exif, xmp, metadata.icc)))
+        head.append(MetadataIo.jpegSegments(ImageMetadata { exif = metadata.exif; this.xmp = xmp; icc = metadata.icc }))
         if (gainMap == null) return write(head.toByteArray())
         gainMap.primaryIso?.takeIf { it.size + 2 <= 0xFFFF }?.let {
             head.append(byteArrayOf(0xFF.toByte(), 0xE2.toByte(), ((it.size + 2) ushr 8).toByte(), (it.size + 2).toByte()))

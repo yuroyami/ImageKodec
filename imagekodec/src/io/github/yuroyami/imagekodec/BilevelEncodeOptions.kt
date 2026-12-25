@@ -16,23 +16,71 @@ package io.github.yuroyami.imagekodec
  *   T.6 has no EOL, so Group 4 refuses it.
  * - [endOfBlock] ends the data with EOFB in Group 4 and RTC in Group 3, so a reader given no row
  *   count knows where the page ends.
- *
- * @throws IllegalArgumentException if [k] is negative and [endOfLine] is set
  */
-public class CcittEncodeOptions @Throws(IllegalArgumentException::class) public constructor(
-    public val k: Int = -1,
-    public val encodedByteAlign: Boolean = false,
-    public val blackIs1: Boolean = false,
-    public val endOfLine: Boolean = false,
-    public val endOfBlock: Boolean = true,
-) {
+public class CcittEncodeOptions private constructor(builder: Builder) {
+    public val k: Int = builder.k
+    public val encodedByteAlign: Boolean = builder.encodedByteAlign
+    public val blackIs1: Boolean = builder.blackIs1
+    public val endOfLine: Boolean = builder.endOfLine
+    public val endOfBlock: Boolean = builder.endOfBlock
+
     init {
         require(k >= 0 || !endOfLine) { "CCITT: Group 4 (k < 0) has no EOL, so endOfLine must be false" }
     }
 
+    /** Every value at its default. */
+    public constructor() : this(Builder())
+
+    /**
+     * What [configure] sets, and the default for the rest: `CcittEncodeOptions { k = 4 }`.
+     *
+     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
+     * `k = k` sets nothing there: write `this@Page.k` for the property of a class `Page`.
+     *
+     * @throws IllegalArgumentException if [k] is negative and [endOfLine] is set
+     */
+    @Throws(IllegalArgumentException::class)
+    public constructor(configure: Builder.() -> Unit) : this(Builder().apply(configure))
+
+    /** As 0.5.0 had it. It cannot take the options added since. */
+    @Deprecated("Use CcittEncodeOptions { k = 4 }. This constructor cannot take new options.")
+    @Throws(IllegalArgumentException::class)
+    public constructor(
+        k: Int = -1,
+        encodedByteAlign: Boolean = false,
+        blackIs1: Boolean = false,
+        endOfLine: Boolean = false,
+        endOfBlock: Boolean = true,
+    ) : this(
+        Builder().also {
+            it.k = k
+            it.encodedByteAlign = encodedByteAlign
+            it.blackIs1 = blackIs1
+            it.endOfLine = endOfLine
+            it.endOfBlock = endOfBlock
+        },
+    )
+
     override fun toString(): String =
         "CcittEncodeOptions(k=$k, encodedByteAlign=$encodedByteAlign, blackIs1=$blackIs1, " +
             "endOfLine=$endOfLine, endOfBlock=$endOfBlock)"
+
+    /** The values for [CcittEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    public class Builder {
+        public var k: Int = -1
+        public var encodedByteAlign: Boolean = false
+        public var blackIs1: Boolean = false
+        public var endOfLine: Boolean = false
+        public var endOfBlock: Boolean = true
+
+        /**
+         * The [CcittEncodeOptions] with these values.
+         *
+         * @throws IllegalArgumentException for the values the constructor refuses
+         */
+        @Throws(IllegalArgumentException::class)
+        public fun build(): CcittEncodeOptions = CcittEncodeOptions(this)
+    }
 }
 
 /**
@@ -49,19 +97,64 @@ public class CcittEncodeOptions @Throws(IllegalArgumentException::class) public 
  * - [standalone] writes a JBIG2 file (T.88 Annex D, sequential organisation), with its file header
  *   and its end-of-page and end-of-file segments. The default is the embedded stream that PDF's
  *   `JBIG2Decode` filter takes, which has none of them and needs no global stream.
- *
- * @throws IllegalArgumentException if [template] is outside 0 to 3
  */
-public class Jbig2EncodeOptions @Throws(IllegalArgumentException::class) public constructor(
-    public val template: Int = 0,
-    public val typicalPrediction: Boolean = true,
-    public val mmr: Boolean = false,
-    public val standalone: Boolean = false,
-) {
+public class Jbig2EncodeOptions private constructor(builder: Builder) {
+    public val template: Int = builder.template
+    public val typicalPrediction: Boolean = builder.typicalPrediction
+    public val mmr: Boolean = builder.mmr
+    public val standalone: Boolean = builder.standalone
+
     init {
         require(template in 0..3) { "JBIG2: template $template is outside 0 to 3" }
     }
 
+    /** Every value at its default. */
+    public constructor() : this(Builder())
+
+    /**
+     * What [configure] sets, and the default for the rest: `Jbig2EncodeOptions { mmr = true }`.
+     *
+     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
+     * `mmr = mmr` sets nothing there: write `this@Page.mmr` for the property of a class `Page`.
+     *
+     * @throws IllegalArgumentException if [template] is outside 0 to 3
+     */
+    @Throws(IllegalArgumentException::class)
+    public constructor(configure: Builder.() -> Unit) : this(Builder().apply(configure))
+
+    /** As 0.5.0 had it. It cannot take the options added since. */
+    @Deprecated("Use Jbig2EncodeOptions { mmr = true }. This constructor cannot take new options.")
+    @Throws(IllegalArgumentException::class)
+    public constructor(
+        template: Int = 0,
+        typicalPrediction: Boolean = true,
+        mmr: Boolean = false,
+        standalone: Boolean = false,
+    ) : this(
+        Builder().also {
+            it.template = template
+            it.typicalPrediction = typicalPrediction
+            it.mmr = mmr
+            it.standalone = standalone
+        },
+    )
+
     override fun toString(): String =
         "Jbig2EncodeOptions(template=$template, typicalPrediction=$typicalPrediction, mmr=$mmr, standalone=$standalone)"
+
+    /** The values for [Jbig2EncodeOptions], which says what they mean. Each is at its default until it is set. */
+    public class Builder {
+        public var template: Int = 0
+        public var typicalPrediction: Boolean = true
+        public var mmr: Boolean = false
+        public var standalone: Boolean = false
+
+        /**
+         * The [Jbig2EncodeOptions] with these values.
+         *
+         * @throws IllegalArgumentException for the values the constructor refuses
+         */
+        @Throws(IllegalArgumentException::class)
+        public fun build(): Jbig2EncodeOptions = Jbig2EncodeOptions(this)
+    }
 }

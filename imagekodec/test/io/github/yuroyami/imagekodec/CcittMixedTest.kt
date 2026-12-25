@@ -117,9 +117,9 @@ class CcittMixedTest {
     @Test
     fun positiveModeChecksCallerGeometryBeforeAllocating() {
         for (columns in listOf(-1, 0, (1 shl 24) + 1)) {
-            assertFailsWith<ImageDecodeException> { CcittFax.decode(byteArrayOf(), 2, options().copy(columns = columns)) }
+            assertFailsWith<ImageDecodeException> { CcittFax.decode(byteArrayOf(), 2, CcittOptions(columns, 6, false, true, false, true)) }
         }
-        assertFailsWith<ImageDecodeException> { CcittFax.decode(byteArrayOf(), 2, options().copy(rows = -1)) }
+        assertFailsWith<ImageDecodeException> { CcittFax.decode(byteArrayOf(), 2, options(rows = -1)) }
     }
 
     @Test

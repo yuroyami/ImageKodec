@@ -60,8 +60,9 @@ class TiffEncodeOptionsTest {
         for ((name, src) in listOf("photo" to photo, "artwork" to fewColours(200, 120, 12))) {
             for (layout in listOf(TiffEncodeOptions(), TiffEncodeOptions(tileWidth = 64, tileLength = 64), TiffEncodeOptions(predictor = false))) {
                 val files = (1..3).map { effort ->
-                    ImageKodec.encodeTiff(src, TiffEncodeOptions(predictor = layout.predictor, tileWidth = layout.tileWidth,
-                        tileLength = layout.tileLength, effort = effort))
+                    ImageKodec.encodeTiff(src, TiffEncodeOptions {
+                        predictor = layout.predictor; tileWidth = layout.tileWidth; tileLength = layout.tileLength; this.effort = effort
+                    })
                 }
                 for (file in files) assertContentEquals(src.argb, ImageKodec.decode(file).argb, "$name $layout")
                 val sizes = files.map { it.size }
@@ -70,9 +71,9 @@ class TiffEncodeOptionsTest {
             }
         }
         // The other compressions take no notice of it.
-        val lzw = (1..3).map { ImageKodec.encodeTiff(photo, TiffEncodeOptions(TiffCompression.Lzw, effort = it)).toList() }
+        val lzw = (1..3).map { ImageKodec.encodeTiff(photo, TiffEncodeOptions { compression = TiffCompression.Lzw; effort = it }).toList() }
         assertEquals(1, lzw.distinct().size)
-        for (effort in listOf(0, 4)) assertFailsWith<IllegalArgumentException> { TiffEncodeOptions(effort = effort) }
+        for (effort in listOf(0, 4)) assertFailsWith<IllegalArgumentException> { TiffEncodeOptions { this.effort = effort } }
     }
 
     @Test

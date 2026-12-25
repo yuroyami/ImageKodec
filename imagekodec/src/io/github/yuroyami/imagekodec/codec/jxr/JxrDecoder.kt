@@ -103,7 +103,7 @@ internal object JxrDecoder {
             orientation = orientation(p.container.orientation),
             isDecodable = reason == null,
             unsupportedReason = reason,
-            colorProfile = p.container.icc?.let { ColorProfile(icc = it) },
+            colorProfile = p.container.icc?.let { ColorProfile { icc = it } },
         ).also { it.colorChannels = if (pf.colorFormat == JxrColor.Y_ONLY) 1 else if (ink(pf)) 4 else 3 }
     }
 

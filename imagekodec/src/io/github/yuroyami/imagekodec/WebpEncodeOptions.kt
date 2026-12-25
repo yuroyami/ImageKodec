@@ -28,26 +28,81 @@ package io.github.yuroyami.imagekodec
  * @property alphaFilter how the alpha plane is predicted before its lossless coding.
  * @property background the background colour, as ARGB, that an animation's `ANIM` chunk carries. A
  *   player may show it outside the frames; ImageKodec and libwebp start from a transparent canvas.
- * @throws IllegalArgumentException if [quality], [effort] or [alphaQuality] is out of range
  */
-public class WebpEncodeOptions @Throws(IllegalArgumentException::class) public constructor(
-    public val lossless: Boolean = false,
-    public val quality: Int = 75,
-    public val effort: Int = 2,
-    public val sharpYuv: Boolean = false,
-    public val alphaQuality: Int = 100,
-    public val alphaFilter: WebpAlphaFilter = WebpAlphaFilter.Fast,
-    public val background: Int = 0,
-) {
+public class WebpEncodeOptions private constructor(builder: Builder) {
+    public val lossless: Boolean = builder.lossless
+    public val quality: Int = builder.quality
+    public val effort: Int = builder.effort
+    public val sharpYuv: Boolean = builder.sharpYuv
+    public val alphaQuality: Int = builder.alphaQuality
+    public val alphaFilter: WebpAlphaFilter = builder.alphaFilter
+    public val background: Int = builder.background
+
     init {
         require(quality in 0..100) { "a WebP quality is 0 to 100, not $quality" }
         require(effort in 1..3) { "a WebP effort is 1 to 3, not $effort" }
         require(alphaQuality in 0..100) { "a WebP alpha quality is 0 to 100, not $alphaQuality" }
     }
 
+    /** Every value at its default. */
+    public constructor() : this(Builder())
+
+    /**
+     * What [configure] sets, and the default for the rest: `WebpEncodeOptions { quality = 80 }`.
+     *
+     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
+     * `quality = quality` sets nothing there: write `this@Page.quality` for the property of a class `Page`.
+     *
+     * @throws IllegalArgumentException if [quality], [effort] or [alphaQuality] is out of range
+     */
+    @Throws(IllegalArgumentException::class)
+    public constructor(configure: Builder.() -> Unit) : this(Builder().apply(configure))
+
+    /** As 0.5.0 had it. It cannot take the options added since. */
+    @Deprecated("Use WebpEncodeOptions { quality = 80 }. This constructor cannot take new options.")
+    @Throws(IllegalArgumentException::class)
+    public constructor(
+        lossless: Boolean = false,
+        quality: Int = 75,
+        effort: Int = 2,
+        sharpYuv: Boolean = false,
+        alphaQuality: Int = 100,
+        alphaFilter: WebpAlphaFilter = WebpAlphaFilter.Fast,
+        background: Int = 0,
+    ) : this(
+        Builder().also {
+            it.lossless = lossless
+            it.quality = quality
+            it.effort = effort
+            it.sharpYuv = sharpYuv
+            it.alphaQuality = alphaQuality
+            it.alphaFilter = alphaFilter
+            it.background = background
+        },
+    )
+
     override fun toString(): String =
         "WebpEncodeOptions(lossless=$lossless, quality=$quality, effort=$effort, sharpYuv=$sharpYuv, " +
             "alphaQuality=$alphaQuality, alphaFilter=$alphaFilter, background=${background.toUInt().toString(16)})"
+
+    /** The values for [WebpEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    public class Builder {
+        public var lossless: Boolean = false
+        public var quality: Int = 75
+        public var effort: Int = 2
+        public var sharpYuv: Boolean = false
+        public var alphaQuality: Int = 100
+        public var alphaFilter: WebpAlphaFilter = WebpAlphaFilter.Fast
+        public var background: Int = 0
+
+        /**
+         * The [WebpEncodeOptions] with these values.
+         *
+         * @throws IllegalArgumentException for the values the constructor refuses
+         */
+        @Throws(IllegalArgumentException::class)
+        public fun build(): WebpEncodeOptions = WebpEncodeOptions(this)
+    }
 }
 
 /** The prediction filter of a lossy WebP's alpha plane (the `ALPH` chunk's filtering method). */

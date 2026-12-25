@@ -40,23 +40,20 @@ public enum class JxrChroma {
  * @property frequencyOrder write each tile as four packets, DC, lowpass, highpass and flexbits
  *   (T.832 FREQUENCY_MODE_CODESTREAM_FLAG), which a decoder can stop reading early, in place of
  *   one packet in spatial order.
- * @throws IllegalArgumentException if a value is out of its range
  */
-public class JxrEncodeOptions @Throws(IllegalArgumentException::class) public constructor(
-    public val quality: Int = 90,
-    public val lossless: Boolean = false,
-    public val chroma: JxrChroma = JxrChroma.Auto,
-    public val overlap: Int? = null,
-    public val chromaQuality: Int? = null,
-    public val planarAlpha: Boolean = true,
-    public val alphaLossless: Boolean = true,
-    public val alphaQuality: Int = 90,
-    public val tileSize: Int = 0,
-    tileQualities: List<Int>? = null,
-    public val frequencyOrder: Boolean = false,
-) {
-    // A copy of the list given, so the options stay as they were made.
-    public val tileQualities: List<Int>? = tileQualities?.toList()
+public class JxrEncodeOptions private constructor(builder: Builder) {
+    public val quality: Int = builder.quality
+    public val lossless: Boolean = builder.lossless
+    public val chroma: JxrChroma = builder.chroma
+    public val overlap: Int? = builder.overlap
+    public val chromaQuality: Int? = builder.chromaQuality
+    public val planarAlpha: Boolean = builder.planarAlpha
+    public val alphaLossless: Boolean = builder.alphaLossless
+    public val alphaQuality: Int = builder.alphaQuality
+    public val tileSize: Int = builder.tileSize
+    // A copy of the list given, so the options stay as they were checked.
+    public val tileQualities: List<Int>? = builder.tileQualities?.toList()
+    public val frequencyOrder: Boolean = builder.frequencyOrder
 
     init {
         require(quality in 0..100) { "quality must be 0 to 100, was $quality" }
@@ -66,5 +63,73 @@ public class JxrEncodeOptions @Throws(IllegalArgumentException::class) public co
         require(tileSize >= 0 && tileSize % 16 == 0) { "tileSize must be a multiple of 16, was $tileSize" }
         tileQualities?.forEach { require(it in 0..100) { "tile qualities must be 0 to 100, one was $it" } }
         require(tileQualities == null || !lossless) { "tileQualities needs a lossy encode" }
+    }
+
+    /** Every value at its default. */
+    public constructor() : this(Builder())
+
+    /**
+     * What [configure] sets, and the default for the rest: `JxrEncodeOptions { quality = 80 }`.
+     *
+     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
+     * `quality = quality` sets nothing there: write `this@Page.quality` for the property of a class `Page`.
+     *
+     * @throws IllegalArgumentException if a value is out of its range
+     */
+    @Throws(IllegalArgumentException::class)
+    public constructor(configure: Builder.() -> Unit) : this(Builder().apply(configure))
+
+    /** As 0.5.0 had it. It cannot take the options added since. */
+    @Deprecated("Use JxrEncodeOptions { quality = 80 }. This constructor cannot take new options.")
+    @Throws(IllegalArgumentException::class)
+    public constructor(
+        quality: Int = 90,
+        lossless: Boolean = false,
+        chroma: JxrChroma = JxrChroma.Auto,
+        overlap: Int? = null,
+        chromaQuality: Int? = null,
+        planarAlpha: Boolean = true,
+        alphaLossless: Boolean = true,
+        alphaQuality: Int = 90,
+        tileSize: Int = 0,
+        tileQualities: List<Int>? = null,
+        frequencyOrder: Boolean = false,
+    ) : this(
+        Builder().also {
+            it.quality = quality
+            it.lossless = lossless
+            it.chroma = chroma
+            it.overlap = overlap
+            it.chromaQuality = chromaQuality
+            it.planarAlpha = planarAlpha
+            it.alphaLossless = alphaLossless
+            it.alphaQuality = alphaQuality
+            it.tileSize = tileSize
+            it.tileQualities = tileQualities
+            it.frequencyOrder = frequencyOrder
+        },
+    )
+
+    /** The values for [JxrEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    public class Builder {
+        public var quality: Int = 90
+        public var lossless: Boolean = false
+        public var chroma: JxrChroma = JxrChroma.Auto
+        public var overlap: Int? = null
+        public var chromaQuality: Int? = null
+        public var planarAlpha: Boolean = true
+        public var alphaLossless: Boolean = true
+        public var alphaQuality: Int = 90
+        public var tileSize: Int = 0
+        public var tileQualities: List<Int>? = null
+        public var frequencyOrder: Boolean = false
+
+        /**
+         * The [JxrEncodeOptions] with these values.
+         *
+         * @throws IllegalArgumentException for the values the constructor refuses
+         */
+        @Throws(IllegalArgumentException::class)
+        public fun build(): JxrEncodeOptions = JxrEncodeOptions(this)
     }
 }

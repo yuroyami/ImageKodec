@@ -103,7 +103,7 @@ public enum class Orientation(public val exifValue: Int) {
  *   when it declares nothing. A decode applies it only when its `colorTarget` asks;
  *   without one, decoded samples are the file's own.
  */
-public class ImageInfo(
+public class ImageInfo internal constructor(
     public val format: ImageFormat,
     public val width: Int,
     public val height: Int,

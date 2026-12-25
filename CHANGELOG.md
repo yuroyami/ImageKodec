@@ -12,17 +12,22 @@ reviewable in the diff.
 
 ## [Unreleased]
 
+Compile again everything that calls ImageKodec.
+
 ### Added
 
+- Options, `ImageMetadata` and `ColorProfile` are written with a builder that can take new values without breaking
+  compiled code: `JpegEncodeOptions { quality = 80; progressive = true }`. From Java, use
+  `JpegEncodeOptions.Builder`, its setters and `build()`. Inside the braces a name means the builder's property
+  first, so for the property `quality` of your own class `Page` write `quality = this@Page.quality`, not
+  `quality = quality`, which sets nothing (#237).
 - `ImageKodec.decodePartial` gives the readable part of a damaged PNG, GIF, BMP or WebP file. Its result, a
   `PartialImage`, holds the picture with every pixel that could not be read transparent, the first fault,
   and which rows were read whole. `decode` still refuses such a file (#201).
 - `readMetadata` reads a BigTIFF: its ICC profile, XMP packet and EXIF block come out as from a TIFF, so
   a decode and re-encode keeps the colours of a wide-gamut picture.
 - `TiffEncodeOptions.effort`, from 1 (fast) to 3 (thorough), trades the time of a Deflate TIFF for its
-  size, as `PngEncodeOptions.effort` does for a PNG. The default, 2, writes the same bytes as before. The
-  constructor has one more parameter, at the end, so code compiled against 0.5.0 that calls it has to
-  be compiled again (#319).
+  size, as `PngEncodeOptions.effort` does for a PNG. The default, 2, writes the same bytes as before (#319).
 - BigTIFF decodes: `detect`, `probe`, `decode`, `decode16` and `decodePage` read it as they read a
   TIFF, with the same compressions, layouts and pages. Before, it was an unrecognised image
   format (#271).
@@ -55,6 +60,13 @@ reviewable in the diff.
 
 ### Changed
 
+- The constructors that list every option, such as `JpegEncodeOptions(quality = 80)`, are deprecated, and so are those of
+  `ImageMetadata` and `ColorProfile`. They work as in 0.5.0 and take no newer option. Write
+  `JpegEncodeOptions { quality = 80 }` instead (#237).
+- `ImageInfo` has no public constructor any more. To get one for a test, call `ImageKodec.probe` on a small encoded
+  file (#237).
+- `ColorTarget.Srgb` and `CcittOptions` are no data classes any more. They still compare by value. In place of
+  `copy` and destructuring, call the constructor and read the properties (#237).
 - `KiteAnimation` refuses a frame of another size than the canvas and a negative delay, with an
   `IllegalArgumentException` that names the frame, and copies its list of frames. Before, each encoder
   refused such a frame in its own way, or wrote it. `Jp2EncodeOptions` copies `ratios` (#236).

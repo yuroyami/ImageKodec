@@ -103,19 +103,17 @@ public enum class TiffPhotometric {
  *   than 2, 2 to 16 percent smaller, and never larger. These figures are from the photo-like and flat
  *   pictures of the tests, and other pictures can lie outside them. Every effort is lossless, and gives
  *   the same bytes on every platform. The other compressions ignore it.
- * @throws IllegalArgumentException if a value is out of its range, or tiles are asked for together
- *   with [rowsPerStrip]
  */
-public class TiffEncodeOptions @Throws(IllegalArgumentException::class) public constructor(
-    public val compression: TiffCompression = TiffCompression.Deflate,
-    public val photometric: TiffPhotometric = TiffPhotometric.Auto,
-    public val predictor: Boolean = true,
-    public val quality: Int = 90,
-    public val rowsPerStrip: Int = 0,
-    public val tileWidth: Int = 0,
-    public val tileLength: Int = 0,
-    public val effort: Int = 2,
-) {
+public class TiffEncodeOptions private constructor(builder: Builder) {
+    public val compression: TiffCompression = builder.compression
+    public val photometric: TiffPhotometric = builder.photometric
+    public val predictor: Boolean = builder.predictor
+    public val quality: Int = builder.quality
+    public val rowsPerStrip: Int = builder.rowsPerStrip
+    public val tileWidth: Int = builder.tileWidth
+    public val tileLength: Int = builder.tileLength
+    public val effort: Int = builder.effort
+
     init {
         require(quality in 0..100) { "TIFF: quality must be 0 to 100, was $quality" }
         require(rowsPerStrip >= 0) { "TIFF: rowsPerStrip must not be negative, was $rowsPerStrip" }
@@ -128,10 +126,68 @@ public class TiffEncodeOptions @Throws(IllegalArgumentException::class) public c
         require(tileWidth == 0 || rowsPerStrip == 0) { "TIFF: rowsPerStrip is for strips, but tiles of ${tileWidth}x$tileLength were asked for" }
     }
 
+    /** Every value at its default. */
+    public constructor() : this(Builder())
+
+    /**
+     * What [configure] sets, and the default for the rest: `TiffEncodeOptions { tileWidth = 256; tileLength = 256 }`.
+     *
+     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
+     * `tileWidth = tileWidth` sets nothing there: write `this@Page.tileWidth` for the property of a class `Page`.
+     *
+     * @throws IllegalArgumentException if a value is out of its range, or tiles are asked for together
+     *   with [rowsPerStrip]
+     */
+    @Throws(IllegalArgumentException::class)
+    public constructor(configure: Builder.() -> Unit) : this(Builder().apply(configure))
+
+    /** As 0.5.0 had it. It cannot take the options added since. */
+    @Deprecated("Use TiffEncodeOptions { tileWidth = 256; tileLength = 256 }. This constructor cannot take new options.")
+    @Throws(IllegalArgumentException::class)
+    public constructor(
+        compression: TiffCompression = TiffCompression.Deflate,
+        photometric: TiffPhotometric = TiffPhotometric.Auto,
+        predictor: Boolean = true,
+        quality: Int = 90,
+        rowsPerStrip: Int = 0,
+        tileWidth: Int = 0,
+        tileLength: Int = 0,
+    ) : this(
+        Builder().also {
+            it.compression = compression
+            it.photometric = photometric
+            it.predictor = predictor
+            it.quality = quality
+            it.rowsPerStrip = rowsPerStrip
+            it.tileWidth = tileWidth
+            it.tileLength = tileLength
+        },
+    )
+
     /** Whether the page is written in tiles rather than strips. */
     public val tiled: Boolean get() = tileWidth > 0
 
     override fun toString(): String =
         "TiffEncodeOptions(compression=$compression, photometric=$photometric, predictor=$predictor, quality=$quality, " +
             "rowsPerStrip=$rowsPerStrip, tileWidth=$tileWidth, tileLength=$tileLength, effort=$effort)"
+
+    /** The values for [TiffEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    public class Builder {
+        public var compression: TiffCompression = TiffCompression.Deflate
+        public var photometric: TiffPhotometric = TiffPhotometric.Auto
+        public var predictor: Boolean = true
+        public var quality: Int = 90
+        public var rowsPerStrip: Int = 0
+        public var tileWidth: Int = 0
+        public var tileLength: Int = 0
+        public var effort: Int = 2
+
+        /**
+         * The [TiffEncodeOptions] with these values.
+         *
+         * @throws IllegalArgumentException for the values the constructor refuses
+         */
+        @Throws(IllegalArgumentException::class)
+        public fun build(): TiffEncodeOptions = TiffEncodeOptions(this)
+    }
 }

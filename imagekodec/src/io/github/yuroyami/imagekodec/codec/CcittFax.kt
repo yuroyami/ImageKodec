@@ -103,14 +103,28 @@ public object CcittFax {
  * The parameters fax data does not carry. [columns] is the row width in pixels. [rows] is the
  * row count, or 0 when it is not known and the decode runs until the data ends.
  */
-public data class CcittOptions(
-    val columns: Int,
-    val rows: Int,
-    val endOfBlock: Boolean,
-    val blackIs1: Boolean,
-    val encodedByteAlign: Boolean,
-    val endOfLine: Boolean,
-)
+public class CcittOptions(
+    public val columns: Int,
+    public val rows: Int,
+    public val endOfBlock: Boolean,
+    public val blackIs1: Boolean,
+    public val encodedByteAlign: Boolean,
+    public val endOfLine: Boolean,
+) {
+    override fun equals(other: Any?): Boolean = other is CcittOptions && columns == other.columns && rows == other.rows &&
+        endOfBlock == other.endOfBlock && blackIs1 == other.blackIs1 && encodedByteAlign == other.encodedByteAlign &&
+        endOfLine == other.endOfLine
+
+    override fun hashCode(): Int {
+        var hash = 31 * columns + rows
+        for (flag in booleanArrayOf(endOfBlock, blackIs1, encodedByteAlign, endOfLine)) hash = 31 * hash + flag.hashCode()
+        return hash
+    }
+
+    override fun toString(): String =
+        "CcittOptions(columns=$columns, rows=$rows, endOfBlock=$endOfBlock, blackIs1=$blackIs1, " +
+            "encodedByteAlign=$encodedByteAlign, endOfLine=$endOfLine)"
+}
 
 /* ─── Bit reader (MSB-first) ──────────────────────────────────────────────── */
 

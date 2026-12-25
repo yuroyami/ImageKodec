@@ -12,13 +12,11 @@ package io.github.yuroyami.imagekodec
  *   BI_BITFIELDS under a BITMAPV4HEADER with an alpha mask. Every depth but 16 is lossless.
  * @property rle compress the palette indices with BI_RLE8 at 8 bits or BI_RLE4 at 4 bits. Every
  *   pixel is written, with no delta jumps, so a reader leaves no hole.
- * @throws IllegalArgumentException if [bitsPerPixel] is not one of 1, 4, 8, 16, 24 and 32, or [rle]
- *   is asked for at a depth other than 4 or 8
  */
-public class BmpEncodeOptions @Throws(IllegalArgumentException::class) public constructor(
-    public val bitsPerPixel: Int? = null,
-    public val rle: Boolean = false,
-) {
+public class BmpEncodeOptions private constructor(builder: Builder) {
+    public val bitsPerPixel: Int? = builder.bitsPerPixel
+    public val rle: Boolean = builder.rle
+
     init {
         require(bitsPerPixel == null || bitsPerPixel in intArrayOf(1, 4, 8, 16, 24, 32)) {
             "BMP: bitsPerPixel must be 1, 4, 8, 16, 24 or 32, was $bitsPerPixel"
@@ -26,5 +24,47 @@ public class BmpEncodeOptions @Throws(IllegalArgumentException::class) public co
         require(!rle || bitsPerPixel == 4 || bitsPerPixel == 8) { "BMP: RLE needs 4 or 8 bits a pixel, was $bitsPerPixel" }
     }
 
+    /** Every value at its default. */
+    public constructor() : this(Builder())
+
+    /**
+     * What [configure] sets, and the default for the rest: `BmpEncodeOptions { bitsPerPixel = 8 }`.
+     *
+     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
+     * `bitsPerPixel = bitsPerPixel` sets nothing there: write `this@Page.bitsPerPixel` for the property of a class `Page`.
+     *
+     * @throws IllegalArgumentException if [bitsPerPixel] is not one of 1, 4, 8, 16, 24 and 32, or [rle]
+     *   is asked for at a depth other than 4 or 8
+     */
+    @Throws(IllegalArgumentException::class)
+    public constructor(configure: Builder.() -> Unit) : this(Builder().apply(configure))
+
+    /** As 0.5.0 had it. It cannot take the options added since. */
+    @Deprecated("Use BmpEncodeOptions { bitsPerPixel = 8 }. This constructor cannot take new options.")
+    @Throws(IllegalArgumentException::class)
+    public constructor(
+        bitsPerPixel: Int? = null,
+        rle: Boolean = false,
+    ) : this(
+        Builder().also {
+            it.bitsPerPixel = bitsPerPixel
+            it.rle = rle
+        },
+    )
+
     override fun toString(): String = "BmpEncodeOptions(bitsPerPixel=$bitsPerPixel, rle=$rle)"
+
+    /** The values for [BmpEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    public class Builder {
+        public var bitsPerPixel: Int? = null
+        public var rle: Boolean = false
+
+        /**
+         * The [BmpEncodeOptions] with these values.
+         *
+         * @throws IllegalArgumentException for the values the constructor refuses
+         */
+        @Throws(IllegalArgumentException::class)
+        public fun build(): BmpEncodeOptions = BmpEncodeOptions(this)
+    }
 }

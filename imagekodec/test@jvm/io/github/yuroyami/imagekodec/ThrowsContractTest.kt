@@ -81,6 +81,39 @@ class ThrowsContractTest {
         assertTrue(checked > 60, "only $checked declarations were read")
     }
 
+    /**
+     * Every options class is built one way (#237): a private constructor that takes the builder, a builder that has every
+     * property of the class at the default of the class, and `@Throws` on each constructor that can refuse a value.
+     */
+    @Test
+    fun everyOptionsClassHasABuilder() {
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "project.yaml").exists() }
+        val declaration = Regex("^public class (\\w+EncodeOptions|ImageMetadata|ColorProfile)\\b", RegexOption.MULTILINE)
+        val names = File(root, "imagekodec/src").walk().filter { it.extension == "kt" }
+            .flatMap { declaration.findAll(it.readText()).map { m -> m.groupValues[1] } }.toList()
+        assertTrue(names.size >= 13, "only $names were found")
+        for (name in names) {
+            val type = Class.forName("io.github.yuroyami.imagekodec.$name")
+            val builder = Class.forName("io.github.yuroyami.imagekodec.$name\$Builder")
+            fun getter(owner: Class<*>, property: String) = owner.getMethod("get" + property.replaceFirstChar { it.uppercase() })
+            val internal = setOf("png", "cicpPrimaries") // ColorProfile's own notes, which no caller sets
+            val properties = type.declaredFields.map { it.name }.filter { it !in internal }
+            assertEquals(properties.sorted(), builder.declaredFields.map { it.name }.sorted(), "$name.Builder")
+            val made = type.getConstructor().newInstance()
+            val empty = builder.getConstructor().newInstance()
+            for (property in properties) {
+                assertEquals(getter(type, property).invoke(made), getter(builder, property).invoke(empty), "the default of $name.$property")
+            }
+            assertTrue(type.declaredConstructors.none { it.parameterTypes.contentEquals(arrayOf(builder)) && java.lang.reflect.Modifier.isPublic(it.modifiers) }, name)
+            if (!name.endsWith("Options")) continue
+            val refuse = type.constructors.filter { it.parameterCount > 0 && !it.isSynthetic }
+            assertTrue(refuse.any { it.parameterTypes.contentEquals(arrayOf(Function1::class.java)) }, "$name has no constructor with a lambda")
+            for (executable in refuse + builder.getMethod("build")) {
+                assertTrue(IllegalArgumentException::class.java in executable.exceptionTypes, "$executable should declare IllegalArgumentException")
+            }
+        }
+    }
+
     private companion object {
         val DECODE_SUBTYPES = setOf("UnsupportedImageException", "ImageTooLargeException")
     }

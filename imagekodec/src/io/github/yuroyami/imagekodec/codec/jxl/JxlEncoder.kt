@@ -82,7 +82,7 @@ internal object JxlEncoder {
     private fun described(metadata: ImageMetadata): ImageMetadata {
         val space = ColorChunks.profileSpace(metadata.icc ?: return metadata)
         if (space == "GRAY" || space == "RGB ") return metadata
-        return ImageMetadata(exif = metadata.exif, xmp = metadata.xmp)
+        return ImageMetadata { exif = metadata.exif; xmp = metadata.xmp }
     }
 
     /**
@@ -110,7 +110,7 @@ internal object JxlEncoder {
             if (c == 4) alpha!!.copyOf() else IntArray(n) { max - ink[it * 4 + c] }
         }
         val picture = JxlEncPicture(width, height, bits, 3, alpha != null, planes, black = true)
-        val withIcc = ImageMetadata(exif = metadata.exif, xmp = metadata.xmp, icc = icc)
+        val withIcc = ImageMetadata { exif = metadata.exif; xmp = metadata.xmp; this.icc = icc }
         return encodePicture(picture, options, withIcc, cancel)
     }
 

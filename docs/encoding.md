@@ -12,8 +12,8 @@ ImageKodec.encodePng(bitmap, PngEncodeOptions()) // the smallest exact type: gra
 ImageKodec.encodePng16(bitmap16)                // up to 16 bits a sample, read back with decode16
 ImageKodec.encodeJpeg(bitmap, quality = 85)     // baseline; 4:2:0 at quality <= 90, 4:4:4 above
 ImageKodec.encodeJpeg(bitmap, 85, JpegEncoderKind.Jpegli) // smaller files at the same score, slower
-ImageKodec.encodeJpeg(bitmap, JpegEncodeOptions(quality = 85, progressive = true)) // see "JPEG options"
-ImageKodec.encodeJpeg16(bitmap16, JpegEncodeOptions(lossless = true, precision = 16)) // every bit back
+ImageKodec.encodeJpeg(bitmap, JpegEncodeOptions { quality = 85; progressive = true }) // see "JPEG options"
+ImageKodec.encodeJpeg16(bitmap16, JpegEncodeOptions { lossless = true; precision = 16 }) // every bit back
 ImageKodec.encodeGif(bitmap, dither = true)     // median cut + Floyd-Steinberg, or exact under 256 colors
 ImageKodec.encodeGif(anim)                      // animated, delays and loop count kept, only changes stored
 ImageKodec.encodePng(anim)                      // APNG: lossless frames, alpha, delays and loop count
@@ -21,20 +21,20 @@ ImageKodec.encodeBmp(bitmap)                    // 24-bit BI_RGB, or 32-bit V4 B
 ImageKodec.encodeTiff(bitmap)                   // gray or RGB, alpha when present, Deflate with the predictor
 ImageKodec.encodeTiff(pages)                    // one page a bitmap, read back with decodePage
 ImageKodec.encodeTiff16(bitmap16)               // the same at 16 bits, read back with decode16
-ImageKodec.encodeTiff(page, TiffEncodeOptions(TiffCompression.CcittG4)) // a bi-level page in Group 4
+ImageKodec.encodeTiff(page, TiffEncodeOptions { compression = TiffCompression.CcittG4 }) // a bi-level page in Group 4
 ImageKodec.encodeTiffCmyk(width, height, ink)   // CMYK separations from ink samples
-ImageKodec.encodeBmp(bitmap, BmpEncodeOptions(8, rle = true)) // a palette of up to 256 colours, RLE8
+ImageKodec.encodeBmp(bitmap, BmpEncodeOptions { bitsPerPixel = 8; rle = true }) // a palette of up to 256 colours, RLE8
 ImageKodec.encodeWebp(bitmap)                   // lossless VP8L, smaller than the PNG
 ImageKodec.encodeWebp(bitmap, 75)               // lossy VP8 at cwebp's quality 75, alpha kept exact
-ImageKodec.encodeWebp(anim, WebpEncodeOptions(lossless = true)) // animated, lossless or lossy frames
+ImageKodec.encodeWebp(anim, WebpEncodeOptions { lossless = true }) // animated, lossless or lossy frames
 ImageKodec.encodeAvif(bitmap, quality = 50)     // AV1 in HEIF, built in
 ImageKodec.encodeAvif(anim, HeifEncodeOptions()) // an AV1 image sequence of inter frames
 ImageKodec.encodeHeic(bitmap, quality = 50)     // HEVC in HEIF, needs ImageKodecHeic.install()
 ImageKodec.encodeJxr(bitmap, quality = 80)      // lossy JPEG XR, as JxrEncApp -q 0.8
-ImageKodec.encodeJxr(bitmap, JxrEncodeOptions(lossless = true)) // lossless JPEG XR
+ImageKodec.encodeJxr(bitmap, JxrEncodeOptions { lossless = true }) // lossless JPEG XR
 ImageKodec.encodeJp2(bitmap, quality = 75)      // JPEG 2000, lossy 9/7, in a JP2 file
 ImageKodec.encodeJxl(bitmap, quality = 90)      // lossy JPEG XL, VarDCT in XYB
-ImageKodec.encodeJxl(bitmap, JxlEncodeOptions(lossless = true)) // decodes to exactly the input
+ImageKodec.encodeJxl(bitmap, JxlEncodeOptions { lossless = true }) // decodes to exactly the input
 ImageKodec.encodeCcitt(bitmap)                  // CCITT Group 4 fax data, for a PDF or a TIFF
 ImageKodec.encodeJbig2(bitmap)                  // a JBIG2 generic region, for a PDF
 ```
@@ -46,16 +46,16 @@ ImageKodec.encodeJbig2(bitmap)                  // a JBIG2 generic region, for a
 `JpegEncodeOptions` reaches every process of the JPEG standard (ITU-T T.81) but the hierarchical one (#183):
 
 ```kotlin
-val options = JpegEncodeOptions(
-    quality = 80,
-    subsampling = JpegSubsampling.S422,   // Auto, S444, S422 or S420
-    progressive = true,                   // libjpeg's default scan script
-    grayscale = JpegGrayscale.Auto,       // one component when every pixel is gray
-    restartInterval = 0,                  // MCUs between restart markers
-)
+val options = JpegEncodeOptions {
+    quality = 80
+    subsampling = JpegSubsampling.S422    // Auto, S444, S422 or S420
+    progressive = true                    // libjpeg's default scan script
+    grayscale = JpegGrayscale.Auto        // one component when every pixel is gray
+    restartInterval = 0                   // MCUs between restart markers
+}
 val jpeg = ImageKodec.encodeJpeg(bitmap, options, metadata, cancellationCheck = { ensureActive() })
-val twelve = ImageKodec.encodeJpeg16(bitmap16, JpegEncodeOptions(quality = 90, precision = 12))
-val lossless = ImageKodec.encodeJpeg16(bitmap16, JpegEncodeOptions(lossless = true, precision = 16, predictor = 7))
+val twelve = ImageKodec.encodeJpeg16(bitmap16, JpegEncodeOptions { quality = 90; precision = 12 })
+val lossless = ImageKodec.encodeJpeg16(bitmap16, JpegEncodeOptions { lossless = true; precision = 16; predictor = 7 })
 ```
 
 - The defaults write what `encodeJpeg(bitmap, 90)` writes, byte for byte, except that a gray bitmap becomes one component, which is smaller. `JpegGrayscale.Never` keeps three; `Always` writes the luma of a colour bitmap. With an RGB ICC profile in the metadata, `Auto` writes a gray bitmap in three components, which is what the profile describes.
@@ -87,7 +87,7 @@ val withMetadata = ImageKodec.encodeJpeg(bitmap, 75, metadata, JpegEncoderKind.J
 
 ## Lossless WebP
 
-`encodeWebp(bitmap)` and `WebpEncodeOptions(lossless = true)` write VP8L (RFC 9649), which decodes to the exact pixels.
+`encodeWebp(bitmap)` and `WebpEncodeOptions { lossless = true }` write VP8L (RFC 9649), which decodes to the exact pixels.
 
 - `effort` 1, 2 and 3 choose how much is tried (#294). An entropy estimate picks the transforms of a photo. Effort 2, the default, codes every choice that the estimate puts within a tenth of the best one, and keeps the smallest file. It codes a picture of up to 16384 pixels, a drawing or a screenshot in every way the encoder knows. Effort 3 does that for every picture and follows longer chains of earlier runs. Effort 1 codes one choice, looks at a quarter of the pixels to pick the predictors and follows short chains.
 - The cancellation check runs between tiles and rows.
@@ -106,9 +106,9 @@ The six synthetic photos of the tests, on the JVM, against `cwebp -lossless` 1.3
 
 ```kotlin
 val webp = ImageKodec.encodeWebp(bitmap, 75)
-val thorough = ImageKodec.encodeWebp(bitmap, WebpEncodeOptions(quality = 75, effort = 3))
-val withMetadata = ImageKodec.encodeWebp(bitmap, WebpEncodeOptions(quality = 80), metadata)
-val animated = ImageKodec.encodeWebp(animation, WebpEncodeOptions(quality = 70))
+val thorough = ImageKodec.encodeWebp(bitmap, WebpEncodeOptions { quality = 75; effort = 3 })
+val withMetadata = ImageKodec.encodeWebp(bitmap, WebpEncodeOptions { quality = 80 }, metadata)
+val animated = ImageKodec.encodeWebp(animation, WebpEncodeOptions { quality = 70 })
 ```
 
 - The encoder is written here from RFC 6386 (VP8) and RFC 9649 (the container). It codes one VP8 key frame in YUV 4:2:0, with the BT.601 studio-range matrix the format names. `dwebp` reads every file to the same pixels as ImageKodec's decoder.
@@ -139,10 +139,10 @@ It was written from T.832, with its Annex D as the guide to the encoding side.
 
 ```kotlin
 val jxr = ImageKodec.encodeJxr(bitmap, 80)
-val exact = ImageKodec.encodeJxr(bitmap, JxrEncodeOptions(lossless = true))
-val deep = ImageKodec.encodeJxr16(bitmap16, JxrEncodeOptions(quality = 90), metadata)
-val tiled = ImageKodec.encodeJxr(bitmap, JxrEncodeOptions(quality = 60, tileSize = 256, frequencyOrder = true))
-val ink = ImageKodec.encodeJxrCmyk(width, height, cmyk, JxrEncodeOptions(lossless = true), ImageMetadata(icc = press))
+val exact = ImageKodec.encodeJxr(bitmap, JxrEncodeOptions { lossless = true })
+val deep = ImageKodec.encodeJxr16(bitmap16, JxrEncodeOptions { quality = 90 }, metadata)
+val tiled = ImageKodec.encodeJxr(bitmap, JxrEncodeOptions { quality = 60; tileSize = 256; frequencyOrder = true })
+val ink = ImageKodec.encodeJxrCmyk(width, height, cmyk, JxrEncodeOptions { lossless = true }, ImageMetadata { icc = press })
 ```
 
 - The pixel format follows the bitmap: 8bppGray when every pixel is gray and opaque, 24bppBGR when
@@ -183,12 +183,12 @@ val ink = ImageKodec.encodeJxrCmyk(width, height, cmyk, JxrEncodeOptions(lossles
 `TiffEncodeOptions` and `BmpEncodeOptions` they write the other layouts their decoders read (#184):
 
 ```kotlin
-val fax = ImageKodec.encodeTiff(page, TiffEncodeOptions(TiffCompression.CcittG4))
-val tiled = ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(TiffCompression.Lzw, tileWidth = 256, tileLength = 256))
-val jpeg = ImageKodec.encodeTiff(photo, TiffEncodeOptions(TiffCompression.Jpeg, quality = 85))
-val palette = ImageKodec.encodeTiff(chart, TiffEncodeOptions(photometric = TiffPhotometric.Palette))
-val cmyk = ImageKodec.encodeTiffCmyk(width, height, ink, metadata = ImageMetadata(icc = pressProfile))
-val bmp4 = ImageKodec.encodeBmp(icon, BmpEncodeOptions(bitsPerPixel = 4, rle = true))
+val fax = ImageKodec.encodeTiff(page, TiffEncodeOptions { compression = TiffCompression.CcittG4 })
+val tiled = ImageKodec.encodeTiff(bitmap, TiffEncodeOptions { compression = TiffCompression.Lzw; tileWidth = 256; tileLength = 256 })
+val jpeg = ImageKodec.encodeTiff(photo, TiffEncodeOptions { compression = TiffCompression.Jpeg; quality = 85 })
+val palette = ImageKodec.encodeTiff(chart, TiffEncodeOptions { photometric = TiffPhotometric.Palette })
+val cmyk = ImageKodec.encodeTiffCmyk(width, height, ink, metadata = ImageMetadata { icc = pressProfile })
+val bmp4 = ImageKodec.encodeBmp(icon, BmpEncodeOptions { bitsPerPixel = 4; rle = true })
 ```
 
 - TIFF compressions: none (1), PackBits (32773), LZW (5), Deflate (8, the default), CCITT Group 4
@@ -240,9 +240,9 @@ strip, with the parameters the caller states there.
 
 ```kotlin
 val g4 = ImageKodec.encodeCcitt(page)                                       // Group 4, ended with EOFB
-val g3 = ImageKodec.encodeCcitt(page, CcittEncodeOptions(k = 4, endOfLine = true, endOfBlock = false))
+val g3 = ImageKodec.encodeCcitt(page, CcittEncodeOptions { k = 4; endOfLine = true; endOfBlock = false })
 val jbig2 = ImageKodec.encodeJbig2(page)                                    // template 0, typical prediction
-val jb2File = ImageKodec.encodeJbig2(page, Jbig2EncodeOptions(standalone = true))
+val jb2File = ImageKodec.encodeJbig2(page, Jbig2EncodeOptions { standalone = true })
 ```
 
 - Both take a `KiteBitmap` and make it bilevel: a pixel is black when its luma, with BT.601 weights,
@@ -259,7 +259,7 @@ val jb2File = ImageKodec.encodeJbig2(page, Jbig2EncodeOptions(standalone = true)
   coding of the page: libtiff's `tiffcp -c g4`, `-c g3:1d` and `-c g3:2d` write the same bytes.
 - `encodeJbig2` writes one page holding one immediate generic region, coded with the MQ arithmetic
   coder. By default it is the embedded stream of PDF's `JBIG2Decode`: a page information segment
-  and the region, with no global stream. `Jbig2EncodeOptions(standalone = true)` writes a `.jb2`
+  and the region, with no global stream. `Jbig2EncodeOptions { standalone = true }` writes a `.jb2`
   file instead, with the file header and the end-of-page and end-of-file segments.
 - `template` picks one of the four generic templates with its nominal adaptive pixels; 0, the
   default, codes text smallest. `typicalPrediction` codes a row that repeats the row above in one
@@ -282,9 +282,9 @@ val jb2File = ImageKodec.encodeJbig2(page, Jbig2EncodeOptions(standalone = true)
 
 ```kotlin
 val small = ImageKodec.encodePng(bitmap, PngEncodeOptions())                       // Auto
-val fixed = ImageKodec.encodePng(bitmap, PngEncodeOptions(colorType = PngColorType.Palette, bitDepth = 8))
-val deep = ImageKodec.encodePng16(bitmap16, PngEncodeOptions(interlace = true), metadata)
-val apng = ImageKodec.encodePng(animation, PngEncodeOptions(effort = 3))
+val fixed = ImageKodec.encodePng(bitmap, PngEncodeOptions { colorType = PngColorType.Palette; bitDepth = 8 })
+val deep = ImageKodec.encodePng16(bitmap16, PngEncodeOptions { interlace = true }, metadata)
+val apng = ImageKodec.encodePng(animation, PngEncodeOptions { effort = 3 })
 ```
 
 - `PngColorType.Auto`, the default, takes the smallest type that holds the pixels exactly: gray at 1, 2, 4, 8 or 16 bits, a palette of up to 256 colours with their alpha in `tRNS`, RGB, or gray or RGB with an alpha channel. Gray and RGB take a `tRNS` colour key in place of an alpha channel when every transparent pixel is one colour that no opaque pixel has.
@@ -332,7 +332,7 @@ val upright = ImageKodec.decode(photo, applyOrientation = true)
 val kept = metadata.upright()
 val jpeg = ImageKodec.encodeJpeg(upright, 85, kept)
 val png = ImageKodec.encodePng(upright, kept)
-val webp = ImageKodec.encodeWebp(upright, WebpEncodeOptions(quality = 80), kept)
+val webp = ImageKodec.encodeWebp(upright, WebpEncodeOptions { quality = 80 }, kept)
 val tiff = ImageKodec.encodeTiff(upright, TiffEncodeOptions(), kept)
 val jxl = ImageKodec.encodeJxl(upright, JxlEncodeOptions(), kept)
 val gif = ImageKodec.encodeGif(upright, kept)                        // XMP and ICC only
@@ -408,9 +408,9 @@ that names the module.
 ```kotlin
 ImageKodecHeic.install()
 val heic = ImageKodec.encodeHeic(bitmap, quality = 60)
-val exact = ImageKodec.encodeHeic(bitmap, HeifEncodeOptions(lossless = true))
-val deep = ImageKodec.encodeHeic16(bitmap16, HeifEncodeOptions(quality = 70, chroma = HeifChroma.Yuv444))
-val kept = ImageKodec.encodeHeic(upright, HeifEncodeOptions(thumbnailSize = 320), metadata.upright())
+val exact = ImageKodec.encodeHeic(bitmap, HeifEncodeOptions { lossless = true })
+val deep = ImageKodec.encodeHeic16(bitmap16, HeifEncodeOptions { quality = 70; chroma = HeifChroma.Yuv444 })
+val kept = ImageKodec.encodeHeic(upright, HeifEncodeOptions { thumbnailSize = 320 }, metadata.upright())
 ```
 
 [Writing HEIC](heic.md#writing-heic) describes the file, the options and what is not written.
@@ -426,9 +426,9 @@ profile.
 
 ```kotlin
 val avif = ImageKodec.encodeAvif(bitmap, quality = 60)
-val exact = ImageKodec.encodeAvif(bitmap, HeifEncodeOptions(lossless = true))
-val deep = ImageKodec.encodeAvif16(bitmap16, HeifEncodeOptions(quality = 70, bitDepth = 12, chroma = HeifChroma.Yuv444))
-val fast = ImageKodec.encodeAvif(bitmap, HeifEncodeOptions(quality = 50, effort = 1))
+val exact = ImageKodec.encodeAvif(bitmap, HeifEncodeOptions { lossless = true })
+val deep = ImageKodec.encodeAvif16(bitmap16, HeifEncodeOptions { quality = 70; bitDepth = 12; chroma = HeifChroma.Yuv444 })
+val fast = ImageKodec.encodeAvif(bitmap, HeifEncodeOptions { quality = 50; effort = 1 })
 ```
 
 What the encoder writes:
@@ -495,9 +495,9 @@ the same track around HEVC P and B pictures with the `imagekodec-heic` module, a
 `UnsupportedImageException` that names the module.
 
 ```kotlin
-val animated = ImageKodec.encodeAvif(animation, HeifEncodeOptions(quality = 60))
-val seekable = ImageKodec.encodeAvif(animation, HeifEncodeOptions(quality = 60, keyFrameInterval = 30))
-val exact = ImageKodec.encodeAvif(animation, HeifEncodeOptions(lossless = true))
+val animated = ImageKodec.encodeAvif(animation, HeifEncodeOptions { quality = 60 })
+val seekable = ImageKodec.encodeAvif(animation, HeifEncodeOptions { quality = 60; keyFrameInterval = 30 })
+val exact = ImageKodec.encodeAvif(animation, HeifEncodeOptions { lossless = true })
 ```
 
 What the file holds:
@@ -537,12 +537,12 @@ PDF embeds (#180). `encodeJp2(bitmap, quality)` is lossy; `Jp2EncodeOptions` tak
 and `encodeJp2Wide` takes a `KiteBitmap16`:
 
 ```kotlin
-ImageKodec.encodeJp2(bitmap, 75)                                          // about 41 dB PSNR
-ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(lossless = true))           // 5/3 and RCT, exact
-ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(ratios = listOf(40.0, 20.0, 10.0))) // three layers
-ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(codestreamOnly = true))     // J2K, for a PDF
-ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(highThroughput = true))     // HTJ2K, in a JPH file
-ImageKodec.encodeJp2Wide(bitmap16, Jp2EncodeOptions(lossless = true, bitsPerSample = 12))
+ImageKodec.encodeJp2(bitmap, 75)                                             // about 41 dB PSNR
+ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions { lossless = true })           // 5/3 and RCT, exact
+ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions { ratios = listOf(40.0, 20.0, 10.0) }) // three layers
+ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions { codestreamOnly = true })     // J2K, for a PDF
+ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions { highThroughput = true })     // HTJ2K, in a JPH file
+ImageKodec.encodeJp2Wide(bitmap16, Jp2EncodeOptions { lossless = true; bitsPerSample = 12 })
 ```
 
 - Lossy files use the 9/7 wavelet and the ICT, with expounded step sizes a band. The rate control
@@ -581,11 +581,11 @@ ImageKodec.encodeJp2Wide(bitmap16, Jp2EncodeOptions(lossless = true, bitsPerSamp
 when there is EXIF or XMP to carry or `JxlEncodeOptions.container` asks for it (#179).
 
 ```kotlin
-ImageKodec.encodeJxl(bitmap, 90)                                         // lossy, distance 1.0
-ImageKodec.encodeJxl(bitmap, JxlEncodeOptions(distance = 2.5, effort = 3))
-ImageKodec.encodeJxl(bitmap, JxlEncodeOptions(lossless = true), metadata) // ICC in the codestream, EXIF and XMP in boxes
-ImageKodec.encodeJxl16(bitmap16, JxlEncodeOptions(lossless = true))      // 16 bits, gray to RGBA
-ImageKodec.encodeJxl(animation, JxlEncodeOptions(lossless = true))       // delays in milliseconds, play count
+ImageKodec.encodeJxl(bitmap, 90)                                            // lossy, distance 1.0
+ImageKodec.encodeJxl(bitmap, JxlEncodeOptions { distance = 2.5; effort = 3 })
+ImageKodec.encodeJxl(bitmap, JxlEncodeOptions { lossless = true }, metadata) // ICC in the codestream, EXIF and XMP in boxes
+ImageKodec.encodeJxl16(bitmap16, JxlEncodeOptions { lossless = true })      // 16 bits, gray to RGBA
+ImageKodec.encodeJxl(animation, JxlEncodeOptions { lossless = true })       // delays in milliseconds, play count
 ```
 
 - Lossy files use VarDCT in XYB. `distance` means what `cjxl -d` means, and `quality` maps to it

@@ -33,16 +33,51 @@ package io.github.yuroyami.imagekodec
  * then `iCCP`, `sRGB`, and `gAMA` with `cHRM`, as the PNG third edition orders them;
  * elsewhere the ICC profile comes before [cicp], as AVIF orders them.
  */
-public class ColorProfile(
-    public val icc: ByteArray? = null,
-    public val iccName: String? = null,
-    public val srgbIntent: Int? = null,
-    public val gamma: Int? = null,
-    public val chromaticities: IntArray? = null,
-    public val cicp: IntArray? = null,
-    public val contentLight: IntArray? = null,
-    public val masteringDisplay: IntArray? = null,
-) {
+public class ColorProfile private constructor(builder: Builder) {
+    public val icc: ByteArray? = builder.icc
+    public val iccName: String? = builder.iccName
+    public val srgbIntent: Int? = builder.srgbIntent
+    public val gamma: Int? = builder.gamma
+    public val chromaticities: IntArray? = builder.chromaticities
+    public val cicp: IntArray? = builder.cicp
+    public val contentLight: IntArray? = builder.contentLight
+    public val masteringDisplay: IntArray? = builder.masteringDisplay
+
+    /** With every field null. */
+    public constructor() : this(Builder())
+
+    /**
+     * What [configure] sets, and the default for the rest: `ColorProfile { icc = profile }`.
+     *
+     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
+     * `icc = icc` sets nothing there: write `this@Page.icc` for the property of a class `Page`.
+     */
+    public constructor(configure: Builder.() -> Unit) : this(Builder().apply(configure))
+
+    /** As 0.5.0 had it. It cannot take the fields added since. */
+    @Deprecated("Use ColorProfile { icc = profile }. This constructor cannot take new fields.")
+    public constructor(
+        icc: ByteArray? = null,
+        iccName: String? = null,
+        srgbIntent: Int? = null,
+        gamma: Int? = null,
+        chromaticities: IntArray? = null,
+        cicp: IntArray? = null,
+        contentLight: IntArray? = null,
+        masteringDisplay: IntArray? = null,
+    ) : this(
+        Builder().also {
+            it.icc = icc
+            it.iccName = iccName
+            it.srgbIntent = srgbIntent
+            it.gamma = gamma
+            it.chromaticities = chromaticities
+            it.cicp = cicp
+            it.contentLight = contentLight
+            it.masteringDisplay = masteringDisplay
+        },
+    )
+
     /**
      * Whether these are a PNG's chunks, whose `cICP` comes before its profile and whose
      * full-range flag applies to the RGB samples themselves.
@@ -88,6 +123,21 @@ public class ColorProfile(
         masteringDisplay?.let { parts += "mastering display ${it.toList()}" }
         append(parts.joinToString(", "))
         append(")")
+    }
+
+    /** The values for [ColorProfile], which says what they mean. Each is at its default until it is set. */
+    public class Builder {
+        public var icc: ByteArray? = null
+        public var iccName: String? = null
+        public var srgbIntent: Int? = null
+        public var gamma: Int? = null
+        public var chromaticities: IntArray? = null
+        public var cicp: IntArray? = null
+        public var contentLight: IntArray? = null
+        public var masteringDisplay: IntArray? = null
+
+        /** The [ColorProfile] with these values. */
+        public fun build(): ColorProfile = ColorProfile(this)
     }
 }
 

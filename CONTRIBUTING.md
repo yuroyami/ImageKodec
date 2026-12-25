@@ -266,6 +266,14 @@ native and web API with `api/<module>.klib.api`, and it reads the klibs of the l
 disagree, so an accidental signature change never reaches a release. Nothing
 checks the Android API, which only the Compose and Coil modules extend.
 
+New public API must be able to grow without breaking a compiled caller (#237):
+
+- A type that a caller fills in, such as an options class, has a private constructor, a `Builder` with a `var`
+  for each value, and a constructor that takes a lambda on it. A new option is a new `val` and a new `var`.
+- A type that a caller only reads has an internal constructor.
+- A public type is no data class, whose `copy` and `componentN` fix the order of its fields.
+- A function that gets a parameter keeps its old signature as `@Deprecated(level = DeprecationLevel.HIDDEN)`.
+
 ## Licensing
 
 ImageKodec is Apache-2.0 and uses permissively licensed references only. If you

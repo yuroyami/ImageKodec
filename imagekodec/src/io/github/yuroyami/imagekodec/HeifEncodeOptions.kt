@@ -22,7 +22,7 @@ public enum class HeifChroma {
  * Every parameter has a default, so name only the ones to change:
  *
  * ```kotlin
- * val heic = ImageKodec.encodeHeic(bitmap, HeifEncodeOptions(quality = 80, chroma = HeifChroma.Yuv444))
+ * val heic = ImageKodec.encodeHeic(bitmap, HeifEncodeOptions { quality = 80; chroma = HeifChroma.Yuv444 })
  * ```
  *
  * @property quality 0 to 100, higher is better and larger. The HEVC encoder codes at a QP of 46 less half
@@ -66,19 +66,18 @@ public enum class HeifChroma {
  * @property keyFrameInterval for an animation (#177): above 0, a picture coded on its own, which a player can
  *   start from, at least every that many frames; 0, the default, codes the first frame alone that way and
  *   every later one from those before it, which is smallest. Still pictures ignore it.
- * @throws IllegalArgumentException when a value is out of its range
  */
-public class HeifEncodeOptions @Throws(IllegalArgumentException::class) public constructor(
-    public val quality: Int = 50,
-    public val lossless: Boolean = false,
-    public val chroma: HeifChroma = HeifChroma.Yuv420,
-    public val bitDepth: Int? = null,
-    public val effort: Int = 2,
-    public val tileSize: Int? = 0,
-    public val thumbnailSize: Int? = null,
-    public val orientation: Orientation = Orientation.Normal,
-    public val keyFrameInterval: Int = 0,
-) {
+public class HeifEncodeOptions private constructor(builder: Builder) {
+    public val quality: Int = builder.quality
+    public val lossless: Boolean = builder.lossless
+    public val chroma: HeifChroma = builder.chroma
+    public val bitDepth: Int? = builder.bitDepth
+    public val effort: Int = builder.effort
+    public val tileSize: Int? = builder.tileSize
+    public val thumbnailSize: Int? = builder.thumbnailSize
+    public val orientation: Orientation = builder.orientation
+    public val keyFrameInterval: Int = builder.keyFrameInterval
+
     init {
         require(quality in 0..100) { "HEIF quality $quality is not in 0..100" }
         require(bitDepth == null || bitDepth == 8 || bitDepth == 10 || bitDepth == 12) { "HEIF bit depth $bitDepth is not 8, 10 or 12" }
@@ -88,7 +87,69 @@ public class HeifEncodeOptions @Throws(IllegalArgumentException::class) public c
         require(keyFrameInterval >= 0) { "HEIF key frame interval $keyFrameInterval is negative" }
     }
 
+    /** Every value at its default. */
+    public constructor() : this(Builder())
+
+    /**
+     * What [configure] sets, and the default for the rest: `HeifEncodeOptions { quality = 80 }`.
+     *
+     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
+     * `quality = quality` sets nothing there: write `this@Page.quality` for the property of a class `Page`.
+     *
+     * @throws IllegalArgumentException when a value is out of its range
+     */
+    @Throws(IllegalArgumentException::class)
+    public constructor(configure: Builder.() -> Unit) : this(Builder().apply(configure))
+
+    /** As 0.5.0 had it. It cannot take the options added since. */
+    @Deprecated("Use HeifEncodeOptions { quality = 80 }. This constructor cannot take new options.")
+    @Throws(IllegalArgumentException::class)
+    public constructor(
+        quality: Int = 50,
+        lossless: Boolean = false,
+        chroma: HeifChroma = HeifChroma.Yuv420,
+        bitDepth: Int? = null,
+        effort: Int = 2,
+        tileSize: Int? = 0,
+        thumbnailSize: Int? = null,
+        orientation: Orientation = Orientation.Normal,
+        keyFrameInterval: Int = 0,
+    ) : this(
+        Builder().also {
+            it.quality = quality
+            it.lossless = lossless
+            it.chroma = chroma
+            it.bitDepth = bitDepth
+            it.effort = effort
+            it.tileSize = tileSize
+            it.thumbnailSize = thumbnailSize
+            it.orientation = orientation
+            it.keyFrameInterval = keyFrameInterval
+        },
+    )
+
     override fun toString(): String =
         "HeifEncodeOptions(quality=$quality, lossless=$lossless, chroma=$chroma, bitDepth=$bitDepth, effort=$effort, " +
             "tileSize=$tileSize, thumbnailSize=$thumbnailSize, orientation=$orientation, keyFrameInterval=$keyFrameInterval)"
+
+    /** The values for [HeifEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    public class Builder {
+        public var quality: Int = 50
+        public var lossless: Boolean = false
+        public var chroma: HeifChroma = HeifChroma.Yuv420
+        public var bitDepth: Int? = null
+        public var effort: Int = 2
+        public var tileSize: Int? = 0
+        public var thumbnailSize: Int? = null
+        public var orientation: Orientation = Orientation.Normal
+        public var keyFrameInterval: Int = 0
+
+        /**
+         * The [HeifEncodeOptions] with these values.
+         *
+         * @throws IllegalArgumentException for the values the constructor refuses
+         */
+        @Throws(IllegalArgumentException::class)
+        public fun build(): HeifEncodeOptions = HeifEncodeOptions(this)
+    }
 }

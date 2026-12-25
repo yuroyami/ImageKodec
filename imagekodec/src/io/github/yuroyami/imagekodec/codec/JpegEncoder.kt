@@ -132,7 +132,7 @@ internal object JpegEncoder {
         // A gray profile describes one component, so a gray picture keeps its colours only as one (#283).
         MetadataIo.hasProfile(metadata, MetadataIo.GRAY) && Source.of(bitmap).allGray() -> {
             require(quality in 1..100) { "JPEG quality must be 1..100, was $quality" }
-            encode(bitmap, JpegEncodeOptions(quality = quality, encoder = kind), metadata!!, null)
+            encode(bitmap, JpegEncodeOptions { this.quality = quality; encoder = kind }, metadata!!, null)
         }
         metadata != null && !metadata.isEmpty -> UltraHdr.encode(bitmap, quality, metadata, kind)
         else -> encodeWith(bitmap, quality, null, kind)

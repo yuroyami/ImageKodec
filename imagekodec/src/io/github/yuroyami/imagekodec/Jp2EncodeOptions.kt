@@ -80,36 +80,31 @@ public enum class Jp2Progression {
  *   cleanup pass and, lossy, the SigProp and MagRef passes below it. The file has one quality layer, and [bypass],
  *   [resetContexts], [terminateEachPass] and [segmentationSymbols], which only the arithmetic coder
  *   has, stay off; [verticalCausal] still applies.
- * @throws IllegalArgumentException if a parameter is out of the range given here, [ratios] and a
- *   [layers] other than 1 disagree on the number of layers, or [highThroughput] meets more than one
- *   layer or an arithmetic coder style
  */
-public class Jp2EncodeOptions @Throws(IllegalArgumentException::class) public constructor(
-    public val quality: Int = 75,
-    public val lossless: Boolean = false,
-    ratios: List<Double> = emptyList(),
-    public val layers: Int = 1,
-    public val codestreamOnly: Boolean = false,
-    public val tileWidth: Int = 0,
-    public val tileHeight: Int = 0,
-    public val levels: Int = 5,
-    public val codeBlockWidth: Int = 64,
-    public val codeBlockHeight: Int = 64,
-    public val precinctSize: Int = 0,
-    public val progression: Jp2Progression = Jp2Progression.LRCP,
-    public val effort: Int = 2,
-    public val bypass: Boolean = false,
-    public val resetContexts: Boolean = false,
-    public val terminateEachPass: Boolean = false,
-    public val verticalCausal: Boolean = false,
-    public val segmentationSymbols: Boolean = false,
-    public val sopMarkers: Boolean = false,
-    public val ephMarkers: Boolean = false,
-    public val bitsPerSample: Int = 0,
-    public val highThroughput: Boolean = false,
-) {
+public class Jp2EncodeOptions private constructor(builder: Builder) {
+    public val quality: Int = builder.quality
+    public val lossless: Boolean = builder.lossless
     // A copy of the list given, so the options stay as they were checked.
-    public val ratios: List<Double> = ratios.toList()
+    public val ratios: List<Double> = builder.ratios.toList()
+    public val layers: Int = builder.layers
+    public val codestreamOnly: Boolean = builder.codestreamOnly
+    public val tileWidth: Int = builder.tileWidth
+    public val tileHeight: Int = builder.tileHeight
+    public val levels: Int = builder.levels
+    public val codeBlockWidth: Int = builder.codeBlockWidth
+    public val codeBlockHeight: Int = builder.codeBlockHeight
+    public val precinctSize: Int = builder.precinctSize
+    public val progression: Jp2Progression = builder.progression
+    public val effort: Int = builder.effort
+    public val bypass: Boolean = builder.bypass
+    public val resetContexts: Boolean = builder.resetContexts
+    public val terminateEachPass: Boolean = builder.terminateEachPass
+    public val verticalCausal: Boolean = builder.verticalCausal
+    public val segmentationSymbols: Boolean = builder.segmentationSymbols
+    public val sopMarkers: Boolean = builder.sopMarkers
+    public val ephMarkers: Boolean = builder.ephMarkers
+    public val bitsPerSample: Int = builder.bitsPerSample
+    public val highThroughput: Boolean = builder.highThroughput
 
     init {
         require(quality in 0..100) { "quality must be 0 to 100, was $quality" }
@@ -148,6 +143,75 @@ public class Jp2EncodeOptions @Throws(IllegalArgumentException::class) public co
         }
     }
 
+    /** Every value at its default. */
+    public constructor() : this(Builder())
+
+    /**
+     * What [configure] sets, and the default for the rest: `Jp2EncodeOptions { quality = 80 }`.
+     *
+     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
+     * `quality = quality` sets nothing there: write `this@Page.quality` for the property of a class `Page`.
+     *
+     * @throws IllegalArgumentException if a parameter is out of the range given here, [ratios] and a
+     *   [layers] other than 1 disagree on the number of layers, or [highThroughput] meets more than one
+     *   layer or an arithmetic coder style
+     */
+    @Throws(IllegalArgumentException::class)
+    public constructor(configure: Builder.() -> Unit) : this(Builder().apply(configure))
+
+    /** As 0.5.0 had it. It cannot take the options added since. */
+    @Deprecated("Use Jp2EncodeOptions { quality = 80 }. This constructor cannot take new options.")
+    @Throws(IllegalArgumentException::class)
+    public constructor(
+        quality: Int = 75,
+        lossless: Boolean = false,
+        ratios: List<Double> = emptyList(),
+        layers: Int = 1,
+        codestreamOnly: Boolean = false,
+        tileWidth: Int = 0,
+        tileHeight: Int = 0,
+        levels: Int = 5,
+        codeBlockWidth: Int = 64,
+        codeBlockHeight: Int = 64,
+        precinctSize: Int = 0,
+        progression: Jp2Progression = Jp2Progression.LRCP,
+        effort: Int = 2,
+        bypass: Boolean = false,
+        resetContexts: Boolean = false,
+        terminateEachPass: Boolean = false,
+        verticalCausal: Boolean = false,
+        segmentationSymbols: Boolean = false,
+        sopMarkers: Boolean = false,
+        ephMarkers: Boolean = false,
+        bitsPerSample: Int = 0,
+        highThroughput: Boolean = false,
+    ) : this(
+        Builder().also {
+            it.quality = quality
+            it.lossless = lossless
+            it.ratios = ratios
+            it.layers = layers
+            it.codestreamOnly = codestreamOnly
+            it.tileWidth = tileWidth
+            it.tileHeight = tileHeight
+            it.levels = levels
+            it.codeBlockWidth = codeBlockWidth
+            it.codeBlockHeight = codeBlockHeight
+            it.precinctSize = precinctSize
+            it.progression = progression
+            it.effort = effort
+            it.bypass = bypass
+            it.resetContexts = resetContexts
+            it.terminateEachPass = terminateEachPass
+            it.verticalCausal = verticalCausal
+            it.segmentationSymbols = segmentationSymbols
+            it.sopMarkers = sopMarkers
+            it.ephMarkers = ephMarkers
+            it.bitsPerSample = bitsPerSample
+            it.highThroughput = highThroughput
+        },
+    )
+
     /** The quality layers the file holds. */
     internal val layerCount: Int
         get() = when {
@@ -162,6 +226,40 @@ public class Jp2EncodeOptions @Throws(IllegalArgumentException::class) public co
             "progression=$progression, effort=$effort, bypass=$bypass, resetContexts=$resetContexts, terminateEachPass=$terminateEachPass, " +
             "verticalCausal=$verticalCausal, segmentationSymbols=$segmentationSymbols, sopMarkers=$sopMarkers, ephMarkers=$ephMarkers, " +
             "bitsPerSample=$bitsPerSample, highThroughput=$highThroughput)"
+
+    /** The values for [Jp2EncodeOptions], which says what they mean. Each is at its default until it is set. */
+    public class Builder {
+        public var quality: Int = 75
+        public var lossless: Boolean = false
+        public var ratios: List<Double> = emptyList()
+        public var layers: Int = 1
+        public var codestreamOnly: Boolean = false
+        public var tileWidth: Int = 0
+        public var tileHeight: Int = 0
+        public var levels: Int = 5
+        public var codeBlockWidth: Int = 64
+        public var codeBlockHeight: Int = 64
+        public var precinctSize: Int = 0
+        public var progression: Jp2Progression = Jp2Progression.LRCP
+        public var effort: Int = 2
+        public var bypass: Boolean = false
+        public var resetContexts: Boolean = false
+        public var terminateEachPass: Boolean = false
+        public var verticalCausal: Boolean = false
+        public var segmentationSymbols: Boolean = false
+        public var sopMarkers: Boolean = false
+        public var ephMarkers: Boolean = false
+        public var bitsPerSample: Int = 0
+        public var highThroughput: Boolean = false
+
+        /**
+         * The [Jp2EncodeOptions] with these values.
+         *
+         * @throws IllegalArgumentException for the values the constructor refuses
+         */
+        @Throws(IllegalArgumentException::class)
+        public fun build(): Jp2EncodeOptions = Jp2EncodeOptions(this)
+    }
 }
 
 /** OpenJPEG's J2K_MAX_LAYERS: the most layers its encoder writes. */

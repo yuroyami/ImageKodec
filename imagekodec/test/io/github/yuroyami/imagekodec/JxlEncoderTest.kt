@@ -307,7 +307,7 @@ class JxlEncoderTest {
             assertEquals(listOf(40, 60), ImageKodec.decodeAnimation(moving).frames.map { it.delayMillis }, name)
 
             // The option serves a caller without EXIF, and leads where there is some.
-            val given = JxlEncodeOptions(lossless = lossless, effort = 1, orientation = o)
+            val given = JxlEncodeOptions { this.lossless = lossless; effort = 1; orientation = o }
             val bare = ImageKodec.encodeJxl(stored, given)
             assertEquals(o, ImageKodec.probe(bare).orientation, name)
             assertEquals(null, ImageKodec.readMetadata(bare).exif, name)
@@ -316,7 +316,7 @@ class JxlEncoderTest {
             assertContentEquals(exif(o.exifValue), ImageKodec.readMetadata(both).exif, name)
         }
         // A tag outside 1 to 8 names no orientation.
-        assertEquals(Orientation.Normal, ImageKodec.probe(ImageKodec.encodeJxl(stored, JxlEncodeOptions(), ImageMetadata(exif = exif(9)))).orientation)
+        assertEquals(Orientation.Normal, ImageKodec.probe(ImageKodec.encodeJxl(stored, JxlEncodeOptions(), ImageMetadata { exif = exif(9) })).orientation)
     }
 
     @Test

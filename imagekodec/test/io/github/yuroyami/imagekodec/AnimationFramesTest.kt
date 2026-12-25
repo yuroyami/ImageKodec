@@ -83,8 +83,8 @@ class AnimationFramesTest {
             "APNG" to ImageKodec.encodePng(source, PngEncodeOptions(), exif),
             "WebP still" to ImageKodec.encodeWebp(still, exif),
             "WebP" to ImageKodec.encodeWebp(source, WebpEncodeOptions(effort = 1), exif),
-            "JXL still" to ImageKodec.encodeJxl(still, JxlEncodeOptions(orientation = Orientation.Rotate90)),
-            "JXL" to ImageKodec.encodeJxl(source, JxlEncodeOptions(orientation = Orientation.Rotate90)),
+            "JXL still" to ImageKodec.encodeJxl(still, JxlEncodeOptions { orientation = Orientation.Rotate90 }),
+            "JXL" to ImageKodec.encodeJxl(source, JxlEncodeOptions { orientation = Orientation.Rotate90 }),
             "JPEG" to ImageKodec.encodeJpeg(still, JpegEncodeOptions(), exif),
         )
         for ((name, data) in turned) for (upright in listOf(true, false)) {

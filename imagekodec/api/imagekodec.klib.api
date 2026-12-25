@@ -282,13 +282,6 @@ final class io.github.yuroyami.imagekodec.codec/CcittOptions { // io.github.yuro
     final val rows // io.github.yuroyami.imagekodec.codec/CcittOptions.rows|{}rows[0]
         final fun <get-rows>(): kotlin/Int // io.github.yuroyami.imagekodec.codec/CcittOptions.rows.<get-rows>|<get-rows>(){}[0]
 
-    final fun component1(): kotlin/Int // io.github.yuroyami.imagekodec.codec/CcittOptions.component1|component1(){}[0]
-    final fun component2(): kotlin/Int // io.github.yuroyami.imagekodec.codec/CcittOptions.component2|component2(){}[0]
-    final fun component3(): kotlin/Boolean // io.github.yuroyami.imagekodec.codec/CcittOptions.component3|component3(){}[0]
-    final fun component4(): kotlin/Boolean // io.github.yuroyami.imagekodec.codec/CcittOptions.component4|component4(){}[0]
-    final fun component5(): kotlin/Boolean // io.github.yuroyami.imagekodec.codec/CcittOptions.component5|component5(){}[0]
-    final fun component6(): kotlin/Boolean // io.github.yuroyami.imagekodec.codec/CcittOptions.component6|component6(){}[0]
-    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): io.github.yuroyami.imagekodec.codec/CcittOptions // io.github.yuroyami.imagekodec.codec/CcittOptions.copy|copy(kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.imagekodec.codec/CcittOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.yuroyami.imagekodec.codec/CcittOptions.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec.codec/CcittOptions.toString|toString(){}[0]
@@ -310,6 +303,8 @@ final class io.github.yuroyami.imagekodec/AuxiliaryImage { // io.github.yuroyami
 }
 
 final class io.github.yuroyami.imagekodec/BmpEncodeOptions { // io.github.yuroyami.imagekodec/BmpEncodeOptions|null[0]
+    constructor <init>() // io.github.yuroyami.imagekodec/BmpEncodeOptions.<init>|<init>(){}[0]
+    constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/BmpEncodeOptions.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/BmpEncodeOptions.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.BmpEncodeOptions.Builder,kotlin.Unit>){}[0]
     constructor <init>(kotlin/Int? = ..., kotlin/Boolean = ...) // io.github.yuroyami.imagekodec/BmpEncodeOptions.<init>|<init>(kotlin.Int?;kotlin.Boolean){}[0]
 
     final val bitsPerPixel // io.github.yuroyami.imagekodec/BmpEncodeOptions.bitsPerPixel|{}bitsPerPixel[0]
@@ -318,9 +313,24 @@ final class io.github.yuroyami.imagekodec/BmpEncodeOptions { // io.github.yuroya
         final fun <get-rle>(): kotlin/Boolean // io.github.yuroyami.imagekodec/BmpEncodeOptions.rle.<get-rle>|<get-rle>(){}[0]
 
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/BmpEncodeOptions.toString|toString(){}[0]
+
+    final class Builder { // io.github.yuroyami.imagekodec/BmpEncodeOptions.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/BmpEncodeOptions.Builder.<init>|<init>(){}[0]
+
+        final var bitsPerPixel // io.github.yuroyami.imagekodec/BmpEncodeOptions.Builder.bitsPerPixel|{}bitsPerPixel[0]
+            final fun <get-bitsPerPixel>(): kotlin/Int? // io.github.yuroyami.imagekodec/BmpEncodeOptions.Builder.bitsPerPixel.<get-bitsPerPixel>|<get-bitsPerPixel>(){}[0]
+            final fun <set-bitsPerPixel>(kotlin/Int?) // io.github.yuroyami.imagekodec/BmpEncodeOptions.Builder.bitsPerPixel.<set-bitsPerPixel>|<set-bitsPerPixel>(kotlin.Int?){}[0]
+        final var rle // io.github.yuroyami.imagekodec/BmpEncodeOptions.Builder.rle|{}rle[0]
+            final fun <get-rle>(): kotlin/Boolean // io.github.yuroyami.imagekodec/BmpEncodeOptions.Builder.rle.<get-rle>|<get-rle>(){}[0]
+            final fun <set-rle>(kotlin/Boolean) // io.github.yuroyami.imagekodec/BmpEncodeOptions.Builder.rle.<set-rle>|<set-rle>(kotlin.Boolean){}[0]
+
+        final fun build(): io.github.yuroyami.imagekodec/BmpEncodeOptions // io.github.yuroyami.imagekodec/BmpEncodeOptions.Builder.build|build(){}[0]
+    }
 }
 
 final class io.github.yuroyami.imagekodec/CcittEncodeOptions { // io.github.yuroyami.imagekodec/CcittEncodeOptions|null[0]
+    constructor <init>() // io.github.yuroyami.imagekodec/CcittEncodeOptions.<init>|<init>(){}[0]
+    constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/CcittEncodeOptions.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.CcittEncodeOptions.Builder,kotlin.Unit>){}[0]
     constructor <init>(kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // io.github.yuroyami.imagekodec/CcittEncodeOptions.<init>|<init>(kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
 
     final val blackIs1 // io.github.yuroyami.imagekodec/CcittEncodeOptions.blackIs1|{}blackIs1[0]
@@ -335,10 +345,34 @@ final class io.github.yuroyami.imagekodec/CcittEncodeOptions { // io.github.yuro
         final fun <get-k>(): kotlin/Int // io.github.yuroyami.imagekodec/CcittEncodeOptions.k.<get-k>|<get-k>(){}[0]
 
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/CcittEncodeOptions.toString|toString(){}[0]
+
+    final class Builder { // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.<init>|<init>(){}[0]
+
+        final var blackIs1 // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.blackIs1|{}blackIs1[0]
+            final fun <get-blackIs1>(): kotlin/Boolean // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.blackIs1.<get-blackIs1>|<get-blackIs1>(){}[0]
+            final fun <set-blackIs1>(kotlin/Boolean) // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.blackIs1.<set-blackIs1>|<set-blackIs1>(kotlin.Boolean){}[0]
+        final var encodedByteAlign // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.encodedByteAlign|{}encodedByteAlign[0]
+            final fun <get-encodedByteAlign>(): kotlin/Boolean // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.encodedByteAlign.<get-encodedByteAlign>|<get-encodedByteAlign>(){}[0]
+            final fun <set-encodedByteAlign>(kotlin/Boolean) // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.encodedByteAlign.<set-encodedByteAlign>|<set-encodedByteAlign>(kotlin.Boolean){}[0]
+        final var endOfBlock // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.endOfBlock|{}endOfBlock[0]
+            final fun <get-endOfBlock>(): kotlin/Boolean // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.endOfBlock.<get-endOfBlock>|<get-endOfBlock>(){}[0]
+            final fun <set-endOfBlock>(kotlin/Boolean) // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.endOfBlock.<set-endOfBlock>|<set-endOfBlock>(kotlin.Boolean){}[0]
+        final var endOfLine // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.endOfLine|{}endOfLine[0]
+            final fun <get-endOfLine>(): kotlin/Boolean // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.endOfLine.<get-endOfLine>|<get-endOfLine>(){}[0]
+            final fun <set-endOfLine>(kotlin/Boolean) // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.endOfLine.<set-endOfLine>|<set-endOfLine>(kotlin.Boolean){}[0]
+        final var k // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.k|{}k[0]
+            final fun <get-k>(): kotlin/Int // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.k.<get-k>|<get-k>(){}[0]
+            final fun <set-k>(kotlin/Int) // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.k.<set-k>|<set-k>(kotlin.Int){}[0]
+
+        final fun build(): io.github.yuroyami.imagekodec/CcittEncodeOptions // io.github.yuroyami.imagekodec/CcittEncodeOptions.Builder.build|build(){}[0]
+    }
 }
 
 final class io.github.yuroyami.imagekodec/ColorProfile { // io.github.yuroyami.imagekodec/ColorProfile|null[0]
+    constructor <init>() // io.github.yuroyami.imagekodec/ColorProfile.<init>|<init>(){}[0]
     constructor <init>(kotlin/ByteArray? = ..., kotlin/String? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/IntArray? = ...) // io.github.yuroyami.imagekodec/ColorProfile.<init>|<init>(kotlin.ByteArray?;kotlin.String?;kotlin.Int?;kotlin.Int?;kotlin.IntArray?;kotlin.IntArray?;kotlin.IntArray?;kotlin.IntArray?){}[0]
+    constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/ColorProfile.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/ColorProfile.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.ColorProfile.Builder,kotlin.Unit>){}[0]
 
     final val chromaticities // io.github.yuroyami.imagekodec/ColorProfile.chromaticities|{}chromaticities[0]
         final fun <get-chromaticities>(): kotlin/IntArray? // io.github.yuroyami.imagekodec/ColorProfile.chromaticities.<get-chromaticities>|<get-chromaticities>(){}[0]
@@ -362,6 +396,37 @@ final class io.github.yuroyami.imagekodec/ColorProfile { // io.github.yuroyami.i
         final fun <get-srgbIntent>(): kotlin/Int? // io.github.yuroyami.imagekodec/ColorProfile.srgbIntent.<get-srgbIntent>|<get-srgbIntent>(){}[0]
 
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/ColorProfile.toString|toString(){}[0]
+
+    final class Builder { // io.github.yuroyami.imagekodec/ColorProfile.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/ColorProfile.Builder.<init>|<init>(){}[0]
+
+        final var chromaticities // io.github.yuroyami.imagekodec/ColorProfile.Builder.chromaticities|{}chromaticities[0]
+            final fun <get-chromaticities>(): kotlin/IntArray? // io.github.yuroyami.imagekodec/ColorProfile.Builder.chromaticities.<get-chromaticities>|<get-chromaticities>(){}[0]
+            final fun <set-chromaticities>(kotlin/IntArray?) // io.github.yuroyami.imagekodec/ColorProfile.Builder.chromaticities.<set-chromaticities>|<set-chromaticities>(kotlin.IntArray?){}[0]
+        final var cicp // io.github.yuroyami.imagekodec/ColorProfile.Builder.cicp|{}cicp[0]
+            final fun <get-cicp>(): kotlin/IntArray? // io.github.yuroyami.imagekodec/ColorProfile.Builder.cicp.<get-cicp>|<get-cicp>(){}[0]
+            final fun <set-cicp>(kotlin/IntArray?) // io.github.yuroyami.imagekodec/ColorProfile.Builder.cicp.<set-cicp>|<set-cicp>(kotlin.IntArray?){}[0]
+        final var contentLight // io.github.yuroyami.imagekodec/ColorProfile.Builder.contentLight|{}contentLight[0]
+            final fun <get-contentLight>(): kotlin/IntArray? // io.github.yuroyami.imagekodec/ColorProfile.Builder.contentLight.<get-contentLight>|<get-contentLight>(){}[0]
+            final fun <set-contentLight>(kotlin/IntArray?) // io.github.yuroyami.imagekodec/ColorProfile.Builder.contentLight.<set-contentLight>|<set-contentLight>(kotlin.IntArray?){}[0]
+        final var gamma // io.github.yuroyami.imagekodec/ColorProfile.Builder.gamma|{}gamma[0]
+            final fun <get-gamma>(): kotlin/Int? // io.github.yuroyami.imagekodec/ColorProfile.Builder.gamma.<get-gamma>|<get-gamma>(){}[0]
+            final fun <set-gamma>(kotlin/Int?) // io.github.yuroyami.imagekodec/ColorProfile.Builder.gamma.<set-gamma>|<set-gamma>(kotlin.Int?){}[0]
+        final var icc // io.github.yuroyami.imagekodec/ColorProfile.Builder.icc|{}icc[0]
+            final fun <get-icc>(): kotlin/ByteArray? // io.github.yuroyami.imagekodec/ColorProfile.Builder.icc.<get-icc>|<get-icc>(){}[0]
+            final fun <set-icc>(kotlin/ByteArray?) // io.github.yuroyami.imagekodec/ColorProfile.Builder.icc.<set-icc>|<set-icc>(kotlin.ByteArray?){}[0]
+        final var iccName // io.github.yuroyami.imagekodec/ColorProfile.Builder.iccName|{}iccName[0]
+            final fun <get-iccName>(): kotlin/String? // io.github.yuroyami.imagekodec/ColorProfile.Builder.iccName.<get-iccName>|<get-iccName>(){}[0]
+            final fun <set-iccName>(kotlin/String?) // io.github.yuroyami.imagekodec/ColorProfile.Builder.iccName.<set-iccName>|<set-iccName>(kotlin.String?){}[0]
+        final var masteringDisplay // io.github.yuroyami.imagekodec/ColorProfile.Builder.masteringDisplay|{}masteringDisplay[0]
+            final fun <get-masteringDisplay>(): kotlin/IntArray? // io.github.yuroyami.imagekodec/ColorProfile.Builder.masteringDisplay.<get-masteringDisplay>|<get-masteringDisplay>(){}[0]
+            final fun <set-masteringDisplay>(kotlin/IntArray?) // io.github.yuroyami.imagekodec/ColorProfile.Builder.masteringDisplay.<set-masteringDisplay>|<set-masteringDisplay>(kotlin.IntArray?){}[0]
+        final var srgbIntent // io.github.yuroyami.imagekodec/ColorProfile.Builder.srgbIntent|{}srgbIntent[0]
+            final fun <get-srgbIntent>(): kotlin/Int? // io.github.yuroyami.imagekodec/ColorProfile.Builder.srgbIntent.<get-srgbIntent>|<get-srgbIntent>(){}[0]
+            final fun <set-srgbIntent>(kotlin/Int?) // io.github.yuroyami.imagekodec/ColorProfile.Builder.srgbIntent.<set-srgbIntent>|<set-srgbIntent>(kotlin.Int?){}[0]
+
+        final fun build(): io.github.yuroyami.imagekodec/ColorProfile // io.github.yuroyami.imagekodec/ColorProfile.Builder.build|build(){}[0]
+    }
 }
 
 final class io.github.yuroyami.imagekodec/GainMap { // io.github.yuroyami.imagekodec/GainMap|null[0]
@@ -462,6 +527,8 @@ final class io.github.yuroyami.imagekodec/HeifCodedSample { // io.github.yuroyam
 }
 
 final class io.github.yuroyami.imagekodec/HeifEncodeOptions { // io.github.yuroyami.imagekodec/HeifEncodeOptions|null[0]
+    constructor <init>() // io.github.yuroyami.imagekodec/HeifEncodeOptions.<init>|<init>(){}[0]
+    constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/HeifEncodeOptions.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.HeifEncodeOptions.Builder,kotlin.Unit>){}[0]
     constructor <init>(kotlin/Int = ..., kotlin/Boolean = ..., io.github.yuroyami.imagekodec/HeifChroma = ..., kotlin/Int? = ..., kotlin/Int = ..., kotlin/Int? = ..., kotlin/Int? = ..., io.github.yuroyami.imagekodec/Orientation = ..., kotlin/Int = ...) // io.github.yuroyami.imagekodec/HeifEncodeOptions.<init>|<init>(kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.HeifChroma;kotlin.Int?;kotlin.Int;kotlin.Int?;kotlin.Int?;io.github.yuroyami.imagekodec.Orientation;kotlin.Int){}[0]
 
     final val bitDepth // io.github.yuroyami.imagekodec/HeifEncodeOptions.bitDepth|{}bitDepth[0]
@@ -484,6 +551,40 @@ final class io.github.yuroyami.imagekodec/HeifEncodeOptions { // io.github.yuroy
         final fun <get-tileSize>(): kotlin/Int? // io.github.yuroyami.imagekodec/HeifEncodeOptions.tileSize.<get-tileSize>|<get-tileSize>(){}[0]
 
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/HeifEncodeOptions.toString|toString(){}[0]
+
+    final class Builder { // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.<init>|<init>(){}[0]
+
+        final var bitDepth // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.bitDepth|{}bitDepth[0]
+            final fun <get-bitDepth>(): kotlin/Int? // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.bitDepth.<get-bitDepth>|<get-bitDepth>(){}[0]
+            final fun <set-bitDepth>(kotlin/Int?) // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.bitDepth.<set-bitDepth>|<set-bitDepth>(kotlin.Int?){}[0]
+        final var chroma // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.chroma|{}chroma[0]
+            final fun <get-chroma>(): io.github.yuroyami.imagekodec/HeifChroma // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.chroma.<get-chroma>|<get-chroma>(){}[0]
+            final fun <set-chroma>(io.github.yuroyami.imagekodec/HeifChroma) // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.chroma.<set-chroma>|<set-chroma>(io.github.yuroyami.imagekodec.HeifChroma){}[0]
+        final var effort // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.effort|{}effort[0]
+            final fun <get-effort>(): kotlin/Int // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.effort.<get-effort>|<get-effort>(){}[0]
+            final fun <set-effort>(kotlin/Int) // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.effort.<set-effort>|<set-effort>(kotlin.Int){}[0]
+        final var keyFrameInterval // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.keyFrameInterval|{}keyFrameInterval[0]
+            final fun <get-keyFrameInterval>(): kotlin/Int // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.keyFrameInterval.<get-keyFrameInterval>|<get-keyFrameInterval>(){}[0]
+            final fun <set-keyFrameInterval>(kotlin/Int) // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.keyFrameInterval.<set-keyFrameInterval>|<set-keyFrameInterval>(kotlin.Int){}[0]
+        final var lossless // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.lossless|{}lossless[0]
+            final fun <get-lossless>(): kotlin/Boolean // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.lossless.<get-lossless>|<get-lossless>(){}[0]
+            final fun <set-lossless>(kotlin/Boolean) // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.lossless.<set-lossless>|<set-lossless>(kotlin.Boolean){}[0]
+        final var orientation // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.orientation|{}orientation[0]
+            final fun <get-orientation>(): io.github.yuroyami.imagekodec/Orientation // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.orientation.<get-orientation>|<get-orientation>(){}[0]
+            final fun <set-orientation>(io.github.yuroyami.imagekodec/Orientation) // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.orientation.<set-orientation>|<set-orientation>(io.github.yuroyami.imagekodec.Orientation){}[0]
+        final var quality // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.quality|{}quality[0]
+            final fun <get-quality>(): kotlin/Int // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.quality.<get-quality>|<get-quality>(){}[0]
+            final fun <set-quality>(kotlin/Int) // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.quality.<set-quality>|<set-quality>(kotlin.Int){}[0]
+        final var thumbnailSize // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.thumbnailSize|{}thumbnailSize[0]
+            final fun <get-thumbnailSize>(): kotlin/Int? // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.thumbnailSize.<get-thumbnailSize>|<get-thumbnailSize>(){}[0]
+            final fun <set-thumbnailSize>(kotlin/Int?) // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.thumbnailSize.<set-thumbnailSize>|<set-thumbnailSize>(kotlin.Int?){}[0]
+        final var tileSize // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.tileSize|{}tileSize[0]
+            final fun <get-tileSize>(): kotlin/Int? // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.tileSize.<get-tileSize>|<get-tileSize>(){}[0]
+            final fun <set-tileSize>(kotlin/Int?) // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.tileSize.<set-tileSize>|<set-tileSize>(kotlin.Int?){}[0]
+
+        final fun build(): io.github.yuroyami.imagekodec/HeifEncodeOptions // io.github.yuroyami.imagekodec/HeifEncodeOptions.Builder.build|build(){}[0]
+    }
 }
 
 final class io.github.yuroyami.imagekodec/HeifEncodeParameters { // io.github.yuroyami.imagekodec/HeifEncodeParameters|null[0]
@@ -555,8 +656,6 @@ final class io.github.yuroyami.imagekodec/HeifPlanes { // io.github.yuroyami.ima
 }
 
 final class io.github.yuroyami.imagekodec/ImageInfo { // io.github.yuroyami.imagekodec/ImageInfo|null[0]
-    constructor <init>(io.github.yuroyami.imagekodec/ImageFormat, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Boolean, kotlin/Int, kotlin/Long, io.github.yuroyami.imagekodec/Orientation, kotlin/Boolean, kotlin/String? = ..., kotlin/Int = ..., io.github.yuroyami.imagekodec/ColorProfile? = ...) // io.github.yuroyami.imagekodec/ImageInfo.<init>|<init>(io.github.yuroyami.imagekodec.ImageFormat;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Long;io.github.yuroyami.imagekodec.Orientation;kotlin.Boolean;kotlin.String?;kotlin.Int;io.github.yuroyami.imagekodec.ColorProfile?){}[0]
-
     final val bitDepth // io.github.yuroyami.imagekodec/ImageInfo.bitDepth|{}bitDepth[0]
         final fun <get-bitDepth>(): kotlin/Int // io.github.yuroyami.imagekodec/ImageInfo.bitDepth.<get-bitDepth>|<get-bitDepth>(){}[0]
     final val colorProfile // io.github.yuroyami.imagekodec/ImageInfo.colorProfile|{}colorProfile[0]
@@ -603,7 +702,9 @@ final class io.github.yuroyami.imagekodec/ImageInfo { // io.github.yuroyami.imag
 }
 
 final class io.github.yuroyami.imagekodec/ImageMetadata { // io.github.yuroyami.imagekodec/ImageMetadata|null[0]
+    constructor <init>() // io.github.yuroyami.imagekodec/ImageMetadata.<init>|<init>(){}[0]
     constructor <init>(kotlin/ByteArray? = ..., kotlin/String? = ..., kotlin/ByteArray? = ..., io.github.yuroyami.imagekodec/GainMap? = ...) // io.github.yuroyami.imagekodec/ImageMetadata.<init>|<init>(kotlin.ByteArray?;kotlin.String?;kotlin.ByteArray?;io.github.yuroyami.imagekodec.GainMap?){}[0]
+    constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/ImageMetadata.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/ImageMetadata.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.ImageMetadata.Builder,kotlin.Unit>){}[0]
 
     final val exif // io.github.yuroyami.imagekodec/ImageMetadata.exif|{}exif[0]
         final fun <get-exif>(): kotlin/ByteArray? // io.github.yuroyami.imagekodec/ImageMetadata.exif.<get-exif>|<get-exif>(){}[0]
@@ -618,6 +719,25 @@ final class io.github.yuroyami.imagekodec/ImageMetadata { // io.github.yuroyami.
 
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/ImageMetadata.toString|toString(){}[0]
     final fun upright(): io.github.yuroyami.imagekodec/ImageMetadata // io.github.yuroyami.imagekodec/ImageMetadata.upright|upright(){}[0]
+
+    final class Builder { // io.github.yuroyami.imagekodec/ImageMetadata.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/ImageMetadata.Builder.<init>|<init>(){}[0]
+
+        final var exif // io.github.yuroyami.imagekodec/ImageMetadata.Builder.exif|{}exif[0]
+            final fun <get-exif>(): kotlin/ByteArray? // io.github.yuroyami.imagekodec/ImageMetadata.Builder.exif.<get-exif>|<get-exif>(){}[0]
+            final fun <set-exif>(kotlin/ByteArray?) // io.github.yuroyami.imagekodec/ImageMetadata.Builder.exif.<set-exif>|<set-exif>(kotlin.ByteArray?){}[0]
+        final var gainMap // io.github.yuroyami.imagekodec/ImageMetadata.Builder.gainMap|{}gainMap[0]
+            final fun <get-gainMap>(): io.github.yuroyami.imagekodec/GainMap? // io.github.yuroyami.imagekodec/ImageMetadata.Builder.gainMap.<get-gainMap>|<get-gainMap>(){}[0]
+            final fun <set-gainMap>(io.github.yuroyami.imagekodec/GainMap?) // io.github.yuroyami.imagekodec/ImageMetadata.Builder.gainMap.<set-gainMap>|<set-gainMap>(io.github.yuroyami.imagekodec.GainMap?){}[0]
+        final var icc // io.github.yuroyami.imagekodec/ImageMetadata.Builder.icc|{}icc[0]
+            final fun <get-icc>(): kotlin/ByteArray? // io.github.yuroyami.imagekodec/ImageMetadata.Builder.icc.<get-icc>|<get-icc>(){}[0]
+            final fun <set-icc>(kotlin/ByteArray?) // io.github.yuroyami.imagekodec/ImageMetadata.Builder.icc.<set-icc>|<set-icc>(kotlin.ByteArray?){}[0]
+        final var xmp // io.github.yuroyami.imagekodec/ImageMetadata.Builder.xmp|{}xmp[0]
+            final fun <get-xmp>(): kotlin/String? // io.github.yuroyami.imagekodec/ImageMetadata.Builder.xmp.<get-xmp>|<get-xmp>(){}[0]
+            final fun <set-xmp>(kotlin/String?) // io.github.yuroyami.imagekodec/ImageMetadata.Builder.xmp.<set-xmp>|<set-xmp>(kotlin.String?){}[0]
+
+        final fun build(): io.github.yuroyami.imagekodec/ImageMetadata // io.github.yuroyami.imagekodec/ImageMetadata.Builder.build|build(){}[0]
+    }
 }
 
 final class io.github.yuroyami.imagekodec/ImageTooLargeException : io.github.yuroyami.imagekodec/ImageDecodeException { // io.github.yuroyami.imagekodec/ImageTooLargeException|null[0]
@@ -625,6 +745,8 @@ final class io.github.yuroyami.imagekodec/ImageTooLargeException : io.github.yur
 }
 
 final class io.github.yuroyami.imagekodec/Jbig2EncodeOptions { // io.github.yuroyami.imagekodec/Jbig2EncodeOptions|null[0]
+    constructor <init>() // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.<init>|<init>(){}[0]
+    constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.Jbig2EncodeOptions.Builder,kotlin.Unit>){}[0]
     constructor <init>(kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.<init>|<init>(kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
 
     final val mmr // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.mmr|{}mmr[0]
@@ -637,9 +759,30 @@ final class io.github.yuroyami.imagekodec/Jbig2EncodeOptions { // io.github.yuro
         final fun <get-typicalPrediction>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.typicalPrediction.<get-typicalPrediction>|<get-typicalPrediction>(){}[0]
 
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.toString|toString(){}[0]
+
+    final class Builder { // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder.<init>|<init>(){}[0]
+
+        final var mmr // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder.mmr|{}mmr[0]
+            final fun <get-mmr>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder.mmr.<get-mmr>|<get-mmr>(){}[0]
+            final fun <set-mmr>(kotlin/Boolean) // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder.mmr.<set-mmr>|<set-mmr>(kotlin.Boolean){}[0]
+        final var standalone // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder.standalone|{}standalone[0]
+            final fun <get-standalone>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder.standalone.<get-standalone>|<get-standalone>(){}[0]
+            final fun <set-standalone>(kotlin/Boolean) // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder.standalone.<set-standalone>|<set-standalone>(kotlin.Boolean){}[0]
+        final var template // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder.template|{}template[0]
+            final fun <get-template>(): kotlin/Int // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder.template.<get-template>|<get-template>(){}[0]
+            final fun <set-template>(kotlin/Int) // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder.template.<set-template>|<set-template>(kotlin.Int){}[0]
+        final var typicalPrediction // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder.typicalPrediction|{}typicalPrediction[0]
+            final fun <get-typicalPrediction>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder.typicalPrediction.<get-typicalPrediction>|<get-typicalPrediction>(){}[0]
+            final fun <set-typicalPrediction>(kotlin/Boolean) // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder.typicalPrediction.<set-typicalPrediction>|<set-typicalPrediction>(kotlin.Boolean){}[0]
+
+        final fun build(): io.github.yuroyami.imagekodec/Jbig2EncodeOptions // io.github.yuroyami.imagekodec/Jbig2EncodeOptions.Builder.build|build(){}[0]
+    }
 }
 
 final class io.github.yuroyami.imagekodec/Jp2EncodeOptions { // io.github.yuroyami.imagekodec/Jp2EncodeOptions|null[0]
+    constructor <init>() // io.github.yuroyami.imagekodec/Jp2EncodeOptions.<init>|<init>(){}[0]
+    constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.Jp2EncodeOptions.Builder,kotlin.Unit>){}[0]
     constructor <init>(kotlin/Int = ..., kotlin/Boolean = ..., kotlin.collections/List<kotlin/Double> = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., io.github.yuroyami.imagekodec/Jp2Progression = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ...) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.<init>|<init>(kotlin.Int;kotlin.Boolean;kotlin.collections.List<kotlin.Double>;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;io.github.yuroyami.imagekodec.Jp2Progression;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
 
     final val bitsPerSample // io.github.yuroyami.imagekodec/Jp2EncodeOptions.bitsPerSample|{}bitsPerSample[0]
@@ -688,6 +831,79 @@ final class io.github.yuroyami.imagekodec/Jp2EncodeOptions { // io.github.yuroya
         final fun <get-verticalCausal>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jp2EncodeOptions.verticalCausal.<get-verticalCausal>|<get-verticalCausal>(){}[0]
 
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/Jp2EncodeOptions.toString|toString(){}[0]
+
+    final class Builder { // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.<init>|<init>(){}[0]
+
+        final var bitsPerSample // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.bitsPerSample|{}bitsPerSample[0]
+            final fun <get-bitsPerSample>(): kotlin/Int // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.bitsPerSample.<get-bitsPerSample>|<get-bitsPerSample>(){}[0]
+            final fun <set-bitsPerSample>(kotlin/Int) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.bitsPerSample.<set-bitsPerSample>|<set-bitsPerSample>(kotlin.Int){}[0]
+        final var bypass // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.bypass|{}bypass[0]
+            final fun <get-bypass>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.bypass.<get-bypass>|<get-bypass>(){}[0]
+            final fun <set-bypass>(kotlin/Boolean) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.bypass.<set-bypass>|<set-bypass>(kotlin.Boolean){}[0]
+        final var codeBlockHeight // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.codeBlockHeight|{}codeBlockHeight[0]
+            final fun <get-codeBlockHeight>(): kotlin/Int // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.codeBlockHeight.<get-codeBlockHeight>|<get-codeBlockHeight>(){}[0]
+            final fun <set-codeBlockHeight>(kotlin/Int) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.codeBlockHeight.<set-codeBlockHeight>|<set-codeBlockHeight>(kotlin.Int){}[0]
+        final var codeBlockWidth // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.codeBlockWidth|{}codeBlockWidth[0]
+            final fun <get-codeBlockWidth>(): kotlin/Int // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.codeBlockWidth.<get-codeBlockWidth>|<get-codeBlockWidth>(){}[0]
+            final fun <set-codeBlockWidth>(kotlin/Int) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.codeBlockWidth.<set-codeBlockWidth>|<set-codeBlockWidth>(kotlin.Int){}[0]
+        final var codestreamOnly // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.codestreamOnly|{}codestreamOnly[0]
+            final fun <get-codestreamOnly>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.codestreamOnly.<get-codestreamOnly>|<get-codestreamOnly>(){}[0]
+            final fun <set-codestreamOnly>(kotlin/Boolean) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.codestreamOnly.<set-codestreamOnly>|<set-codestreamOnly>(kotlin.Boolean){}[0]
+        final var effort // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.effort|{}effort[0]
+            final fun <get-effort>(): kotlin/Int // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.effort.<get-effort>|<get-effort>(){}[0]
+            final fun <set-effort>(kotlin/Int) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.effort.<set-effort>|<set-effort>(kotlin.Int){}[0]
+        final var ephMarkers // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.ephMarkers|{}ephMarkers[0]
+            final fun <get-ephMarkers>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.ephMarkers.<get-ephMarkers>|<get-ephMarkers>(){}[0]
+            final fun <set-ephMarkers>(kotlin/Boolean) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.ephMarkers.<set-ephMarkers>|<set-ephMarkers>(kotlin.Boolean){}[0]
+        final var highThroughput // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.highThroughput|{}highThroughput[0]
+            final fun <get-highThroughput>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.highThroughput.<get-highThroughput>|<get-highThroughput>(){}[0]
+            final fun <set-highThroughput>(kotlin/Boolean) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.highThroughput.<set-highThroughput>|<set-highThroughput>(kotlin.Boolean){}[0]
+        final var layers // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.layers|{}layers[0]
+            final fun <get-layers>(): kotlin/Int // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.layers.<get-layers>|<get-layers>(){}[0]
+            final fun <set-layers>(kotlin/Int) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.layers.<set-layers>|<set-layers>(kotlin.Int){}[0]
+        final var levels // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.levels|{}levels[0]
+            final fun <get-levels>(): kotlin/Int // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.levels.<get-levels>|<get-levels>(){}[0]
+            final fun <set-levels>(kotlin/Int) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.levels.<set-levels>|<set-levels>(kotlin.Int){}[0]
+        final var lossless // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.lossless|{}lossless[0]
+            final fun <get-lossless>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.lossless.<get-lossless>|<get-lossless>(){}[0]
+            final fun <set-lossless>(kotlin/Boolean) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.lossless.<set-lossless>|<set-lossless>(kotlin.Boolean){}[0]
+        final var precinctSize // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.precinctSize|{}precinctSize[0]
+            final fun <get-precinctSize>(): kotlin/Int // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.precinctSize.<get-precinctSize>|<get-precinctSize>(){}[0]
+            final fun <set-precinctSize>(kotlin/Int) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.precinctSize.<set-precinctSize>|<set-precinctSize>(kotlin.Int){}[0]
+        final var progression // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.progression|{}progression[0]
+            final fun <get-progression>(): io.github.yuroyami.imagekodec/Jp2Progression // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.progression.<get-progression>|<get-progression>(){}[0]
+            final fun <set-progression>(io.github.yuroyami.imagekodec/Jp2Progression) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.progression.<set-progression>|<set-progression>(io.github.yuroyami.imagekodec.Jp2Progression){}[0]
+        final var quality // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.quality|{}quality[0]
+            final fun <get-quality>(): kotlin/Int // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.quality.<get-quality>|<get-quality>(){}[0]
+            final fun <set-quality>(kotlin/Int) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.quality.<set-quality>|<set-quality>(kotlin.Int){}[0]
+        final var ratios // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.ratios|{}ratios[0]
+            final fun <get-ratios>(): kotlin.collections/List<kotlin/Double> // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.ratios.<get-ratios>|<get-ratios>(){}[0]
+            final fun <set-ratios>(kotlin.collections/List<kotlin/Double>) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.ratios.<set-ratios>|<set-ratios>(kotlin.collections.List<kotlin.Double>){}[0]
+        final var resetContexts // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.resetContexts|{}resetContexts[0]
+            final fun <get-resetContexts>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.resetContexts.<get-resetContexts>|<get-resetContexts>(){}[0]
+            final fun <set-resetContexts>(kotlin/Boolean) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.resetContexts.<set-resetContexts>|<set-resetContexts>(kotlin.Boolean){}[0]
+        final var segmentationSymbols // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.segmentationSymbols|{}segmentationSymbols[0]
+            final fun <get-segmentationSymbols>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.segmentationSymbols.<get-segmentationSymbols>|<get-segmentationSymbols>(){}[0]
+            final fun <set-segmentationSymbols>(kotlin/Boolean) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.segmentationSymbols.<set-segmentationSymbols>|<set-segmentationSymbols>(kotlin.Boolean){}[0]
+        final var sopMarkers // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.sopMarkers|{}sopMarkers[0]
+            final fun <get-sopMarkers>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.sopMarkers.<get-sopMarkers>|<get-sopMarkers>(){}[0]
+            final fun <set-sopMarkers>(kotlin/Boolean) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.sopMarkers.<set-sopMarkers>|<set-sopMarkers>(kotlin.Boolean){}[0]
+        final var terminateEachPass // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.terminateEachPass|{}terminateEachPass[0]
+            final fun <get-terminateEachPass>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.terminateEachPass.<get-terminateEachPass>|<get-terminateEachPass>(){}[0]
+            final fun <set-terminateEachPass>(kotlin/Boolean) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.terminateEachPass.<set-terminateEachPass>|<set-terminateEachPass>(kotlin.Boolean){}[0]
+        final var tileHeight // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.tileHeight|{}tileHeight[0]
+            final fun <get-tileHeight>(): kotlin/Int // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.tileHeight.<get-tileHeight>|<get-tileHeight>(){}[0]
+            final fun <set-tileHeight>(kotlin/Int) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.tileHeight.<set-tileHeight>|<set-tileHeight>(kotlin.Int){}[0]
+        final var tileWidth // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.tileWidth|{}tileWidth[0]
+            final fun <get-tileWidth>(): kotlin/Int // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.tileWidth.<get-tileWidth>|<get-tileWidth>(){}[0]
+            final fun <set-tileWidth>(kotlin/Int) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.tileWidth.<set-tileWidth>|<set-tileWidth>(kotlin.Int){}[0]
+        final var verticalCausal // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.verticalCausal|{}verticalCausal[0]
+            final fun <get-verticalCausal>(): kotlin/Boolean // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.verticalCausal.<get-verticalCausal>|<get-verticalCausal>(){}[0]
+            final fun <set-verticalCausal>(kotlin/Boolean) // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.verticalCausal.<set-verticalCausal>|<set-verticalCausal>(kotlin.Boolean){}[0]
+
+        final fun build(): io.github.yuroyami.imagekodec/Jp2EncodeOptions // io.github.yuroyami.imagekodec/Jp2EncodeOptions.Builder.build|build(){}[0]
+    }
 }
 
 final class io.github.yuroyami.imagekodec/JpegComponents { // io.github.yuroyami.imagekodec/JpegComponents|null[0]
@@ -709,6 +925,8 @@ final class io.github.yuroyami.imagekodec/JpegComponents { // io.github.yuroyami
 }
 
 final class io.github.yuroyami.imagekodec/JpegEncodeOptions { // io.github.yuroyami.imagekodec/JpegEncodeOptions|null[0]
+    constructor <init>() // io.github.yuroyami.imagekodec/JpegEncodeOptions.<init>|<init>(){}[0]
+    constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/JpegEncodeOptions.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.JpegEncodeOptions.Builder,kotlin.Unit>){}[0]
     constructor <init>(kotlin/Int = ..., io.github.yuroyami.imagekodec/JpegSubsampling = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., io.github.yuroyami.imagekodec/JpegGrayscale = ..., kotlin/Int = ..., io.github.yuroyami.imagekodec/JpegEncoderKind = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ...) // io.github.yuroyami.imagekodec/JpegEncodeOptions.<init>|<init>(kotlin.Int;io.github.yuroyami.imagekodec.JpegSubsampling;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Int;io.github.yuroyami.imagekodec.JpegGrayscale;kotlin.Int;io.github.yuroyami.imagekodec.JpegEncoderKind;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Int){}[0]
 
     final val arithmetic // io.github.yuroyami.imagekodec/JpegEncodeOptions.arithmetic|{}arithmetic[0]
@@ -743,6 +961,58 @@ final class io.github.yuroyami.imagekodec/JpegEncodeOptions { // io.github.yuroy
         final fun <get-subsampling>(): io.github.yuroyami.imagekodec/JpegSubsampling // io.github.yuroyami.imagekodec/JpegEncodeOptions.subsampling.<get-subsampling>|<get-subsampling>(){}[0]
 
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/JpegEncodeOptions.toString|toString(){}[0]
+
+    final class Builder { // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.<init>|<init>(){}[0]
+
+        final var arithmetic // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.arithmetic|{}arithmetic[0]
+            final fun <get-arithmetic>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.arithmetic.<get-arithmetic>|<get-arithmetic>(){}[0]
+            final fun <set-arithmetic>(kotlin/Boolean) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.arithmetic.<set-arithmetic>|<set-arithmetic>(kotlin.Boolean){}[0]
+        final var arithmeticAcThreshold // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.arithmeticAcThreshold|{}arithmeticAcThreshold[0]
+            final fun <get-arithmeticAcThreshold>(): kotlin/Int // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.arithmeticAcThreshold.<get-arithmeticAcThreshold>|<get-arithmeticAcThreshold>(){}[0]
+            final fun <set-arithmeticAcThreshold>(kotlin/Int) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.arithmeticAcThreshold.<set-arithmeticAcThreshold>|<set-arithmeticAcThreshold>(kotlin.Int){}[0]
+        final var arithmeticDcLower // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.arithmeticDcLower|{}arithmeticDcLower[0]
+            final fun <get-arithmeticDcLower>(): kotlin/Int // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.arithmeticDcLower.<get-arithmeticDcLower>|<get-arithmeticDcLower>(){}[0]
+            final fun <set-arithmeticDcLower>(kotlin/Int) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.arithmeticDcLower.<set-arithmeticDcLower>|<set-arithmeticDcLower>(kotlin.Int){}[0]
+        final var arithmeticDcUpper // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.arithmeticDcUpper|{}arithmeticDcUpper[0]
+            final fun <get-arithmeticDcUpper>(): kotlin/Int // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.arithmeticDcUpper.<get-arithmeticDcUpper>|<get-arithmeticDcUpper>(){}[0]
+            final fun <set-arithmeticDcUpper>(kotlin/Int) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.arithmeticDcUpper.<set-arithmeticDcUpper>|<set-arithmeticDcUpper>(kotlin.Int){}[0]
+        final var encoder // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.encoder|{}encoder[0]
+            final fun <get-encoder>(): io.github.yuroyami.imagekodec/JpegEncoderKind // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.encoder.<get-encoder>|<get-encoder>(){}[0]
+            final fun <set-encoder>(io.github.yuroyami.imagekodec/JpegEncoderKind) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.encoder.<set-encoder>|<set-encoder>(io.github.yuroyami.imagekodec.JpegEncoderKind){}[0]
+        final var grayscale // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.grayscale|{}grayscale[0]
+            final fun <get-grayscale>(): io.github.yuroyami.imagekodec/JpegGrayscale // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.grayscale.<get-grayscale>|<get-grayscale>(){}[0]
+            final fun <set-grayscale>(io.github.yuroyami.imagekodec/JpegGrayscale) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.grayscale.<set-grayscale>|<set-grayscale>(io.github.yuroyami.imagekodec.JpegGrayscale){}[0]
+        final var lossless // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.lossless|{}lossless[0]
+            final fun <get-lossless>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.lossless.<get-lossless>|<get-lossless>(){}[0]
+            final fun <set-lossless>(kotlin/Boolean) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.lossless.<set-lossless>|<set-lossless>(kotlin.Boolean){}[0]
+        final var optimizeHuffman // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.optimizeHuffman|{}optimizeHuffman[0]
+            final fun <get-optimizeHuffman>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.optimizeHuffman.<get-optimizeHuffman>|<get-optimizeHuffman>(){}[0]
+            final fun <set-optimizeHuffman>(kotlin/Boolean) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.optimizeHuffman.<set-optimizeHuffman>|<set-optimizeHuffman>(kotlin.Boolean){}[0]
+        final var pointTransform // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.pointTransform|{}pointTransform[0]
+            final fun <get-pointTransform>(): kotlin/Int // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.pointTransform.<get-pointTransform>|<get-pointTransform>(){}[0]
+            final fun <set-pointTransform>(kotlin/Int) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.pointTransform.<set-pointTransform>|<set-pointTransform>(kotlin.Int){}[0]
+        final var precision // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.precision|{}precision[0]
+            final fun <get-precision>(): kotlin/Int // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.precision.<get-precision>|<get-precision>(){}[0]
+            final fun <set-precision>(kotlin/Int) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.precision.<set-precision>|<set-precision>(kotlin.Int){}[0]
+        final var predictor // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.predictor|{}predictor[0]
+            final fun <get-predictor>(): kotlin/Int // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.predictor.<get-predictor>|<get-predictor>(){}[0]
+            final fun <set-predictor>(kotlin/Int) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.predictor.<set-predictor>|<set-predictor>(kotlin.Int){}[0]
+        final var progressive // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.progressive|{}progressive[0]
+            final fun <get-progressive>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.progressive.<get-progressive>|<get-progressive>(){}[0]
+            final fun <set-progressive>(kotlin/Boolean) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.progressive.<set-progressive>|<set-progressive>(kotlin.Boolean){}[0]
+        final var quality // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.quality|{}quality[0]
+            final fun <get-quality>(): kotlin/Int // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.quality.<get-quality>|<get-quality>(){}[0]
+            final fun <set-quality>(kotlin/Int) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.quality.<set-quality>|<set-quality>(kotlin.Int){}[0]
+        final var restartInterval // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.restartInterval|{}restartInterval[0]
+            final fun <get-restartInterval>(): kotlin/Int // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.restartInterval.<get-restartInterval>|<get-restartInterval>(){}[0]
+            final fun <set-restartInterval>(kotlin/Int) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.restartInterval.<set-restartInterval>|<set-restartInterval>(kotlin.Int){}[0]
+        final var subsampling // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.subsampling|{}subsampling[0]
+            final fun <get-subsampling>(): io.github.yuroyami.imagekodec/JpegSubsampling // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.subsampling.<get-subsampling>|<get-subsampling>(){}[0]
+            final fun <set-subsampling>(io.github.yuroyami.imagekodec/JpegSubsampling) // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.subsampling.<set-subsampling>|<set-subsampling>(io.github.yuroyami.imagekodec.JpegSubsampling){}[0]
+
+        final fun build(): io.github.yuroyami.imagekodec/JpegEncodeOptions // io.github.yuroyami.imagekodec/JpegEncodeOptions.Builder.build|build(){}[0]
+    }
 }
 
 final class io.github.yuroyami.imagekodec/JpxColorSpecification { // io.github.yuroyami.imagekodec/JpxColorSpecification|null[0]
@@ -779,7 +1049,9 @@ final class io.github.yuroyami.imagekodec/JpxComponents { // io.github.yuroyami.
 }
 
 final class io.github.yuroyami.imagekodec/JxlEncodeOptions { // io.github.yuroyami.imagekodec/JxlEncodeOptions|null[0]
-    constructor <init>(kotlin/Int = ..., kotlin/Double? = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., io.github.yuroyami.imagekodec/Orientation? = ...) // io.github.yuroyami.imagekodec/JxlEncodeOptions.<init>|<init>(kotlin.Int;kotlin.Double?;kotlin.Boolean;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.Orientation?){}[0]
+    constructor <init>() // io.github.yuroyami.imagekodec/JxlEncodeOptions.<init>|<init>(){}[0]
+    constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/JxlEncodeOptions.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.JxlEncodeOptions.Builder,kotlin.Unit>){}[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Double? = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ...) // io.github.yuroyami.imagekodec/JxlEncodeOptions.<init>|<init>(kotlin.Int;kotlin.Double?;kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
 
     final val container // io.github.yuroyami.imagekodec/JxlEncodeOptions.container|{}container[0]
         final fun <get-container>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JxlEncodeOptions.container.<get-container>|<get-container>(){}[0]
@@ -797,9 +1069,36 @@ final class io.github.yuroyami.imagekodec/JxlEncodeOptions { // io.github.yuroya
         final fun <get-quality>(): kotlin/Int // io.github.yuroyami.imagekodec/JxlEncodeOptions.quality.<get-quality>|<get-quality>(){}[0]
 
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/JxlEncodeOptions.toString|toString(){}[0]
+
+    final class Builder { // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.<init>|<init>(){}[0]
+
+        final var container // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.container|{}container[0]
+            final fun <get-container>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.container.<get-container>|<get-container>(){}[0]
+            final fun <set-container>(kotlin/Boolean) // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.container.<set-container>|<set-container>(kotlin.Boolean){}[0]
+        final var distance // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.distance|{}distance[0]
+            final fun <get-distance>(): kotlin/Double? // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.distance.<get-distance>|<get-distance>(){}[0]
+            final fun <set-distance>(kotlin/Double?) // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.distance.<set-distance>|<set-distance>(kotlin.Double?){}[0]
+        final var effort // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.effort|{}effort[0]
+            final fun <get-effort>(): kotlin/Int // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.effort.<get-effort>|<get-effort>(){}[0]
+            final fun <set-effort>(kotlin/Int) // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.effort.<set-effort>|<set-effort>(kotlin.Int){}[0]
+        final var lossless // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.lossless|{}lossless[0]
+            final fun <get-lossless>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.lossless.<get-lossless>|<get-lossless>(){}[0]
+            final fun <set-lossless>(kotlin/Boolean) // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.lossless.<set-lossless>|<set-lossless>(kotlin.Boolean){}[0]
+        final var orientation // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.orientation|{}orientation[0]
+            final fun <get-orientation>(): io.github.yuroyami.imagekodec/Orientation? // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.orientation.<get-orientation>|<get-orientation>(){}[0]
+            final fun <set-orientation>(io.github.yuroyami.imagekodec/Orientation?) // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.orientation.<set-orientation>|<set-orientation>(io.github.yuroyami.imagekodec.Orientation?){}[0]
+        final var quality // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.quality|{}quality[0]
+            final fun <get-quality>(): kotlin/Int // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.quality.<get-quality>|<get-quality>(){}[0]
+            final fun <set-quality>(kotlin/Int) // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.quality.<set-quality>|<set-quality>(kotlin.Int){}[0]
+
+        final fun build(): io.github.yuroyami.imagekodec/JxlEncodeOptions // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.build|build(){}[0]
+    }
 }
 
 final class io.github.yuroyami.imagekodec/JxrEncodeOptions { // io.github.yuroyami.imagekodec/JxrEncodeOptions|null[0]
+    constructor <init>() // io.github.yuroyami.imagekodec/JxrEncodeOptions.<init>|<init>(){}[0]
+    constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/JxrEncodeOptions.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.JxrEncodeOptions.Builder,kotlin.Unit>){}[0]
     constructor <init>(kotlin/Int = ..., kotlin/Boolean = ..., io.github.yuroyami.imagekodec/JxrChroma = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/List<kotlin/Int>? = ..., kotlin/Boolean = ...) // io.github.yuroyami.imagekodec/JxrEncodeOptions.<init>|<init>(kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.JxrChroma;kotlin.Int?;kotlin.Int?;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.collections.List<kotlin.Int>?;kotlin.Boolean){}[0]
 
     final val alphaLossless // io.github.yuroyami.imagekodec/JxrEncodeOptions.alphaLossless|{}alphaLossless[0]
@@ -824,6 +1123,46 @@ final class io.github.yuroyami.imagekodec/JxrEncodeOptions { // io.github.yuroya
         final fun <get-tileQualities>(): kotlin.collections/List<kotlin/Int>? // io.github.yuroyami.imagekodec/JxrEncodeOptions.tileQualities.<get-tileQualities>|<get-tileQualities>(){}[0]
     final val tileSize // io.github.yuroyami.imagekodec/JxrEncodeOptions.tileSize|{}tileSize[0]
         final fun <get-tileSize>(): kotlin/Int // io.github.yuroyami.imagekodec/JxrEncodeOptions.tileSize.<get-tileSize>|<get-tileSize>(){}[0]
+
+    final class Builder { // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.<init>|<init>(){}[0]
+
+        final var alphaLossless // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.alphaLossless|{}alphaLossless[0]
+            final fun <get-alphaLossless>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.alphaLossless.<get-alphaLossless>|<get-alphaLossless>(){}[0]
+            final fun <set-alphaLossless>(kotlin/Boolean) // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.alphaLossless.<set-alphaLossless>|<set-alphaLossless>(kotlin.Boolean){}[0]
+        final var alphaQuality // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.alphaQuality|{}alphaQuality[0]
+            final fun <get-alphaQuality>(): kotlin/Int // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.alphaQuality.<get-alphaQuality>|<get-alphaQuality>(){}[0]
+            final fun <set-alphaQuality>(kotlin/Int) // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.alphaQuality.<set-alphaQuality>|<set-alphaQuality>(kotlin.Int){}[0]
+        final var chroma // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.chroma|{}chroma[0]
+            final fun <get-chroma>(): io.github.yuroyami.imagekodec/JxrChroma // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.chroma.<get-chroma>|<get-chroma>(){}[0]
+            final fun <set-chroma>(io.github.yuroyami.imagekodec/JxrChroma) // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.chroma.<set-chroma>|<set-chroma>(io.github.yuroyami.imagekodec.JxrChroma){}[0]
+        final var chromaQuality // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.chromaQuality|{}chromaQuality[0]
+            final fun <get-chromaQuality>(): kotlin/Int? // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.chromaQuality.<get-chromaQuality>|<get-chromaQuality>(){}[0]
+            final fun <set-chromaQuality>(kotlin/Int?) // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.chromaQuality.<set-chromaQuality>|<set-chromaQuality>(kotlin.Int?){}[0]
+        final var frequencyOrder // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.frequencyOrder|{}frequencyOrder[0]
+            final fun <get-frequencyOrder>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.frequencyOrder.<get-frequencyOrder>|<get-frequencyOrder>(){}[0]
+            final fun <set-frequencyOrder>(kotlin/Boolean) // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.frequencyOrder.<set-frequencyOrder>|<set-frequencyOrder>(kotlin.Boolean){}[0]
+        final var lossless // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.lossless|{}lossless[0]
+            final fun <get-lossless>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.lossless.<get-lossless>|<get-lossless>(){}[0]
+            final fun <set-lossless>(kotlin/Boolean) // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.lossless.<set-lossless>|<set-lossless>(kotlin.Boolean){}[0]
+        final var overlap // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.overlap|{}overlap[0]
+            final fun <get-overlap>(): kotlin/Int? // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.overlap.<get-overlap>|<get-overlap>(){}[0]
+            final fun <set-overlap>(kotlin/Int?) // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.overlap.<set-overlap>|<set-overlap>(kotlin.Int?){}[0]
+        final var planarAlpha // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.planarAlpha|{}planarAlpha[0]
+            final fun <get-planarAlpha>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.planarAlpha.<get-planarAlpha>|<get-planarAlpha>(){}[0]
+            final fun <set-planarAlpha>(kotlin/Boolean) // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.planarAlpha.<set-planarAlpha>|<set-planarAlpha>(kotlin.Boolean){}[0]
+        final var quality // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.quality|{}quality[0]
+            final fun <get-quality>(): kotlin/Int // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.quality.<get-quality>|<get-quality>(){}[0]
+            final fun <set-quality>(kotlin/Int) // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.quality.<set-quality>|<set-quality>(kotlin.Int){}[0]
+        final var tileQualities // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.tileQualities|{}tileQualities[0]
+            final fun <get-tileQualities>(): kotlin.collections/List<kotlin/Int>? // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.tileQualities.<get-tileQualities>|<get-tileQualities>(){}[0]
+            final fun <set-tileQualities>(kotlin.collections/List<kotlin/Int>?) // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.tileQualities.<set-tileQualities>|<set-tileQualities>(kotlin.collections.List<kotlin.Int>?){}[0]
+        final var tileSize // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.tileSize|{}tileSize[0]
+            final fun <get-tileSize>(): kotlin/Int // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.tileSize.<get-tileSize>|<get-tileSize>(){}[0]
+            final fun <set-tileSize>(kotlin/Int) // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.tileSize.<set-tileSize>|<set-tileSize>(kotlin.Int){}[0]
+
+        final fun build(): io.github.yuroyami.imagekodec/JxrEncodeOptions // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.build|build(){}[0]
+    }
 }
 
 final class io.github.yuroyami.imagekodec/KiteAnimation { // io.github.yuroyami.imagekodec/KiteAnimation|null[0]
@@ -940,7 +1279,9 @@ final class io.github.yuroyami.imagekodec/PartialImage { // io.github.yuroyami.i
 }
 
 final class io.github.yuroyami.imagekodec/PngEncodeOptions { // io.github.yuroyami.imagekodec/PngEncodeOptions|null[0]
+    constructor <init>() // io.github.yuroyami.imagekodec/PngEncodeOptions.<init>|<init>(){}[0]
     constructor <init>(io.github.yuroyami.imagekodec/PngColorType = ..., kotlin/Int? = ..., kotlin/Boolean = ..., kotlin/Int = ...) // io.github.yuroyami.imagekodec/PngEncodeOptions.<init>|<init>(io.github.yuroyami.imagekodec.PngColorType;kotlin.Int?;kotlin.Boolean;kotlin.Int){}[0]
+    constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/PngEncodeOptions.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/PngEncodeOptions.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.PngEncodeOptions.Builder,kotlin.Unit>){}[0]
 
     final val bitDepth // io.github.yuroyami.imagekodec/PngEncodeOptions.bitDepth|{}bitDepth[0]
         final fun <get-bitDepth>(): kotlin/Int? // io.github.yuroyami.imagekodec/PngEncodeOptions.bitDepth.<get-bitDepth>|<get-bitDepth>(){}[0]
@@ -952,10 +1293,31 @@ final class io.github.yuroyami.imagekodec/PngEncodeOptions { // io.github.yuroya
         final fun <get-interlace>(): kotlin/Boolean // io.github.yuroyami.imagekodec/PngEncodeOptions.interlace.<get-interlace>|<get-interlace>(){}[0]
 
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/PngEncodeOptions.toString|toString(){}[0]
+
+    final class Builder { // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder.<init>|<init>(){}[0]
+
+        final var bitDepth // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder.bitDepth|{}bitDepth[0]
+            final fun <get-bitDepth>(): kotlin/Int? // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder.bitDepth.<get-bitDepth>|<get-bitDepth>(){}[0]
+            final fun <set-bitDepth>(kotlin/Int?) // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder.bitDepth.<set-bitDepth>|<set-bitDepth>(kotlin.Int?){}[0]
+        final var colorType // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder.colorType|{}colorType[0]
+            final fun <get-colorType>(): io.github.yuroyami.imagekodec/PngColorType // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder.colorType.<get-colorType>|<get-colorType>(){}[0]
+            final fun <set-colorType>(io.github.yuroyami.imagekodec/PngColorType) // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder.colorType.<set-colorType>|<set-colorType>(io.github.yuroyami.imagekodec.PngColorType){}[0]
+        final var effort // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder.effort|{}effort[0]
+            final fun <get-effort>(): kotlin/Int // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder.effort.<get-effort>|<get-effort>(){}[0]
+            final fun <set-effort>(kotlin/Int) // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder.effort.<set-effort>|<set-effort>(kotlin.Int){}[0]
+        final var interlace // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder.interlace|{}interlace[0]
+            final fun <get-interlace>(): kotlin/Boolean // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder.interlace.<get-interlace>|<get-interlace>(){}[0]
+            final fun <set-interlace>(kotlin/Boolean) // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder.interlace.<set-interlace>|<set-interlace>(kotlin.Boolean){}[0]
+
+        final fun build(): io.github.yuroyami.imagekodec/PngEncodeOptions // io.github.yuroyami.imagekodec/PngEncodeOptions.Builder.build|build(){}[0]
+    }
 }
 
 final class io.github.yuroyami.imagekodec/TiffEncodeOptions { // io.github.yuroyami.imagekodec/TiffEncodeOptions|null[0]
-    constructor <init>(io.github.yuroyami.imagekodec/TiffCompression = ..., io.github.yuroyami.imagekodec/TiffPhotometric = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // io.github.yuroyami.imagekodec/TiffEncodeOptions.<init>|<init>(io.github.yuroyami.imagekodec.TiffCompression;io.github.yuroyami.imagekodec.TiffPhotometric;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    constructor <init>() // io.github.yuroyami.imagekodec/TiffEncodeOptions.<init>|<init>(){}[0]
+    constructor <init>(io.github.yuroyami.imagekodec/TiffCompression = ..., io.github.yuroyami.imagekodec/TiffPhotometric = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // io.github.yuroyami.imagekodec/TiffEncodeOptions.<init>|<init>(io.github.yuroyami.imagekodec.TiffCompression;io.github.yuroyami.imagekodec.TiffPhotometric;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/TiffEncodeOptions.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.TiffEncodeOptions.Builder,kotlin.Unit>){}[0]
 
     final val compression // io.github.yuroyami.imagekodec/TiffEncodeOptions.compression|{}compression[0]
         final fun <get-compression>(): io.github.yuroyami.imagekodec/TiffCompression // io.github.yuroyami.imagekodec/TiffEncodeOptions.compression.<get-compression>|<get-compression>(){}[0]
@@ -977,6 +1339,37 @@ final class io.github.yuroyami.imagekodec/TiffEncodeOptions { // io.github.yuroy
         final fun <get-tiled>(): kotlin/Boolean // io.github.yuroyami.imagekodec/TiffEncodeOptions.tiled.<get-tiled>|<get-tiled>(){}[0]
 
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/TiffEncodeOptions.toString|toString(){}[0]
+
+    final class Builder { // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.<init>|<init>(){}[0]
+
+        final var compression // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.compression|{}compression[0]
+            final fun <get-compression>(): io.github.yuroyami.imagekodec/TiffCompression // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.compression.<get-compression>|<get-compression>(){}[0]
+            final fun <set-compression>(io.github.yuroyami.imagekodec/TiffCompression) // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.compression.<set-compression>|<set-compression>(io.github.yuroyami.imagekodec.TiffCompression){}[0]
+        final var effort // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.effort|{}effort[0]
+            final fun <get-effort>(): kotlin/Int // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.effort.<get-effort>|<get-effort>(){}[0]
+            final fun <set-effort>(kotlin/Int) // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.effort.<set-effort>|<set-effort>(kotlin.Int){}[0]
+        final var photometric // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.photometric|{}photometric[0]
+            final fun <get-photometric>(): io.github.yuroyami.imagekodec/TiffPhotometric // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.photometric.<get-photometric>|<get-photometric>(){}[0]
+            final fun <set-photometric>(io.github.yuroyami.imagekodec/TiffPhotometric) // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.photometric.<set-photometric>|<set-photometric>(io.github.yuroyami.imagekodec.TiffPhotometric){}[0]
+        final var predictor // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.predictor|{}predictor[0]
+            final fun <get-predictor>(): kotlin/Boolean // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.predictor.<get-predictor>|<get-predictor>(){}[0]
+            final fun <set-predictor>(kotlin/Boolean) // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.predictor.<set-predictor>|<set-predictor>(kotlin.Boolean){}[0]
+        final var quality // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.quality|{}quality[0]
+            final fun <get-quality>(): kotlin/Int // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.quality.<get-quality>|<get-quality>(){}[0]
+            final fun <set-quality>(kotlin/Int) // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.quality.<set-quality>|<set-quality>(kotlin.Int){}[0]
+        final var rowsPerStrip // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.rowsPerStrip|{}rowsPerStrip[0]
+            final fun <get-rowsPerStrip>(): kotlin/Int // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.rowsPerStrip.<get-rowsPerStrip>|<get-rowsPerStrip>(){}[0]
+            final fun <set-rowsPerStrip>(kotlin/Int) // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.rowsPerStrip.<set-rowsPerStrip>|<set-rowsPerStrip>(kotlin.Int){}[0]
+        final var tileLength // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.tileLength|{}tileLength[0]
+            final fun <get-tileLength>(): kotlin/Int // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.tileLength.<get-tileLength>|<get-tileLength>(){}[0]
+            final fun <set-tileLength>(kotlin/Int) // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.tileLength.<set-tileLength>|<set-tileLength>(kotlin.Int){}[0]
+        final var tileWidth // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.tileWidth|{}tileWidth[0]
+            final fun <get-tileWidth>(): kotlin/Int // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.tileWidth.<get-tileWidth>|<get-tileWidth>(){}[0]
+            final fun <set-tileWidth>(kotlin/Int) // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.tileWidth.<set-tileWidth>|<set-tileWidth>(kotlin.Int){}[0]
+
+        final fun build(): io.github.yuroyami.imagekodec/TiffEncodeOptions // io.github.yuroyami.imagekodec/TiffEncodeOptions.Builder.build|build(){}[0]
+    }
 }
 
 final class io.github.yuroyami.imagekodec/UnsupportedImageException : io.github.yuroyami.imagekodec/ImageDecodeException { // io.github.yuroyami.imagekodec/UnsupportedImageException|null[0]
@@ -984,7 +1377,9 @@ final class io.github.yuroyami.imagekodec/UnsupportedImageException : io.github.
 }
 
 final class io.github.yuroyami.imagekodec/WebpEncodeOptions { // io.github.yuroyami.imagekodec/WebpEncodeOptions|null[0]
+    constructor <init>() // io.github.yuroyami.imagekodec/WebpEncodeOptions.<init>|<init>(){}[0]
     constructor <init>(kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., io.github.yuroyami.imagekodec/WebpAlphaFilter = ..., kotlin/Int = ...) // io.github.yuroyami.imagekodec/WebpEncodeOptions.<init>|<init>(kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.Int;io.github.yuroyami.imagekodec.WebpAlphaFilter;kotlin.Int){}[0]
+    constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/WebpEncodeOptions.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.WebpEncodeOptions.Builder,kotlin.Unit>){}[0]
 
     final val alphaFilter // io.github.yuroyami.imagekodec/WebpEncodeOptions.alphaFilter|{}alphaFilter[0]
         final fun <get-alphaFilter>(): io.github.yuroyami.imagekodec/WebpAlphaFilter // io.github.yuroyami.imagekodec/WebpEncodeOptions.alphaFilter.<get-alphaFilter>|<get-alphaFilter>(){}[0]
@@ -1002,6 +1397,34 @@ final class io.github.yuroyami.imagekodec/WebpEncodeOptions { // io.github.yuroy
         final fun <get-sharpYuv>(): kotlin/Boolean // io.github.yuroyami.imagekodec/WebpEncodeOptions.sharpYuv.<get-sharpYuv>|<get-sharpYuv>(){}[0]
 
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/WebpEncodeOptions.toString|toString(){}[0]
+
+    final class Builder { // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.<init>|<init>(){}[0]
+
+        final var alphaFilter // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.alphaFilter|{}alphaFilter[0]
+            final fun <get-alphaFilter>(): io.github.yuroyami.imagekodec/WebpAlphaFilter // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.alphaFilter.<get-alphaFilter>|<get-alphaFilter>(){}[0]
+            final fun <set-alphaFilter>(io.github.yuroyami.imagekodec/WebpAlphaFilter) // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.alphaFilter.<set-alphaFilter>|<set-alphaFilter>(io.github.yuroyami.imagekodec.WebpAlphaFilter){}[0]
+        final var alphaQuality // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.alphaQuality|{}alphaQuality[0]
+            final fun <get-alphaQuality>(): kotlin/Int // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.alphaQuality.<get-alphaQuality>|<get-alphaQuality>(){}[0]
+            final fun <set-alphaQuality>(kotlin/Int) // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.alphaQuality.<set-alphaQuality>|<set-alphaQuality>(kotlin.Int){}[0]
+        final var background // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.background|{}background[0]
+            final fun <get-background>(): kotlin/Int // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.background.<get-background>|<get-background>(){}[0]
+            final fun <set-background>(kotlin/Int) // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.background.<set-background>|<set-background>(kotlin.Int){}[0]
+        final var effort // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.effort|{}effort[0]
+            final fun <get-effort>(): kotlin/Int // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.effort.<get-effort>|<get-effort>(){}[0]
+            final fun <set-effort>(kotlin/Int) // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.effort.<set-effort>|<set-effort>(kotlin.Int){}[0]
+        final var lossless // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.lossless|{}lossless[0]
+            final fun <get-lossless>(): kotlin/Boolean // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.lossless.<get-lossless>|<get-lossless>(){}[0]
+            final fun <set-lossless>(kotlin/Boolean) // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.lossless.<set-lossless>|<set-lossless>(kotlin.Boolean){}[0]
+        final var quality // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.quality|{}quality[0]
+            final fun <get-quality>(): kotlin/Int // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.quality.<get-quality>|<get-quality>(){}[0]
+            final fun <set-quality>(kotlin/Int) // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.quality.<set-quality>|<set-quality>(kotlin.Int){}[0]
+        final var sharpYuv // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.sharpYuv|{}sharpYuv[0]
+            final fun <get-sharpYuv>(): kotlin/Boolean // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.sharpYuv.<get-sharpYuv>|<get-sharpYuv>(){}[0]
+            final fun <set-sharpYuv>(kotlin/Boolean) // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.sharpYuv.<set-sharpYuv>|<set-sharpYuv>(kotlin.Boolean){}[0]
+
+        final fun build(): io.github.yuroyami.imagekodec/WebpEncodeOptions // io.github.yuroyami.imagekodec/WebpEncodeOptions.Builder.build|build(){}[0]
+    }
 }
 
 open class io.github.yuroyami.imagekodec/ImageDecodeException : kotlin/Exception { // io.github.yuroyami.imagekodec/ImageDecodeException|null[0]
@@ -1015,8 +1438,6 @@ sealed class io.github.yuroyami.imagekodec/ColorTarget { // io.github.yuroyami.i
         final val intent // io.github.yuroyami.imagekodec/ColorTarget.Srgb.intent|{}intent[0]
             final fun <get-intent>(): io.github.yuroyami.imagekodec/RenderingIntent // io.github.yuroyami.imagekodec/ColorTarget.Srgb.intent.<get-intent>|<get-intent>(){}[0]
 
-        final fun component1(): io.github.yuroyami.imagekodec/RenderingIntent // io.github.yuroyami.imagekodec/ColorTarget.Srgb.component1|component1(){}[0]
-        final fun copy(io.github.yuroyami.imagekodec/RenderingIntent = ...): io.github.yuroyami.imagekodec/ColorTarget.Srgb // io.github.yuroyami.imagekodec/ColorTarget.Srgb.copy|copy(io.github.yuroyami.imagekodec.RenderingIntent){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.imagekodec/ColorTarget.Srgb.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.yuroyami.imagekodec/ColorTarget.Srgb.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/ColorTarget.Srgb.toString|toString(){}[0]

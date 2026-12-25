@@ -136,6 +136,6 @@ internal object Jp2Boxes {
         } catch (_: Exception) {
             null
         }
-        return ImageMetadata(exif, xmp, icc)
+        return ImageMetadata { this.exif = exif; this.xmp = xmp; this.icc = icc }
     }
 }

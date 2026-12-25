@@ -191,7 +191,7 @@ internal object JxlDecoder {
      */
     private fun cmykConverter(s: Stream) = s.icc?.let { icc ->
         val intent = RenderingIntent.entries[(icc[67].toInt() and 3)]
-        ColorManagement.converter(ColorProfile(icc = icc), intent, 4)
+        ColorManagement.converter(ColorProfile { this.icc = icc }, intent, 4)
     }
 
     /**
@@ -500,10 +500,10 @@ internal object JxlDecoder {
      */
     internal fun colorProfile(h: JxlImageHeader, icc: ByteArray?): ColorProfile {
         if (h.xybEncoded && h.color.wantIcc) {
-            return if (h.iccInverse != null && icc != null) ColorProfile(icc = icc) else ColorProfile(cicp = intArrayOf(1, 13, 0, 1))
+            return if (h.iccInverse != null && icc != null) ColorProfile { this.icc = icc } else ColorProfile { cicp = intArrayOf(1, 13, 0, 1) }
         }
         val c = if (h.xybEncoded) JxlColor.outputEncoding(h) else h.color
-        if (c.wantIcc) return if (icc == null) ColorProfile(cicp = intArrayOf(1, 13, 0, 1)) else ColorProfile(icc = icc)
+        if (c.wantIcc) return if (icc == null) ColorProfile { cicp = intArrayOf(1, 13, 0, 1) } else ColorProfile { this.icc = icc }
         val primaries = when {
             c.isGray -> if (c.whitePoint == JxlColorEncoding.WHITE_D65) 1 else 2
             c.primaries == JxlColorEncoding.PRIMARIES_SRGB && c.whitePoint == JxlColorEncoding.WHITE_D65 -> 1
@@ -522,17 +522,17 @@ internal object JxlDecoder {
         val hdr = !c.haveGamma && (c.transferFunction == JxlColorEncoding.TF_PQ || c.transferFunction == JxlColorEncoding.TF_HLG)
         // Primaries or a white point of their own have no code points: libjxl describes every such
         // header with an ICC profile it makes (MaybeCreateProfile), and so does this for the SDR curves.
-        if (primaries == 2 && !c.isGray && !hdr) JxlColor.matrixProfile(c)?.let { return ColorProfile(icc = it) }
+        if (primaries == 2 && !c.isGray && !hdr) JxlColor.matrixProfile(c)?.let { return ColorProfile { this.icc = it } }
         // With PQ or HLG, the profile libjxl makes holds the curve as a table and no tone mapping,
         // so it only describes the samples: they convert as the code points of the curve do, with
         // their own primaries.
         val ownHdr = primaries == 2 && !c.isGray && hdr
-        return ColorProfile(
-            icc = if (ownHdr) JxlColor.hdrProfile(c) else null,
-            cicp = intArrayOf(primaries, transfer, 0, 1),
-            gamma = if (c.haveGamma) (c.gamma + 50) / 100 else null,
+        return ColorProfile {
+            if (ownHdr) this.icc = JxlColor.hdrProfile(c)
+            cicp = intArrayOf(primaries, transfer, 0, 1)
+            if (c.haveGamma) gamma = (c.gamma + 50) / 100
             // The intensity target is the brightest the picture gets, which tone mapping takes as its peak.
-            contentLight = if (hdr) intArrayOf(minOf(h.intensityTarget * 10000.0, Int.MAX_VALUE.toDouble()).toInt(), 0) else null,
-        ).also { if (ownHdr) it.cicpPrimaries = JxlColor.chromaticities(c) }
+            if (hdr) contentLight = intArrayOf(minOf(h.intensityTarget * 10000.0, Int.MAX_VALUE.toDouble()).toInt(), 0)
+        }.also { if (ownHdr) it.cicpPrimaries = JxlColor.chromaticities(c) }
     }
 }

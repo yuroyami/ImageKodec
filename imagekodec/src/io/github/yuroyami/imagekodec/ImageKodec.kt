@@ -275,7 +275,7 @@ public object ImageKodec {
             ImageFormat.AVIF, ImageFormat.HEIC -> AvifDecoder.thumbnail(data, maxWidth, maxHeight, cancel)?.let { t ->
                 var bitmap = t.bitmap
                 if (colorTarget is ColorTarget.Srgb && (t.icc != null || t.cicp != null)) {
-                    ColorManagement.converter(ColorProfile(icc = t.icc, cicp = t.cicp), colorTarget.intent, 3)?.let { bitmap = it.convert(bitmap) }
+                    ColorManagement.converter(ColorProfile { icc = t.icc; cicp = t.cicp }, colorTarget.intent, 3)?.let { bitmap = it.convert(bitmap) }
                 }
                 if (applyOrientation) bitmap.oriented(t.orientation) else bitmap
             }
@@ -1202,7 +1202,7 @@ public object ImageKodec {
      *   WebP cannot store
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeWebp(bitmap: KiteBitmap): ByteArray = encodeWebp(bitmap, WebpEncodeOptions(lossless = true))
+    public fun encodeWebp(bitmap: KiteBitmap): ByteArray = encodeWebp(bitmap, WebpEncodeOptions { lossless = true })
 
     /**
      * Encode [bitmap] as a lossy WebP at [quality] 0..100, with the meaning of `cwebp -q`, and
@@ -1214,7 +1214,7 @@ public object ImageKodec {
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeWebp(bitmap: KiteBitmap, quality: Int): ByteArray =
-        WebpEncoder.encode(bitmap, WebpEncodeOptions(quality = quality), ImageMetadata(), null)
+        WebpEncoder.encode(bitmap, WebpEncodeOptions { this.quality = quality }, ImageMetadata(), null)
 
     /**
      * Encode [bitmap] as a WebP as [options] say (#178): lossless as [encodeWebp] without options
@@ -1425,7 +1425,7 @@ public object ImageKodec {
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeWebp(bitmap: KiteBitmap, metadata: ImageMetadata): ByteArray =
-        encodeWebp(bitmap, WebpEncodeOptions(lossless = true), metadata)
+        encodeWebp(bitmap, WebpEncodeOptions { lossless = true }, metadata)
 
     /**
      * Encode [bitmap] as a HEIC file at [quality], 0 to 100 (default 50), with the other settings of
@@ -1437,7 +1437,7 @@ public object ImageKodec {
      *   installed: add the module and call `ImageKodecHeic.install()`
      */
     @Throws(IllegalArgumentException::class, UnsupportedImageException::class)
-    public fun encodeHeic(bitmap: KiteBitmap, quality: Int = 50): ByteArray = encodeHeic(bitmap, HeifEncodeOptions(quality = quality))
+    public fun encodeHeic(bitmap: KiteBitmap, quality: Int = 50): ByteArray = encodeHeic(bitmap, HeifEncodeOptions { this.quality = quality })
 
     /**
      * Encode [bitmap] as a HEIC file (#174): HEIF (ISO/IEC 23008-12) with HEVC pictures, coded by the
@@ -1497,7 +1497,7 @@ public object ImageKodec {
      * @throws IllegalArgumentException if [quality] is outside 0..100, or the picture is too large for a HEIF reader
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeAvif(bitmap: KiteBitmap, quality: Int = 50): ByteArray = encodeAvif(bitmap, HeifEncodeOptions(quality = quality))
+    public fun encodeAvif(bitmap: KiteBitmap, quality: Int = 50): ByteArray = encodeAvif(bitmap, HeifEncodeOptions { this.quality = quality })
 
     /**
      * Encode [bitmap] as an AVIF file (#176): HEIF (ISO/IEC 23008-12) with AV1 pictures, coded by the core's own
@@ -1601,7 +1601,7 @@ public object ImageKodec {
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeJxr(bitmap: KiteBitmap, quality: Int = 90): ByteArray =
-        JxrEncoder.encode(bitmap, JxrEncodeOptions(quality = quality), ImageMetadata(), null)
+        JxrEncoder.encode(bitmap, JxrEncodeOptions { this.quality = quality }, ImageMetadata(), null)
 
     /**
      * Encode [bitmap] as a JPEG XR file (#181) with every setting of [options]: lossless or at a
@@ -1827,7 +1827,7 @@ public object ImageKodec {
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeJp2(bitmap: KiteBitmap, quality: Int = 75): ByteArray =
-        encodeJp2(bitmap, Jp2EncodeOptions(quality = quality))
+        encodeJp2(bitmap, Jp2EncodeOptions { this.quality = quality })
 
     /**
      * Encode [bitmap] as JPEG 2000 with every choice of [options] (#180): lossy at a quality or at
@@ -1889,7 +1889,7 @@ public object ImageKodec {
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeJxl(bitmap: KiteBitmap, quality: Int = 90): ByteArray =
-        JxlEncoder.encode(bitmap, JxlEncodeOptions(quality = quality), ImageMetadata(), null)
+        JxlEncoder.encode(bitmap, JxlEncodeOptions { this.quality = quality }, ImageMetadata(), null)
 
     /**
      * Encode [bitmap] as a JPEG XL with [options]: lossy VarDCT at a distance, or, with

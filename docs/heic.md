@@ -147,9 +147,9 @@ sequence](#hevc-sequences).
 ```kotlin
 ImageKodecHeic.install()
 val heic = ImageKodec.encodeHeic(bitmap, quality = 60)
-val options = HeifEncodeOptions(quality = 80, chroma = HeifChroma.Yuv444, thumbnailSize = 320, orientation = Orientation.Rotate90)
+val options = HeifEncodeOptions { quality = 80; chroma = HeifChroma.Yuv444; thumbnailSize = 320; orientation = Orientation.Rotate90 }
 val withMetadata = ImageKodec.encodeHeic(bitmap, options, ImageKodec.readMetadata(original))
-val tenBits = ImageKodec.encodeHeic16(bitmap16, HeifEncodeOptions(quality = 70))
+val tenBits = ImageKodec.encodeHeic16(bitmap16, HeifEncodeOptions { quality = 70 })
 ```
 
 `HeifEncodeOptions` holds every setting, each with a default:

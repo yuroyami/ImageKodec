@@ -84,26 +84,24 @@ public enum class JpegGrayscale {
  *   mean of left and above. Set only with [lossless].
  * @property pointTransform the low bits a lossless file drops, 0 to [precision] - 1: they come
  *   back as zeros. Set only with [lossless].
- * @throws IllegalArgumentException if a value is outside its range, or two options exclude each
- *   other, each named in the message
  */
-public class JpegEncodeOptions @Throws(IllegalArgumentException::class) public constructor(
-    public val quality: Int = 90,
-    public val subsampling: JpegSubsampling = JpegSubsampling.Auto,
-    public val progressive: Boolean = false,
-    public val optimizeHuffman: Boolean = false,
-    public val arithmetic: Boolean = false,
-    public val arithmeticDcLower: Int = 0,
-    public val arithmeticDcUpper: Int = 1,
-    public val arithmeticAcThreshold: Int = 5,
-    public val grayscale: JpegGrayscale = JpegGrayscale.Auto,
-    public val restartInterval: Int = 0,
-    public val encoder: JpegEncoderKind = JpegEncoderKind.Fast,
-    public val precision: Int = 8,
-    public val lossless: Boolean = false,
-    public val predictor: Int = 1,
-    public val pointTransform: Int = 0,
-) {
+public class JpegEncodeOptions private constructor(builder: Builder) {
+    public val quality: Int = builder.quality
+    public val subsampling: JpegSubsampling = builder.subsampling
+    public val progressive: Boolean = builder.progressive
+    public val optimizeHuffman: Boolean = builder.optimizeHuffman
+    public val arithmetic: Boolean = builder.arithmetic
+    public val arithmeticDcLower: Int = builder.arithmeticDcLower
+    public val arithmeticDcUpper: Int = builder.arithmeticDcUpper
+    public val arithmeticAcThreshold: Int = builder.arithmeticAcThreshold
+    public val grayscale: JpegGrayscale = builder.grayscale
+    public val restartInterval: Int = builder.restartInterval
+    public val encoder: JpegEncoderKind = builder.encoder
+    public val precision: Int = builder.precision
+    public val lossless: Boolean = builder.lossless
+    public val predictor: Int = builder.predictor
+    public val pointTransform: Int = builder.pointTransform
+
     init {
         require(quality in 0..100) { "quality must be 0 to 100, was $quality" }
         require(restartInterval in 0..65535) { "restartInterval must be 0 to 65535, was $restartInterval" }
@@ -137,9 +135,90 @@ public class JpegEncodeOptions @Throws(IllegalArgumentException::class) public c
         }
     }
 
+    /** Every value at its default. */
+    public constructor() : this(Builder())
+
+    /**
+     * What [configure] sets, and the default for the rest: `JpegEncodeOptions { quality = 80 }`.
+     *
+     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
+     * `quality = quality` sets nothing there: write `this@Page.quality` for the property of a class `Page`.
+     *
+     * @throws IllegalArgumentException if a value is outside its range, or two options exclude each
+     *   other, each named in the message
+     */
+    @Throws(IllegalArgumentException::class)
+    public constructor(configure: Builder.() -> Unit) : this(Builder().apply(configure))
+
+    /** As 0.5.0 had it. It cannot take the options added since. */
+    @Deprecated("Use JpegEncodeOptions { quality = 80 }. This constructor cannot take new options.")
+    @Throws(IllegalArgumentException::class)
+    public constructor(
+        quality: Int = 90,
+        subsampling: JpegSubsampling = JpegSubsampling.Auto,
+        progressive: Boolean = false,
+        optimizeHuffman: Boolean = false,
+        arithmetic: Boolean = false,
+        arithmeticDcLower: Int = 0,
+        arithmeticDcUpper: Int = 1,
+        arithmeticAcThreshold: Int = 5,
+        grayscale: JpegGrayscale = JpegGrayscale.Auto,
+        restartInterval: Int = 0,
+        encoder: JpegEncoderKind = JpegEncoderKind.Fast,
+        precision: Int = 8,
+        lossless: Boolean = false,
+        predictor: Int = 1,
+        pointTransform: Int = 0,
+    ) : this(
+        Builder().also {
+            it.quality = quality
+            it.subsampling = subsampling
+            it.progressive = progressive
+            it.optimizeHuffman = optimizeHuffman
+            it.arithmetic = arithmetic
+            it.arithmeticDcLower = arithmeticDcLower
+            it.arithmeticDcUpper = arithmeticDcUpper
+            it.arithmeticAcThreshold = arithmeticAcThreshold
+            it.grayscale = grayscale
+            it.restartInterval = restartInterval
+            it.encoder = encoder
+            it.precision = precision
+            it.lossless = lossless
+            it.predictor = predictor
+            it.pointTransform = pointTransform
+        },
+    )
+
     override fun toString(): String = "JpegEncodeOptions(quality=$quality, subsampling=$subsampling, progressive=$progressive, " +
         "optimizeHuffman=$optimizeHuffman, arithmetic=$arithmetic, arithmeticDcLower=$arithmeticDcLower, " +
         "arithmeticDcUpper=$arithmeticDcUpper, arithmeticAcThreshold=$arithmeticAcThreshold, grayscale=$grayscale, " +
         "restartInterval=$restartInterval, encoder=$encoder, precision=$precision, lossless=$lossless, " +
         "predictor=$predictor, pointTransform=$pointTransform)"
+
+    /** The values for [JpegEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    public class Builder {
+        public var quality: Int = 90
+        public var subsampling: JpegSubsampling = JpegSubsampling.Auto
+        public var progressive: Boolean = false
+        public var optimizeHuffman: Boolean = false
+        public var arithmetic: Boolean = false
+        public var arithmeticDcLower: Int = 0
+        public var arithmeticDcUpper: Int = 1
+        public var arithmeticAcThreshold: Int = 5
+        public var grayscale: JpegGrayscale = JpegGrayscale.Auto
+        public var restartInterval: Int = 0
+        public var encoder: JpegEncoderKind = JpegEncoderKind.Fast
+        public var precision: Int = 8
+        public var lossless: Boolean = false
+        public var predictor: Int = 1
+        public var pointTransform: Int = 0
+
+        /**
+         * The [JpegEncodeOptions] with these values.
+         *
+         * @throws IllegalArgumentException for the values the constructor refuses
+         */
+        @Throws(IllegalArgumentException::class)
+        public fun build(): JpegEncodeOptions = JpegEncodeOptions(this)
+    }
 }

@@ -62,7 +62,7 @@ internal object MetadataIo {
      */
     fun describing(metadata: ImageMetadata, space: String): ImageMetadata {
         val own = metadata.icc?.let { profileSpace(it) } ?: return metadata
-        return if (own == space) metadata else ImageMetadata(metadata.exif, metadata.xmp, null, metadata.gainMap)
+        return if (own == space) metadata else ImageMetadata { exif = metadata.exif; xmp = metadata.xmp; gainMap = metadata.gainMap }
     }
 
     /** Whether [metadata] has a profile of [space]. */
@@ -94,7 +94,7 @@ internal object MetadataIo {
         val xmp = fields.firstOrNull { it.tag == 700 && (it.type == 1 || it.type == 7) }?.value?.decodeToString()
         val icc = fields.firstOrNull { it.tag == 34675 && (it.type == 7 || it.type == 1) }?.value
         val exif = exifOf(fields.filter { it.tag in ExifDirectories.DESCRIPTIVE }, fields)
-        return ImageMetadata(exif, xmp, icc)
+        return ImageMetadata { this.exif = exif; this.xmp = xmp; this.icc = icc }
     }
 
     /**
@@ -113,7 +113,7 @@ internal object MetadataIo {
         // ExifTool writes an Orientation tag into the directory itself; without one, the Transformation tag gives it.
         val orientation = ExifDirectories.short(fields.firstOrNull { it.tag == 0x0112 }) ?: JxrContainerWriter.exifOrientation(transformation)
         val tags = if (orientation == 1) text else text + ExifDirectories.Field(0x0112, 3, 1, byteArrayOf(orientation.toByte(), 0, 0, 0))
-        return ImageMetadata(exifOf(tags, fields), xmp, icc)
+        return ImageMetadata { exif = exifOf(tags, fields); this.xmp = xmp; this.icc = icc }
     }
 
     /** An EXIF block of IFD0 [tags] and the EXIF and GPS directories among [fields], or null when there are neither. */
@@ -176,7 +176,7 @@ internal object MetadataIo {
         } catch (_: Exception) {
             null
         }
-        return ImageMetadata(exif, xmp, icc)
+        return ImageMetadata { this.exif = exif; this.xmp = xmp; this.icc = icc }
     }
 
     /**
@@ -240,7 +240,7 @@ internal object MetadataIo {
                 else -> break
             }
         }
-        return ImageMetadata(xmp = xmp, icc = icc)
+        return ImageMetadata { this.xmp = xmp; this.icc = icc }
     }
 
     /** Where the trailer of a GIF XMP packet that starts at [from] begins: 1, then 255 down to 0, then the block end; -1 for none. */
@@ -267,7 +267,7 @@ internal object MetadataIo {
         val offset = le32(data, 14 + 112).toLong() and 0xFFFFFFFFL
         val size = le32(data, 14 + 116).toLong() and 0xFFFFFFFFL
         if (size == 0L || 14 + offset + size > data.size) return ImageMetadata()
-        return ImageMetadata(icc = data.copyOfRange((14 + offset).toInt(), (14 + offset + size).toInt()))
+        return ImageMetadata { icc = data.copyOfRange((14 + offset).toInt(), (14 + offset + size).toInt()) }
     }
 
     /**
@@ -299,7 +299,7 @@ internal object MetadataIo {
             if (icc == null) icc = item.property<AvifProperty.Icc>()?.profile
             at = c.referencesFrom(item.id, AvifContainer.DIMG).firstOrNull()?.let { c.items[it] }
         }
-        return ImageMetadata(exif = exif, xmp = xmp, icc = icc)
+        return ImageMetadata { this.exif = exif; this.xmp = xmp; this.icc = icc }
     }
 
     private fun readJpeg(data: ByteArray): ImageMetadata {
@@ -309,7 +309,7 @@ internal object MetadataIo {
                 xmp = data.copyOfRange(start + XMP_SIGNATURE.length, end).decodeToString()
             }
         }
-        return ImageMetadata(jpegExif(data), xmp, ColorChunks.jpegIcc(data), UltraHdr.find(data))
+        return ImageMetadata { exif = jpegExif(data); this.xmp = xmp; icc = ColorChunks.jpegIcc(data); gainMap = UltraHdr.find(data) }
     }
 
     /** The EXIF block of a JPEG alone, for a caller that needs no other metadata (#298). */
@@ -370,7 +370,7 @@ internal object MetadataIo {
             }
             at += 12 + length
         }
-        return ImageMetadata(pngExif(data)?.let(data::sliceArray), xmp, icc)
+        return ImageMetadata { exif = pngExif(data)?.let(data::sliceArray); this.xmp = xmp; this.icc = icc }
     }
 
     private fun pngXmp(body: ByteArray, budget: UnpackBudget): String? {
@@ -432,7 +432,7 @@ internal object MetadataIo {
             }
             at += 8 + length + (length and 1)
         }
-        return ImageMetadata(webpExif(data)?.let(data::sliceArray), xmp, icc)
+        return ImageMetadata { exif = webpExif(data)?.let(data::sliceArray); this.xmp = xmp; this.icc = icc }
     }
 
     /** The APP1 and APP2 segments of [metadata], each that fits a segment: an XMP packet or EXIF block too long for one is left out. */
