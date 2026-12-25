@@ -13,6 +13,9 @@ internal object Budget {
     /** Absolute ceiling: 268M pixels, about 1 GiB of ARGB. */
     const val MAX_PIXELS: Long = 1L shl 28
 
+    /** Ceiling of one side, for the decoders whose formats can declare a longer one. */
+    const val MAX_SIDE: Int = 1 shl 24
+
     /** Always allow at least this much, so tiny inputs are never over-restricted. */
     const val MIN_PIXELS: Long = 1L shl 20
 
@@ -37,6 +40,17 @@ internal object Budget {
 
     fun fitsAbsolute(width: Int, height: Int): Boolean =
         width > 0 && height > 0 && width.toLong() * height <= MAX_PIXELS
+
+    /**
+     * Why a [width] by [height] image is refused for its size alone, or null: one message for a decoder and the
+     * probe, so that the two agree. Without [inputBytes] only the absolute ceilings count.
+     */
+    fun refusal(label: String, width: Int, height: Int, inputBytes: Int? = null, bitsPerPixel: Int = 8, expansion: Long = EXPANSION): String? = when {
+        width > MAX_SIDE || height > MAX_SIDE || width.toLong() * height > MAX_PIXELS -> "$label: ${width}x$height exceeds safety limits"
+        inputBytes != null && !fits(width, height, inputBytes, bitsPerPixel, expansion) ->
+            "$label: ${width}x$height cannot come from $inputBytes bytes"
+        else -> null
+    }
 
     /** Ceiling of decode work for one animation, in decoded pixels summed over its frames. */
     const val MAX_WORK: Long = 1L shl 30

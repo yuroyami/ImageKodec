@@ -388,6 +388,10 @@ reviewable in the diff.
   counts first (#268).
 - `ssimulacra2` scored any two images under 8 pixels on a side as identical, white against black included. It now
   throws `IllegalArgumentException` for them, as libjxl's tool refuses them (#270).
+- `probe` called files decodable whose header gives a side of 0 or a negative one, and sizes past the limits, for
+  BMP, GIF, JPEG, TIFF and WebP. It now throws `ImageDecodeException` for a side below 1, and says that a size
+  past the limits is not decodable. It also checks the bit depth of a PNG against its colour type, so
+  `framesThatFit` no longer throws `IllegalArgumentException` for a damaged APNG (#224).
 
 ## [0.5.0] - 2026-12-14
 

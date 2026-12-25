@@ -69,7 +69,9 @@ ImageKodec does not do, and the bounds it puts on hostile input.
 - Other paths also keep a loose bound relative to the input: 4096 pixels for each input byte,
   scaled by eight divided by the stored bits per pixel for PNG and TIFF pixels smaller than a byte.
   That bound can still refuse a file that compresses unusually well.
-- JPEG 2000 probe and decode make the same size decision.
+- `probe` and `decode` make the same size decision (#224). A side below 1 is a malformed header, and both
+  throw. A size past a bound above gives `isDecodable = false`, with the message of the decoder as the
+  reason; a HEIF item past the ceiling throws in both.
 
 ## Animation frames
 
@@ -98,7 +100,11 @@ A file that the full decode accepts is never refused by `decodeAnimationDownscal
 
 ## Probe
 
-`probe` covers declared features, not pixel integrity. For JPEG 2000 it checks the main and
+`probe` covers declared features and the size, not pixel integrity. It throws for a header that cannot be right:
+a side of 0, a PNG bit depth its colour type does not have, a TIFF of 0 bits a sample. It also throws for a JPEG
+that leaves its height to a DNL marker after the first scan, which no decode here reads. The bounds that
+follow the size of the input take the bytes `probe` was given as the whole file, so give it at least
+64 KB of a larger one: from there on only the absolute ceiling is left. For JPEG 2000 it checks the main and
 tile-part headers with the coding and quantization readers of the decoder, and it skips packet
 bytes by their declared lengths. A corrupt packet payload can therefore still probe as decodable
 and fail during the decode.

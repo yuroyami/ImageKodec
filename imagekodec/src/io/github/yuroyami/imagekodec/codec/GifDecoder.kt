@@ -37,8 +37,6 @@ import io.github.yuroyami.imagekodec.internal.ByteReader
  */
 internal object GifDecoder {
 
-    private const val MAX_DIMENSION = 1 shl 16       // GIF fields are u16 anyway
-    private const val MAX_TOTAL_PIXELS = 1L shl 28   // largest canvas; frames are counted against the input size
 
     /**
      * Decodes at most [maxFrames] frames and reads nothing past the last of them.
@@ -75,12 +73,7 @@ internal object GifDecoder {
             }
         }
         if (width == 0 || height == 0) throw ImageDecodeException("GIF: zero dimension ${width}x$height")
-        if (width.toLong() * height > MAX_TOTAL_PIXELS) {
-            throw ImageDecodeException("GIF: ${width}x$height exceeds safety limits")
-        }
-        if (!Budget.fits(width, height, data.size)) {
-            throw ImageDecodeException("GIF: ${width}x$height cannot come from ${data.size} bytes")
-        }
+        Budget.refusal("GIF", width, height, data.size)?.let { throw ImageDecodeException(it) }
 
         // --- block loop ---------------------------------------------------------
         val canvas = IntArray(width * height)        // starts fully transparent

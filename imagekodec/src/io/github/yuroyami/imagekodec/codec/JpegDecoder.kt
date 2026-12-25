@@ -79,8 +79,6 @@ internal object JpegDecoder {
     /** The scratch an IDCT takes: 64 for the full one, 8 rows of up to 8 and a column of 8 for [reducedIdctRect]. */
     private const val IDCT_SCRATCH = 72
 
-    private const val MAX_DIMENSION = 1 shl 24
-    private const val MAX_PIXELS = 1L shl 28
 
     // stbi__jpeg_dezigzag, with stb's overrun padding for corrupt files.
     private val DEZIGZAG = intArrayOf(
@@ -1344,12 +1342,7 @@ internal object JpegDecoder {
         }
 
         if (j.imgX == 0) err("zero width")
-        if (j.imgX > MAX_DIMENSION || j.imgY > MAX_DIMENSION || j.imgX.toLong() * j.imgY > MAX_PIXELS) {
-            err("${j.imgX}x${j.imgY} exceeds safety limits")
-        }
-        if (!Budget.fits(j.imgX, j.imgY, j.input.size)) {
-            err("${j.imgX}x${j.imgY} cannot come from ${j.input.size} bytes")
-        }
+        Budget.refusal("JPEG", j.imgX, j.imgY, j.input.size)?.let { throw ImageDecodeException(it) }
         j.imgN = c
         // A hierarchical image's frames each describe their own components.
         for (i in 0 until 4) j.comp[i] = Component()
@@ -2961,7 +2954,7 @@ internal object JpegDecoder {
         if (isDifferential(first)) err("a hierarchical image starting with a differential frame")
         unsupportedFrame(first, precision, height, factors)?.let { throw UnsupportedImageException("$it is not supported") }
         if (width == 0) err("zero width")
-        if (!Budget.fits(width, height, j.input.size)) err("${width}x$height cannot come from ${j.input.size} bytes")
+        Budget.refusal("JPEG", width, height, j.input.size)?.let { throw ImageDecodeException(it) }
         if (factors.any { (it shr 4) !in 1..4 || (it and 15) !in 1..4 }) err("bad DHP sampling factors")
         val lossless = first == 0xC3 || first == 0xCB
         val max = (1 shl precision) - 1

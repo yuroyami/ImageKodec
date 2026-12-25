@@ -20,7 +20,8 @@ info.frameCount; info.hasAlpha; info.bitDepth
 info.isDecodable                 // and info.unsupportedReason when it is false
 ```
 
-`isDecodable` is a statement about features. It is false when the file uses something this build
+`isDecodable` is a statement about features and size. It is false when the image is larger than the
+[size ceilings](limits.md#size-ceilings), or when the file uses something this build
 does not implement, such as an AVIF of SMPTE ST 2085 colour or a CMYKDIRECT JPEG XR, and
 `unsupportedReason` names it. The Coil decoder uses this flag to decide which files to claim.
 

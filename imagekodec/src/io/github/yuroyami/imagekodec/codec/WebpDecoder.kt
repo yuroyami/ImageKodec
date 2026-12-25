@@ -26,8 +26,6 @@ import io.github.yuroyami.imagekodec.internal.sourceOver
  */
 internal object WebpDecoder {
 
-    private const val MAX_DIMENSION = 1 shl 24
-    private const val MAX_PIXELS = 1L shl 28
 
     private fun err(msg: String): Nothing = throw ImageDecodeException("WebP: $msg")
 
@@ -225,12 +223,7 @@ internal object WebpDecoder {
         }
 
         if (canvasWidth <= 0 || canvasHeight <= 0) err("no usable image dimensions")
-        if (canvasWidth > MAX_DIMENSION || canvasHeight > MAX_DIMENSION) {
-            err("${canvasWidth}x$canvasHeight exceeds the dimension limit")
-        }
-        if (canvasWidth.toLong() * canvasHeight > MAX_PIXELS) {
-            err("${canvasWidth}x$canvasHeight exceeds safety limits")
-        }
+        Budget.refusal("WebP", canvasWidth, canvasHeight)?.let { throw ImageDecodeException(it) }
         if (frames.isEmpty()) err("no image chunk")
         // Check every rectangle and codec header before an animation reserves a
         // full canvas. Sparse frames have no useful input-to-canvas size ratio.

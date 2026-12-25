@@ -192,6 +192,17 @@ internal object Vp8Decoder {
     private fun clip(v: Int, max: Int): Int = if (v < 0) 0 else if (v > max) max else v
 
     /**
+     * Why a frame of [width] by [height] cannot come from a first partition of [partitionLength] bytes, or null.
+     * Every macroblock takes more than three bits of that partition for its modes, so such a frame is refused
+     * before its planes are allocated.
+     */
+    fun sizeRefusal(width: Int, height: Int, partitionLength: Int): String? {
+        val macroblocks = ((width + 15) shr 4) * ((height + 15) shr 4)
+        if (macroblocks <= (partitionLength + 4L) * 3) return null
+        return "WebP lossy: $macroblocks macroblocks cannot come from a first partition of $partitionLength bytes"
+    }
+
+    /**
      * Decode the VP8 key frame at [offset], [length] bytes long, as the payload of a WebP `VP8 `
      * chunk holds it. [cancel] runs before each row of macroblocks, and again before the loop
      * filter takes that row.
@@ -215,11 +226,7 @@ internal object Vp8Decoder {
         val end = offset + length
         if (partitionLength > end - p) err("first partition of $partitionLength bytes runs past the frame")
         val h = Headers(width, height)
-        // Every macroblock takes more than three bits of the first partition for its modes, so a
-        // frame size the partition cannot hold is refused before its planes are allocated.
-        if (h.mbW.toLong() * h.mbH > (partitionLength + 4L) * 3) {
-            err("${h.mbW * h.mbH} macroblocks cannot come from a first partition of $partitionLength bytes")
-        }
+        sizeRefusal(width, height, partitionLength)?.let { throw ImageDecodeException(it) }
         val br = BoolReader(data, p, partitionLength)
         p += partitionLength
         br.get()  // colour space

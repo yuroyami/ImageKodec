@@ -4,9 +4,11 @@ import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageFormat
 import io.github.yuroyami.imagekodec.ImageInfo
 import io.github.yuroyami.imagekodec.Orientation
+import io.github.yuroyami.imagekodec.UnsupportedImageException
 import io.github.yuroyami.imagekodec.codec.avif.AvifDecoder
 import io.github.yuroyami.imagekodec.codec.jxl.JxlDecoder
 import io.github.yuroyami.imagekodec.codec.jxr.JxrDecoder
+import io.github.yuroyami.imagekodec.internal.Budget
 import io.github.yuroyami.imagekodec.internal.ByteReader
 
 /**
@@ -140,13 +142,11 @@ internal object ImageProbe {
             frames = 1
             loops = 1
         }
-        val channels = when (colorType) { 0, 3 -> 1; 2 -> 3; 4 -> 2; 6 -> 4; else -> 0 }
+        val channels = PngDecoder.channelsOf(colorType, depth)
         val reason = when {
             limit != null -> limit
             cgbi && (colorType == 2 || colorType == 6) && depth != 8 -> "PNG: a CgBI file of $depth-bit colour (Xcode writes 8 bits only)"
-            // A colour type or depth the decoder refuses as damaged leaves nothing to weigh here.
-            channels > 0 && depth in 1..16 -> PngDecoder.budgetRefusal(width, height, depth * channels, data.size)
-            else -> null
+            else -> PngDecoder.budgetRefusal(width, height, depth * channels, data.size)
         }
 
         return ImageInfo(
@@ -168,6 +168,8 @@ internal object ImageProbe {
 
     /** The JPEG thumbnail in the EXIF block of the JPEG [data], or null. */
     fun jpegThumbnail(data: ByteArray): ByteArray? = MetadataIo.jpegExif(data)?.let { Exif.thumbnailFromTiff(it) }
+
+    private val LOSSLESS_SOF = intArrayOf(0xC3, 0xC7, 0xCB, 0xCF)
 
     internal fun jpeg(data: ByteArray): ImageInfo {
         val r = ByteReader(data, pos = 2)
@@ -207,7 +209,12 @@ internal object ImageProbe {
                 f.u8()
                 f.u8().also { f.u8() }
             }
-            val why = JpegDecoder.unsupportedFrame(marker, precision, height, factors)
+            val unsupported = JpegDecoder.unsupportedFrame(marker, precision, height, factors)
+            // Such a height stands after the first scan, so the headers have no size to give.
+            if (height == 0 && unsupported != null) throw UnsupportedImageException("$unsupported is not supported")
+            if (width == 0) throw ImageDecodeException("JPEG: zero width")
+            if (marker in LOSSLESS_SOF && precision !in 2..16) throw ImageDecodeException("JPEG: bad lossless precision $precision")
+            val why = unsupported ?: Budget.refusal("JPEG", width, height, data.size)
 
             return ImageInfo(
                 format = ImageFormat.JPEG,
@@ -306,6 +313,7 @@ internal object ImageProbe {
         }
 
         if (width == 0 || height == 0) throw ImageDecodeException("GIF: zero dimension ${width}x$height")
+        val reason = Budget.refusal("GIF", width, height, data.size)
 
         return ImageInfo(
             format = ImageFormat.GIF,
@@ -317,9 +325,10 @@ internal object ImageProbe {
             loopCount = loops,
             orientation = Orientation.Normal,
             // [GifDecoder] implements every GIF87a/89a feature and throws no
-            // UnsupportedImageException, so there is nothing for a header read to
-            // rule out. A malformed or bomb-sized file still fails at decode.
-            isDecodable = true,
+            // UnsupportedImageException, so a header read can rule out nothing but
+            // the size. A malformed file still fails at decode.
+            isDecodable = reason == null,
+            unsupportedReason = reason,
             colorProfile = ColorChunks.profile(icc),
         ).also { it.colorChannels = 3 }
     }
@@ -390,13 +399,16 @@ internal object ImageProbe {
             ).also { it.colorChannels = inner.colorChannels }
         }
 
+        if (width <= 0 || height <= 0) throw ImageDecodeException("BMP: bad dimensions ${width}x$height")
+        val reason = Budget.refusal("BMP", width, height, data.size)
+            ?: BmpDecoder.unsupportedCompression(dibSize, compression)
+            ?: if (bpp !in intArrayOf(1, 2, 4, 8, 16, 24, 32)) "BMP with $bpp bpp" else null
+
         // 32-bit BI_RGB alpha is usually a lie (all zero); BI_BITFIELDS/V4/V5 with
         // an alpha mask is the honest signal. Report the optimistic answer and let
         // the decoder's all-zero-alpha rule settle it.
         val hasAlpha = bpp == 32
 
-        val unsupported = BmpDecoder.unsupportedCompression(dibSize, compression)
-            ?: if (bpp !in intArrayOf(1, 2, 4, 8, 16, 24, 32)) "BMP with $bpp bpp" else null
         return ImageInfo(
             format = ImageFormat.BMP,
             width = width,
@@ -406,8 +418,8 @@ internal object ImageProbe {
             frameCount = 1,
             loopCount = 1,
             orientation = Orientation.Normal,
-            isDecodable = unsupported == null,
-            unsupportedReason = unsupported,
+            isDecodable = reason == null,
+            unsupportedReason = reason,
             colorProfile = ColorChunks.profile(ColorChunks.bmpIcc(data)),
         ).also { it.colorChannels = 3 }
     }
@@ -503,8 +515,8 @@ internal object ImageProbe {
                 }
             }
             when (tag) {
-                256 -> width = scalar()
-                257 -> height = scalar()
+                256 -> width = first() ?: 0
+                257 -> height = first() ?: 0
                 258 -> bits = first() ?: bits
                 259 -> compression = single() ?: compression
                 262 -> photometric = single() ?: photometric
@@ -558,6 +570,9 @@ internal object ImageProbe {
             }
         }
 
+        if (width <= 0 || height <= 0) throw ImageDecodeException("TIFF: bad dimensions ${width}x$height")
+        if (bits < 1) throw ImageDecodeException("TIFF: $bits bits per sample")
+        if (spp !in 1..16) throw ImageDecodeException("TIFF: samples per pixel $spp out of range")
         val alpha = TiffAlpha(spp, photometric, extraSamples).sample >= 0
         if (referenceOffset >= 0 && (photometric == 2 || photometric == 6)) {
             TiffReferenceBlackWhite.read(data, le, referenceType, referenceCount, referenceOffset, r.big)
@@ -566,7 +581,8 @@ internal object ImageProbe {
             throw ImageDecodeException("TIFF: SampleFormat requires 1 or $spp values, got ${sampleFormats.size}")
         }
         val sampleFormat = TiffDecoder.sampleFormat(sampleFormats?.map { it.toLong() } ?: listOf(1L))
-        val reason = tiffUnsupported(bits, compression, photometric, predictor, sampleFormat)
+        val reason = Budget.refusal("TIFF", width, height)
+            ?: tiffUnsupported(bits, compression, photometric, predictor, sampleFormat)
             ?: when {
                 photometric != 5 -> null
                 inkSet != 1 -> "TIFF InkSet $inkSet (inks other than CMYK)"
@@ -584,6 +600,7 @@ internal object ImageProbe {
                     "TIFF old-style JPEG in separate planes with subsampled samples"
                 else -> null
             }
+            ?: TiffDecoder.sizeRefusal(width, height, data.size, compression, bits * spp)
         return ImageInfo(
             format = ImageFormat.TIFF,
             width = width,
@@ -618,16 +635,13 @@ internal object ImageProbe {
         photometric: Int,
         predictor: Int,
         sampleFormat: Int,
-    ): String? = when {
-        bits < 1 -> null
-        else -> TiffDecoder.sampleRefusal(bits, sampleFormat, photometric, compression)?.let { "TIFF $it" }
-            ?: TiffDecoder.predictorRefusal(predictor, bits, sampleFormat, compression)?.let { "TIFF $it" }
-            ?: when {
-                compression !in intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 32773, 32946, 34925, 50000) -> "TIFF compression $compression"
-                photometric >= 0 && photometric !in intArrayOf(0, 1, 2, 3, 5, 6) -> "TIFF photometric interpretation $photometric"
-                else -> null
-            }
-    }
+    ): String? = TiffDecoder.sampleRefusal(bits, sampleFormat, photometric, compression)?.let { "TIFF $it" }
+        ?: TiffDecoder.predictorRefusal(predictor, bits, sampleFormat, compression)?.let { "TIFF $it" }
+        ?: when {
+            compression !in intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 32773, 32946, 34925, 50000) -> "TIFF compression $compression"
+            photometric >= 0 && photometric !in intArrayOf(0, 1, 2, 3, 5, 6) -> "TIFF photometric interpretation $photometric"
+            else -> null
+        }
 
     // --- JPEG 2000 --------------------------------------------------------------
 
@@ -782,13 +796,29 @@ internal object ImageProbe {
         var animated = false
         var sawAny = false
         var sawImage = false
+        var mismatch: String? = null
+        var partition: String? = null
         var icc: ByteArray? = null
 
         fun u16le(at: Int) = (data[at].toInt() and 0xFF) or ((data[at + 1].toInt() and 0xFF) shl 8)
         fun u24le(at: Int) = u16le(at) or ((data[at + 2].toInt() and 0xFF) shl 16)
         fun u32le(at: Int) = u16le(at).toLong() or (u16le(at + 2).toLong() shl 16)
 
-        while (p + 8 <= data.size) {
+        // The first image of a still has to fill the canvas that a VP8X chunk before it gives.
+        fun image(codec: String, w: Int, h: Int) {
+            if (!sawAny) {
+                width = w
+                height = h
+                sawAny = true
+            } else if (!animated && !sawImage && (w != width || h != height)) {
+                mismatch = "WebP: frame dimensions do not match the $codec header"
+            }
+            sawImage = true
+        }
+
+        // The RIFF size counts what follows it, and a decode reads nothing behind that.
+        val end = minOf(data.size.toLong(), 8L + u32le(4))
+        while (p + 8 <= end) {
             val fourcc = data.copyOfRange(p, p + 4).decodeToString()
             val size = u32le(p + 4)
             val body = p + 8
@@ -817,8 +847,8 @@ internal object ImageProbe {
                     frames++
                     // The frame's own image chunk sits past the 16-byte ANMF
                     // header, and only finding it shows the data reaches an image.
-                    val end = minOf(body + size.toInt(), data.size)
-                    if (webpFrameIsLossy(data, body + 16, end) != null) sawImage = true
+                    val frameEnd = minOf(body + size.toInt(), data.size)
+                    if (webpFrameIsLossy(data, body + 16, frameEnd) != null) sawImage = true
                 }
                 "ALPH" -> alpha = true
                 "ICCP" -> if (icc == null && !cutOff) icc = data.copyOfRange(body, body + size.toInt())
@@ -826,22 +856,15 @@ internal object ImageProbe {
                     // Uncompressed data chunk of a key frame: 3-byte frame tag,
                     // 3-byte start code 9D 01 2A, then 14-bit width and height.
                     if (body + 10 > data.size) break
-                    sawImage = true
-                    if (!sawAny) {
-                        width = u16le(body + 6) and 0x3FFF
-                        height = u16le(body + 8) and 0x3FFF
-                        sawAny = true
-                    }
+                    val w = u16le(body + 6) and 0x3FFF
+                    val h = u16le(body + 8) and 0x3FFF
+                    image("VP8", w, h)
+                    if (!animated && partition == null) partition = Vp8Decoder.sizeRefusal(w, h, u24le(body) ushr 5)
                 }
                 "VP8L" -> {
                     if (body + 5 > data.size) break
                     val bits = u32le(body + 1)
-                    sawImage = true
-                    if (!sawAny) {
-                        width = ((bits and 0x3FFF).toInt()) + 1
-                        height = (((bits shr 14) and 0x3FFF).toInt()) + 1
-                        sawAny = true
-                    }
+                    image("VP8L", (bits and 0x3FFF).toInt() + 1, ((bits shr 14) and 0x3FFF).toInt() + 1)
                     if (((bits shr 28) and 1L) != 0L) alpha = true
                 }
             }
@@ -852,7 +875,11 @@ internal object ImageProbe {
 
         if (!sawAny) throw ImageDecodeException("WebP: no VP8/VP8L/VP8X chunk")
         // Without an image chunk the data cannot say which codec the image uses, so it is not decodable.
-        val reason = if (!sawImage) "WebP data ends before its first image chunk" else null
+        if (width <= 0 || height <= 0) throw ImageDecodeException("WebP: no usable image dimensions")
+        val reason = Budget.refusal("WebP", width, height)
+            ?: mismatch
+            ?: partition
+            ?: if (!sawImage) "WebP data ends before its first image chunk" else null
 
         return ImageInfo(
             format = ImageFormat.WEBP,

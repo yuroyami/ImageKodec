@@ -42,9 +42,6 @@ internal object BmpDecoder {
     /** Bytes of an RLE stream between two cancellation checks. */
     private const val CHECK_BYTES = 8192
 
-    private const val MAX_DIMENSION = 1 shl 24       // 16M px per side
-    private const val MAX_PIXELS = 1L shl 28         // 268M px ≈ 1 GiB of ARGB; decompression-bomb guard
-
     private const val OS2_HEADER = 64
     private const val SHORT_OS2_HEADER = 16
 
@@ -152,15 +149,7 @@ internal object BmpDecoder {
         }
 
         if (width <= 0 || height <= 0) throw ImageDecodeException("BMP: bad dimensions ${width}x$height")
-        if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
-            throw ImageDecodeException("BMP: dimensions ${width}x$height exceed the $MAX_DIMENSION limit")
-        }
-        if (width.toLong() * height > MAX_PIXELS) {
-            throw ImageDecodeException("BMP: ${width}x$height exceeds the $MAX_PIXELS-pixel safety limit")
-        }
-        if (!Budget.fits(width, height, data.size)) {
-            throw ImageDecodeException("BMP: ${width}x$height cannot come from ${data.size} bytes")
-        }
+        Budget.refusal("BMP", width, height, data.size)?.let { throw ImageDecodeException(it) }
         unsupportedCompression(dibSize, compression)?.let { throw UnsupportedImageException("$it is not supported") }
         if (bpp !in intArrayOf(1, 2, 4, 8, 16, 24, 32)) {
             throw UnsupportedImageException("BMP with $bpp bpp is not supported (1, 2, 4, 8, 16, 24 or 32)")

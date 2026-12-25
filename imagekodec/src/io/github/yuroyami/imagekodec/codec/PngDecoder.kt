@@ -90,6 +90,23 @@ internal object PngDecoder {
         else -> false
     }
 
+    /** The samples a pixel of [colorType], once the header's pair of colour type and [bitDepth] is one the format has. */
+    internal fun channelsOf(colorType: Int, bitDepth: Int): Int {
+        val channels = when (colorType) {
+            0 -> 1; 2 -> 3; 3 -> 1; 4 -> 2; 6 -> 4
+            else -> throw ImageDecodeException("PNG: unknown color type $colorType")
+        }
+        val legalDepths = when (colorType) {
+            0 -> intArrayOf(1, 2, 4, 8, 16)
+            3 -> intArrayOf(1, 2, 4, 8)
+            else -> intArrayOf(8, 16)
+        }
+        if (bitDepth !in legalDepths) {
+            throw ImageDecodeException("PNG: bit depth $bitDepth is illegal for color type $colorType")
+        }
+        return channels
+    }
+
     private const val MAX_TOTAL_PIXELS = 1L shl 28   // most frames an acTL may claim
 
     // APNG dispose_op / blend_op wire values (APNG spec).
@@ -291,19 +308,7 @@ internal object PngDecoder {
             throw ImageDecodeException("PNG: unknown interlace method $interlace")
         }
 
-        val channels = when (colorType) {
-            0 -> 1; 2 -> 3; 3 -> 1; 4 -> 2; 6 -> 4
-            else -> throw ImageDecodeException("PNG: unknown color type $colorType")
-        }
-        val legalDepths = when (colorType) {
-            0 -> intArrayOf(1, 2, 4, 8, 16)
-            3 -> intArrayOf(1, 2, 4, 8)
-            else -> intArrayOf(8, 16)
-        }
-        if (bitDepth !in legalDepths) {
-            throw ImageDecodeException("PNG: bit depth $bitDepth is illegal for color type $colorType")
-        }
-
+        val channels = channelsOf(colorType, bitDepth)
         budgetRefusal(width, height, bitDepth * channels, data.size)?.let { throw ImageDecodeException(it) }
         if (cgbi && (colorType == 2 || colorType == 6) && bitDepth != 8) {
             throw UnsupportedImageException("PNG: a CgBI file of $bitDepth-bit colour (Xcode writes 8 bits only)")

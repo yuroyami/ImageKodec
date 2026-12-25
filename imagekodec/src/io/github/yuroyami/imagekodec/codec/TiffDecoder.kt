@@ -56,9 +56,6 @@ import io.github.yuroyami.imagekodec.internal.flate.Zlib
  */
 internal object TiffDecoder {
 
-    private const val MAX_DIMENSION = 1 shl 24
-    private const val MAX_PIXELS = 1L shl 28
-
     /**
      * Ceiling on any single decompressed buffer. Every dimension here comes from
      * the file, and a corrupted SamplesPerPixel or TileLength multiplies straight
@@ -69,6 +66,20 @@ internal object TiffDecoder {
 
     /** The window a zstd or xz strip far longer than its rows may ask for: twice that of `xz -9`. */
     private const val MAX_WINDOW_BYTES = 1L shl 27
+
+    /** Zstandard and LZMA expand much further than DEFLATE, so they get their own bound. */
+    private fun expansion(compression: Int): Long =
+        if (compression == 34925 || compression == 50000) Budget.EXPANSION_ZSTD_LZMA else Budget.EXPANSION
+
+    /**
+     * Why a page of [width] by [height] pixels of [bitsPerPixel] cannot come from a file of [size] bytes, or null.
+     * A T.6 reference row can be represented by one bit, regardless of its width. Other compression paths expand
+     * stored bytes, including packing.
+     */
+    internal fun sizeRefusal(width: Int, height: Int, size: Int, compression: Int, bitsPerPixel: Int): String? =
+        Budget.refusal("TIFF", width, height, if (compression in 2..4) null else size, bitsPerPixel, expansion(compression))
+            ?: (rowBytes(width, 1, bitsPerPixel) * height).takeIf { it > MAX_BUFFER_BYTES }
+                ?.let { "TIFF: sample buffer of $it bytes exceeds safety limits" }
 
     /** Bytes the blocks of a page may claim in all, whatever the size of the file, and for each byte of it. */
     private const val SHARED_BYTES = 1L shl 26
@@ -311,9 +322,7 @@ internal object TiffDecoder {
         val width = single(256).toInt()
         val height = single(257).toInt()
         if (width <= 0 || height <= 0) err("bad dimensions ${width}x$height")
-        if (width > MAX_DIMENSION || height > MAX_DIMENSION || width.toLong() * height > MAX_PIXELS) {
-            err("${width}x$height exceeds safety limits")
-        }
+        Budget.refusal("TIFF", width, height)?.let { throw ImageDecodeException(it) }
         val compression = single(259, 1).toInt()
         val photometric = single(262).toInt()
         val spp = single(277, 1).toInt()
@@ -351,13 +360,8 @@ internal object TiffDecoder {
         val format = sampleFormat(sampleFormats.toList())
         sampleRefusal(bits, format, photometric, compression)?.let { throw UnsupportedImageException("TIFF: $it is not supported") }
         predictorRefusal(predictor, bits, format, compression)?.let { throw UnsupportedImageException("TIFF: $it is not supported") }
-        // A T.6 reference row can be represented by one bit, regardless of its
-        // width. Other compression paths expand stored bytes, including packing.
-        // Zstandard and LZMA expand much further than DEFLATE, so they get their own bound.
-        val expansion = if (compression == 34925 || compression == 50000) Budget.EXPANSION_ZSTD_LZMA else Budget.EXPANSION
-        if (compression !in 2..4 && !Budget.fits(width, height, data.size, bits * spp, expansion)) {
-            err("${width}x$height cannot come from ${data.size} bytes at ${bits * spp} bits per pixel")
-        }
+        sizeRefusal(width, height, data.size, compression, bits * spp)?.let { throw ImageDecodeException(it) }
+        val expansion = expansion(compression)
         if (compression in 2..4 && (bits != 1 || spp != 1)) err("CCITT requires one bilevel sample")
         val extraSamples = entries[338]?.let {
             if (it.type != 3) err("ExtraSamples (338) requires SHORT values")
@@ -477,7 +481,7 @@ internal object TiffDecoder {
         val tileLength = if (tiled) single(323).toInt() else 0
         if (tiled) {
             if (tileWidth <= 0 || tileLength <= 0) err("bad tile size ${tileWidth}x$tileLength")
-            if (tileWidth > MAX_DIMENSION || tileLength > MAX_DIMENSION) err("tile ${tileWidth}x$tileLength too large")
+            if (tileWidth > Budget.MAX_SIDE || tileLength > Budget.MAX_SIDE) err("tile ${tileWidth}x$tileLength too large")
             if ((ycbcrUnits || jpegPlanes) && (tileWidth % subH != 0 || tileLength % subV != 0)) {
                 err("tile ${tileWidth}x$tileLength does not align with YCbCr subsampling ${subH}x$subV")
             }

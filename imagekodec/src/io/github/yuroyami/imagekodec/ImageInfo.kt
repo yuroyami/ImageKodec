@@ -89,7 +89,8 @@ public enum class Orientation(public val exifValue: Int) {
  *   GIF or BMP file has none
  * @property isDecodable whether this build's [ImageKodec.decode] can actually
  *   produce pixels for this file. False means the format or a specific feature
- *   isn't implemented; [unsupportedReason] names it. It is also false for WebP data
+ *   isn't implemented, or the size is past the decoder's limits; [unsupportedReason]
+ *   names it. It is also false for WebP data
  *   that ends before its first image chunk, because nothing yet says what the image holds.
  * @property unsupportedReason human-readable reason when [isDecodable] is false
  * @property pageCount number of pages: every image file directory in a TIFF's
