@@ -250,7 +250,7 @@ internal object PngDecoder {
         val frames: List<Frame>,
         val loopCount: Long,
         val cgbi: Boolean = false,
-        /** How many bytes of [idat] come before the first chunk with a wrong checksum, or -1 when none has one. */
+        /** How many bytes of [idat] come before the first chunk with a wrong checksum or length or behind a gap, or -1 without one. */
         val sureBytes: Int = -1,
         salvaged: Boolean = false,
     ) {
@@ -405,9 +405,14 @@ internal object PngDecoder {
         // animation is passed over (#284).
         var animationEnded = false
 
+        // Set when image data may be missing in front of the next IDAT, because its chunk was passed over
+        // under another name. Only a checksum over all the data can vouch for what follows (#201).
+        var gap = false
+
         // Reads the next chunk, and sets sawEnd when no more are needed.
         fun nextChunk() {
             chunk = readChunkHeader(r)
+            if (chunk.type != "IDAT" && idat.isNotEmpty()) gap = true
             if (chunk.type in ANIMATION_CHUNKS) {
                 if (!wantAnimation || animationEnded) {
                     skipChunk(r, chunk)
@@ -463,7 +468,10 @@ internal object PngDecoder {
                 }
                 "IDAT" -> {
                     // Of a chunk that the end of the file cuts off, a salvage takes what is there.
+                    val toEnd = salvage != null && chunk.length > r.remaining - 4
                     val raw = r.bytes(if (salvage != null) minOf(chunk.length, r.remaining) else chunk.length)
+                    // With the end chunk inside it, the file is not cut and the length is wrong.
+                    if (sureBytes < 0 && (gap || toEnd && holdsEndChunk(raw))) sureBytes = idat.sumOf { it.size }
                     idat.add(raw)
                     r.require(4)
                     try {
@@ -484,7 +492,14 @@ internal object PngDecoder {
                     sawEnd = true
                 }
                 // Ancillary chunk we don't consume (tEXt, gAMA, pHYs, …).
-                else -> skipChunk(r, chunk)
+                else -> if (salvage == null) skipChunk(r, chunk) else {
+                    // It may be the first IDAT with a damaged type, which its checksum tells.
+                    try {
+                        verifyCrc(r, chunk.type, r.bytes(chunk.length))
+                    } catch (_: ImageDecodeException) {
+                        gap = true
+                    }
+                }
             }
         }
         while (!sawEnd) {
@@ -768,8 +783,8 @@ internal object PngDecoder {
 
     /**
      * What [compressed] gives before its first fault, at most one byte past [expected]. [sure] takes how
-     * many bytes of it the checksums vouch for: all, unless a chunk had a wrong one. Then it is what the
-     * DEFLATE blocks before that chunk gave, or all again if the Adler-32 of the whole data is right.
+     * many bytes of it the checksums vouch for: all, unless [Png.sureBytes] doubts some. Then it is what the
+     * DEFLATE blocks before those gave, or all again if the Adler-32 of the whole data is right.
      */
     private fun inflatePart(
         png: Png, compressed: ByteArray, expected: Long, cancel: (() -> Unit)?, salvage: Salvage, sure: (Long) -> Unit,
@@ -777,6 +792,7 @@ internal object PngDecoder {
         val doubted = png.sureBytes >= 0
         val most = minOf(expected + 1, MAX_ARRAY)
         var before = 0L
+        var blockStart = 0
         val options = InflateOptions {
             limits = ArchiveLimits { maxUncompressedBytes = most }
             stopAfterBytes = most
@@ -784,7 +800,8 @@ internal object PngDecoder {
             allowTrailingData = true
             keepPartialOutput = true
             verifyChecksum = doubted
-            if (cancel != null || doubted) onBlock = InflateBlockListener { read, written ->
+            onBlock = InflateBlockListener { read, written ->
+                blockStart = read
                 if (read <= png.sureBytes) before = written
                 cancel?.invoke()
             }
@@ -796,26 +813,37 @@ internal object PngDecoder {
             sure(0)
             return ByteArray(0)
         }
-        val output = result.output + cutStoredBlock(compressed, result.error, most - result.output.size)
+        val tail = cutStoredBlock(compressed, result.error, blockStart, most - result.output.size)
+        val output = if (tail.isEmpty()) result.output else result.output + tail
         val size = output.size.toLong()
         result.error?.let { salvage.report(ImageDecodeException("PNG: IDAT inflate failed: ${it.message}", it)) }
         if (size != expected) {
             salvage.report(ImageDecodeException("PNG: inflated to ${if (size > expected) "more than " else ""}${minOf(size, expected)} bytes, expected $expected"))
         }
-        sure(if (!doubted || !png.cgbi && result.error == null && size == expected) size else before)
+        if (!doubted || !png.cgbi && result.error == null && size == expected) {
+            sure(size)
+        } else {
+            // A CgBI file has no Adler-32, so nothing above may have noticed.
+            salvage.report(ImageDecodeException("PNG: image data is missing before an IDAT chunk"))
+            sure(before)
+        }
         return output
     }
 
     /**
      * The bytes, [most] at the most, of a stored block that the end of [compressed] cuts off. ArchiveKodec
-     * gives none of them, and its [error] then points right behind the length and its complement. For a cut
-     * block of another kind it points at the end, where nothing is left to take.
+     * gives none of them, and its [error] then points right behind the length and its complement. These are
+     * 4 bytes, and stand at [blockStart] or one byte after it, as the 3 bits before them may be in the byte that
+     * the last block ends in. The place tells them from a header that is cut itself, and the bytes would not:
+     * a flush leaves 00 00 FF FF in front of it, and pixels can be FF FF 00 00. For a cut block of another
+     * kind the error points at the end, where nothing is left to take.
      */
-    private fun cutStoredBlock(compressed: ByteArray, error: ArchiveException?, most: Long): ByteArray {
+    private fun cutStoredBlock(compressed: ByteArray, error: ArchiveException?, blockStart: Int, most: Long): ByteArray {
         val at = (error as? InflateException)?.takeIf { it.error == InflateError.DATA_DID_NOT_TERMINATE }?.offset ?: return ByteArray(0)
-        if (at < 4 || at >= compressed.size) return ByteArray(0)
+        if (at - blockStart !in 4..5 || at >= compressed.size) return ByteArray(0)
         val from = at.toInt()
-        for (i in from - 4..from - 3) if (compressed[i].toInt() xor compressed[i + 2].toInt() != -1) return ByteArray(0)
+        val length = (compressed[from - 4].toInt() and 0xFF) or ((compressed[from - 3].toInt() and 0xFF) shl 8)
+        if (length <= compressed.size - from) return ByteArray(0)
         return compressed.copyOfRange(from, from + minOf((compressed.size - from).toLong(), most).toInt())
     }
 
@@ -910,6 +938,16 @@ internal object PngDecoder {
     private fun skipChunk(r: ByteReader, chunk: ChunkHeader) {
         r.skip(chunk.length)
         r.skip(4)
+    }
+
+    /** Whether the length and type of an `IEND` chunk stand in [data]. */
+    private fun holdsEndChunk(data: ByteArray): Boolean {
+        for (at in 7 until data.size) {
+            if (data[at] != 'D'.code.toByte() || data[at - 1] != 'N'.code.toByte()) continue
+            if (data[at - 2] != 'E'.code.toByte() || data[at - 3] != 'I'.code.toByte()) continue
+            if ((at - 7..at - 4).all { data[it].toInt() == 0 }) return true
+        }
+        return false
     }
 
     /** Consume the 4-byte chunk CRC and check it against type + data. */

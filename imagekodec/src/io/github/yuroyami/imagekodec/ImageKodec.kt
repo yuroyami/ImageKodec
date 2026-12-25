@@ -208,7 +208,9 @@ public object ImageKodec {
      * WebP loses up to 7 rows above the damage as well, which the missing blocks would change. The rows of a PNG after a
      * chunk with a wrong checksum are drawn as they come, but [PartialImage.isRowReadable] is false for them
      * unless the checksum of all the data is right. The other formats have no checksum, so there a damaged byte
-     * can also give wrong pixels that nothing shows.
+     * can also give wrong pixels that nothing shows. A 32-bit BMP without colour masks does not say whether its
+     * fourth byte is an alpha, and the rows that are there decide it, so a cut one can be opaque where the
+     * whole file is transparent.
      *
      * Of an animation it gives the first frame, as [decode] does. A JPEG comes out as from [decode], which gives its readable part, but with a [PartialImage.damage] of
      * null. The other formats throw for a damaged file, as [decode] does.

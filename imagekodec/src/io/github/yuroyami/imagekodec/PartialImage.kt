@@ -4,8 +4,8 @@ package io.github.yuroyami.imagekodec
  * What [ImageKodec.decodePartial] read of a file that may be damaged.
  *
  * @property bitmap the picture at its full size. Pixels that could not be read are fully transparent.
- * @property damage the first fault in the pixel data, as [ImageKodec.decode] would throw it, or null when
- *   none was found
+ * @property damage the first fault in the pixel data, or null when none was found. For most of them
+ *   [ImageKodec.decode] throws, but it accepts a run-length BMP that stops before its picture is complete, for one.
  */
 public class PartialImage internal constructor(
     public val bitmap: KiteBitmap,

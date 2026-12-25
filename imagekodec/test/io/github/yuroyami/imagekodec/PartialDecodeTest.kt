@@ -256,6 +256,90 @@ class PartialDecodeTest {
         assertTrue(part.bitmap.argb.none { it == 0 }, "the rows after it are drawn")
     }
 
+    private fun assertGoodRows(whole: KiteBitmap, data: ByteArray, label: String): PartialImage? {
+        val part = try { ImageKodec.decodePartial(data) } catch (_: ImageDecodeException) { return null }
+        for (y in 0 until whole.height) if (part.isRowReadable(y)) for (x in 0 until whole.width) {
+            assertEquals(whole[x, y], part.bitmap[x, y], "$label: $x, $y")
+        }
+        if (part.damage == null) assertEquals(whole.height, part.readableRows, label)
+        return part
+    }
+
+    /** A wrong length takes the chunks behind an IDAT in, and a wrong type leaves one out. Either way the data has a break in it. */
+    @Test
+    fun aWrongLengthOrTypeOfAnIdatVouchesForNoWrongRow() {
+        for ((name, png) in listOf(
+            "stored" to ImageKodec.encodePng(picture),
+            "coded" to ImageKodec.encodePng(few),
+            "interlaced" to ImageKodec.encodePng(picture, PngEncodeOptions(interlace = true)),
+        )) {
+            val (at, length) = idat(png)
+            val data = png.copyOfRange(at, at + length)
+            // The data in stored blocks of one row, so that the rows before the damage can be told.
+            val raw = Zlib.decompress(data, 1L shl 20, 0)
+            val row = if (name == "interlaced") 100 else raw.size / h
+            val blocks = (0 until raw.size step row).map { from ->
+                val body = raw.copyOfRange(from, minOf(from + row, raw.size))
+                byteArrayOf(if (from + row >= raw.size) 1 else 0) + le16(body.size) + le16(body.size.inv()) + body
+            }
+            val stream = data.copyOf(2) + blocks.reduce { a, b -> a + b } + data.copyOfRange(data.size - 4, data.size)
+            for ((kind, bytes) in listOf("one block" to data, "blocks" to stream)) for (tail in listOf(0, 9)) {
+                val parts = (0 until bytes.size step bytes.size / 5 + 1).map { bytes.copyOfRange(it, minOf(it + bytes.size / 5 + 1, bytes.size)) }
+                var file = png.copyOf(at - 8)
+                val starts = parts.map { p -> file.size.also { file += pngChunk("IDAT", p) } }
+                file += png.copyOfRange(png.size - 12, png.size) + ByteArray(tail) { 7 }
+                val whole = ImageKodec.decode(file)
+                assertNull(ImageKodec.decodePartial(file).damage)
+                for ((i, start) in starts.withIndex()) for (bit in 0 until 64) {
+                    val label = "$name, $kind, chunk $i, bit $bit, tail $tail"
+                    val part = assertGoodRows(whole, file.copyOf().also { it[start + bit / 8] = (it[start + bit / 8].toInt() xor (1 shl bit % 8)).toByte() }, label)
+                    // The chunks before the damage are whole, and so are the rows that they hold.
+                    if (kind == "blocks" && name != "interlaced" && i > 1) assertTrue(assertNotNull(part, label).readableRows >= h * i / 5 - 2, label)
+                }
+            }
+        }
+    }
+
+    /** A chunk of another kind between two IDATs breaks the format, but no data is missing, and the Adler-32 says so. */
+    @Test
+    fun aChunkBetweenTwoIdatsCostsNothing() {
+        val png = ImageKodec.encodePng(picture)
+        val (at, length) = idat(png)
+        val data = png.copyOfRange(at, at + length)
+        val file = png.copyOf(at - 8) + pngChunk("IDAT", data.copyOf(50)) + pngChunk("tEXt", ByteArray(5) { 65 }) +
+            pngChunk("IDAT", data.copyOfRange(50, data.size)) + png.copyOfRange(png.size - 12, png.size)
+        val part = ImageKodec.decodePartial(file)
+        assertNull(part.damage)
+        assertEquals(h, part.readableRows)
+        assertContentEquals(ImageKodec.decode(file).argb, part.bitmap.argb)
+    }
+
+    /** The empty block of a flush, and pixels that look like the length of a block, are no pixels of the block after them. */
+    @Test
+    fun aFlushedStreamCutAnywhereGivesNoHeaderAsPixels() {
+        val raw = ByteArray(h * (1 + 3 * w)) { if (it % (1 + 3 * w) == 0) 0 else (it * 37 + it / 9).toByte() }
+        // Blocks of 118 bytes, so that the first ends 3 before its row does, and a header would complete the row.
+        // Each ends in FF FF 00, which reads as a length and its complement with the first byte of the next block.
+        val block = 118
+        for (end in block..raw.size step block) byteArrayOf(-1, -1, 0).forEachIndexed { i, b -> if ((end - 3 + i) % (1 + 3 * w) != 0) raw[end - 3 + i] = b }
+        for (flush in listOf(true, false)) {
+            var stream = byteArrayOf(0x78, 1)
+            for (from in 0 until raw.size step block) {
+                val body = raw.copyOfRange(from, minOf(from + block, raw.size))
+                val last = from + block >= raw.size
+                stream += byteArrayOf(if (last) 1 else 0) + le16(body.size) + le16(body.size.inv()) + body
+                if (flush && !last) stream += byteArrayOf(0, 0, 0, -1, -1)
+            }
+            val head = PNG_SIGNATURE + pngHeader(w, h, 8, 2)
+            val end = pngChunk("IEND", ByteArray(0))
+            val whole = ImageKodec.decode(head + pngChunk("IDAT", Zlib.compress(raw)) + end)
+            for (size in 2..stream.size) {
+                val part = assertNotNull(assertGoodRows(whole, head + pngChunk("IDAT", stream.copyOf(size)) + end, "flush $flush, cut to $size"))
+                for (i in whole.argb.indices) if (part.bitmap.argb[i] != 0) assertEquals(whole.argb[i], part.bitmap.argb[i], "flush $flush, cut to $size: pixel $i")
+            }
+        }
+    }
+
     @Test
     fun aColourOutsideThePaletteIsAHole() {
         // An index of 5 in a table of 4 colours, at 7, 11.

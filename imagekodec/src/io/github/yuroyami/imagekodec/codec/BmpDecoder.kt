@@ -347,7 +347,8 @@ internal object BmpDecoder {
 
         // Only the reserved byte of legacy BI_RGB admits this compatibility guess.
         if (inferredAlpha && alphaSeen == 0) {
-            // The rows that are not there stay transparent.
+            // The rows that are not there stay transparent. They could have held an alpha other than 0, so a
+            // cut file whose rows so far have none comes out opaque where the whole one is transparent.
             val from = if (topDown) 0 else (height - there) * width
             for (j in from until from + there * width) argb[j] = argb[j] or (0xFF shl 24)
         }
