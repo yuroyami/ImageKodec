@@ -97,7 +97,46 @@ internal fun prefixWebp(lengths: IntArray, duplicateSimple: Boolean = false): By
     return losslessWebp(payload)
 }
 
+/** 16 by 1 pixels whose green is 0 to 15, coded with a prefix code of each length: n ones and a zero for n, 15 ones for 15. */
+internal fun longCodeWebp(): ByteArray {
+    val bits = ArrayList<Int>()
+    fun put(value: Int, count: Int) { repeat(count) { bits.add((value ushr it) and 1) } }
+    fun code(value: Int, count: Int) { for (k in count - 1 downTo 0) put(value ushr k, 1) }
+    put(0x2f, 8); put(15, 14); put(0, 14); put(0, 1); put(0, 3) // 16 x 1, opaque
+    put(0, 1); put(0, 1); put(0, 1) // no transforms, cache or meta image
+    put(0, 1); put(15, 4) // normal code, all 19 code-length code lengths
+    // In the order 17, 18, 0, 1, 2, 3, 4, 5, 16, 6 to 15: length 1 has code 000, and length n of 2 to 15 has code n in four bits.
+    for (length in intArrayOf(0, 0, 0, 3, 4, 4, 4, 4, 0, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4)) put(length, 3)
+    put(1, 1); put(1, 3); put(14, 4) // 16 symbols have a length
+    code(0, 3)
+    for (length in 2..15) code(length, 4)
+    code(15, 4)
+    // One symbol each: red 0, blue 0, alpha 255, distance 0.
+    for (symbol in intArrayOf(0, 0, 255, 0)) {
+        put(1, 1); put(0, 1); put(if (symbol < 2) 0 else 1, 1)
+        put(symbol, if (symbol < 2) 1 else 8)
+    }
+    for (n in 0..15) { code((1 shl n) - 1, n); if (n < 15) put(0, 1) }
+    val payload = ByteArray((bits.size + 7) / 8)
+    for (i in bits.indices) payload[i / 8] = (payload[i / 8].toInt() or (bits[i] shl (i % 8))).toByte()
+    return losslessWebp(payload)
+}
+
 class WebpPrefixTest {
+    /** The decoder looks codes of up to 8 bits up in a table and walks the longer ones (#312). */
+    @Test
+    fun aCodeOfEveryLengthDecodes() {
+        val file = longCodeWebp()
+        assertContentEquals(IntArray(16) { argb(255, 0, it, 0) }, ImageKodec.decode(file).argb)
+        val size = (0..3).sumOf { (file[16 + it].toInt() and 255) shl (it * 8) }
+        for (length in 6 until size) {
+            val error = assertFailsWith<ImageDecodeException>("$length of $size bytes") {
+                ImageKodec.decode(losslessWebp(file.copyOfRange(20, 20 + length)))
+            }
+            assertTrue("bitstream ends early" in error.message.orEmpty(), error.message.orEmpty())
+        }
+    }
+
     @Test
     fun uniformHistogramMatchesLibwebp() {
         val bitmap = ImageKodec.decode(hex(WEBP_UNIFORM_HISTOGRAM))

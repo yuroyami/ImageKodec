@@ -252,6 +252,10 @@ internal object Vp8lDecoder {
         var x = 0
         var y = 0
 
+        // The group changes where a pixel starts a tile or a row, and anywhere a copy ends.
+        val tileMask = if (metaImage != null) (1 shl metaBits) - 1 else -1
+        var jumped = false
+
         fun groupAt(px: Int, py: Int): Group {
             val meta = metaImage ?: return groups[0]
             val idx = meta[(py shr metaBits) * metaWidth + (px shr metaBits)]
@@ -261,9 +265,10 @@ internal object Vp8lDecoder {
 
         var group = groupAt(0, 0)
         while (at < out.size) {
-            // A back reference can land anywhere, so the tile lookup is redone per
-            // pixel rather than only on tile boundaries.
-            if (metaImage != null) group = groupAt(x, y)
+            if (jumped || x and tileMask == 0) {
+                group = groupAt(x, y)
+                jumped = false
+            }
 
             val code = group.green.decode(br)
             when {
@@ -293,6 +298,7 @@ internal object Vp8lDecoder {
                     }
                     x = at % width
                     y = at / width
+                    jumped = true
                 }
                 else -> {
                     // Colour cache hit.
@@ -343,9 +349,8 @@ internal object Vp8lDecoder {
             if (count == 2) symbols[1] = br.read(8)
             for (s in symbols) if (s >= alphabetSize) err("symbol $s outside a $alphabetSize alphabet")
             val lengths = IntArray(alphabetSize)
-            for (s in symbols) lengths[s] = if (count == 1) 0 else 1
-            // A one-symbol code consumes no bits at all.
-            return if (count == 1) Huffman.constant(symbols[0]) else Huffman(lengths)
+            for (s in symbols) lengths[s] = 1
+            return Huffman(lengths)
         }
 
         // Normal code: the code lengths are themselves prefix-coded.
@@ -389,54 +394,84 @@ internal object Vp8lDecoder {
     }
 
     /**
-     * Canonical prefix decoder in the DEFLATE style: bits arrive most-significant
-     * first within each code, so walking one bit at a time over the per-length
-     * counts is enough, with no table to build or bound.
+     * Canonical prefix decoder in the DEFLATE style: bits arrive most-significant first within each
+     * code. A table of the next [TABLE_BITS] bits, fewer when the longest code is shorter, gives
+     * the symbols of the short codes, which are most of what a photograph holds (#312). A longer
+     * code is found by a walk over the per-length counts.
      */
-    private class Huffman private constructor(
-        private val counts: IntArray,
-        private val symbols: IntArray,
-        val single: Int,
-    ) {
-        constructor(lengths: IntArray) : this(
-            counts = IntArray(MAX_ALLOWED_CODE_LENGTH + 1).also { c ->
-                for (l in lengths) {
-                    if (l !in 0..MAX_ALLOWED_CODE_LENGTH) err("code length $l out of range")
-                    c[l]++
-                }
-                c[0] = 0
-            },
-            symbols = IntArray(lengths.size),
-            single = if (lengths.count { it != 0 } == 1) lengths.indexOfFirst { it != 0 } else -1,
-        ) {
-            // VP8L section 6.2.1: a single leaf consumes no bits even when its
-            // length is explicitly encoded. Every other tree must be full.
-            if (counts.sum() == 0) err("empty prefix code")
-            if (single < 0) {
+    private class Huffman(lengths: IntArray) {
+        private val counts = IntArray(MAX_ALLOWED_CODE_LENGTH + 1)
+
+        /** The symbols with a code, sorted by (length, symbol), the canonical order. */
+        private val symbols: IntArray
+
+        /** The only symbol of a code of one leaf, which reads no bits even when it has a length (VP8L section 6.2.1), else -1. */
+        val single: Int
+
+        /** For each value of the next bits, the symbol above its length in 4 bits, or 0 for a longer code. */
+        private val table: IntArray
+        private val tableMask: Int
+
+        init {
+            for (l in lengths) {
+                if (l !in 0..MAX_ALLOWED_CODE_LENGTH) err("code length $l out of range")
+                counts[l]++
+            }
+            counts[0] = 0
+            val used = counts.sum()
+            if (used == 0) err("empty prefix code")
+            symbols = IntArray(used)
+            val offsets = IntArray(MAX_ALLOWED_CODE_LENGTH + 2)
+            for (l in 1..MAX_ALLOWED_CODE_LENGTH) offsets[l + 1] = offsets[l] + counts[l]
+            for (s in lengths.indices) if (lengths[s] != 0) symbols[offsets[lengths[s]]++] = s
+            single = if (used == 1) symbols[0] else -1
+
+            var longest = 0
+            if (used > 1) {
+                // Every other tree must be full.
                 var available = 1
                 for (length in 1..MAX_ALLOWED_CODE_LENGTH) {
                     available = (available shl 1) - counts[length]
                     if (available < 0) err("oversubscribed prefix code")
+                    if (counts[length] > 0) longest = length
                 }
                 if (available != 0) err("incomplete prefix code")
             }
-            // Sort symbols by (length, symbol) so the canonical order matches.
-            val offsets = IntArray(MAX_ALLOWED_CODE_LENGTH + 2)
-            for (l in 1..MAX_ALLOWED_CODE_LENGTH) offsets[l + 1] = offsets[l] + counts[l]
-            for (s in lengths.indices) {
-                if (lengths[s] != 0) symbols[offsets[lengths[s]]++] = s
+            val bits = minOf(longest, TABLE_BITS)
+            table = IntArray(if (longest == 0) 0 else 1 shl bits)
+            tableMask = table.size - 1
+            var code = 0
+            var index = 0
+            for (length in 1..bits) {
+                repeat(counts[length]) {
+                    var reversed = 0
+                    for (k in 0 until length) reversed = reversed or (((code ushr k) and 1) shl (length - 1 - k))
+                    val entry = (symbols[index++] shl 4) or length
+                    for (at in reversed until table.size step (1 shl length)) table[at] = entry
+                    code++
+                }
+                code = code shl 1
             }
         }
 
         fun decode(br: BitReader): Int {
             if (single >= 0) return single
+            val next = br.peekCode()
+            val entry = table[next and tableMask]
+            if (entry != 0) {
+                br.skip(entry and 15)
+                return entry ushr 4
+            }
             var code = 0
             var first = 0
             var index = 0
             for (len in 1..MAX_ALLOWED_CODE_LENGTH) {
-                code = code or br.read(1)
+                code = code or ((next ushr (len - 1)) and 1)
                 val count = counts[len]
-                if (code - first < count) return symbols[index + code - first]
+                if (code - first < count) {
+                    br.skip(len)
+                    return symbols[index + code - first]
+                }
                 index += count
                 first = (first + count) shl 1
                 code = code shl 1
@@ -445,8 +480,7 @@ internal object Vp8lDecoder {
         }
 
         companion object {
-            /** A code with a single symbol reads no bits at all. */
-            fun constant(symbol: Int) = Huffman(IntArray(MAX_ALLOWED_CODE_LENGTH + 1), IntArray(0), symbol)
+            const val TABLE_BITS = 8
         }
     }
 
@@ -630,8 +664,8 @@ internal object Vp8lDecoder {
     /**
      * LSB-first bit reader. VP8L, like DEFLATE, fills each byte from bit 0 upward
      * and stores prefix codes most-significant-bit first inside that stream.
-     * Bytes are loaded only when required, so reaching the end while filling
-     * a read is truncation, even if zero bits would form a valid prefix code.
+     * A look ahead sees zeros past the end, but taking one of them is truncation,
+     * even if zero bits form a valid prefix code.
      */
     private class BitReader(private val data: ByteArray, offset: Int, length: Int) {
         private val end: Int
@@ -647,19 +681,30 @@ internal object Vp8lDecoder {
 
         fun remainingBits(): Long = (end - pos).toLong() * 8 + bits
 
-        fun read(n: Int): Int {
-            if (n == 0) return 0
-            while (bits < n) {
-                if (pos >= end) err("bitstream ends early at byte $pos")
-                val b = data[pos].toLong() and 0xFF
-                pos++
-                buf = buf or (b shl bits)
+        private fun fill() {
+            while (bits <= 56 && pos < end) {
+                buf = buf or ((data[pos++].toLong() and 0xFF) shl bits)
                 bits += 8
             }
+        }
+
+        fun read(n: Int): Int {
+            if (bits < n) fill()
             val v = (buf and ((1L shl n) - 1)).toInt()
+            skip(n)
+            return v
+        }
+
+        /** At least the next [MAX_ALLOWED_CODE_LENGTH] bits, without taking them. */
+        fun peekCode(): Int {
+            if (bits < MAX_ALLOWED_CODE_LENGTH) fill()
+            return buf.toInt()
+        }
+
+        fun skip(n: Int) {
+            if (n > bits) err("bitstream ends early at byte $pos")
             buf = buf ushr n
             bits -= n
-            return v
         }
     }
 }

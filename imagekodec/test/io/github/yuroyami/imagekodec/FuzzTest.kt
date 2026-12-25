@@ -99,6 +99,7 @@ class FuzzTest {
         "webp-constant-extended" to constantExtendedWebp(8, 8, listOf(-1), false),
         "png-bilevel" to packedBlankPng(16, 8, 1),
         "tiff-bilevel-deflate" to faxTiff(Zlib.compress(ByteArray(8)), 8, width = 8, height = 8),
+        "webp-long-codes" to longCodeWebp(),
         "webp-normal-prefix" to prefixWebp(intArrayOf(1, 1)),
         "webp-animation" to hex(WEBP_ANIMATION),
         "webp-partial-animation" to Base64.decode(PARTIAL_WEBP_ANIMATION),

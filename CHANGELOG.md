@@ -127,6 +127,8 @@ reviewable in the diff.
 - `encodeWebp` writes a lossless WebP of a photo in about a quarter of the time, and a photo of 12
   megapixels fits a heap of 512 MB. `WebpEncodeOptions.effort` now applies to lossless files too, and
   the cancellation check runs between tiles and rows (#294).
+- A lossless WebP decodes in about three quarters of the time, since its prefix codes are looked up in
+  a table (#312).
 
 ### Fixed
 
