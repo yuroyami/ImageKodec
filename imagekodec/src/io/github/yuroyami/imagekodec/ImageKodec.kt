@@ -2047,9 +2047,10 @@ public object ImageKodec {
         val format = detect(data)
         // A deep still in a format that can animate converts as decode converts it, at its own
         // precision, so the two give the same pixels: narrowed first, a steep curve crushes the
-        // tones that only the low byte holds (#113).
+        // tones that only the low byte holds (#113). PNG converts its frames that way itself, and an
+        // APNG of one frame has a delay, a play count and maybe a default image that is no frame.
         val deepStill = colorTarget is ColorTarget.Srgb &&
-            (format == ImageFormat.PNG || format == ImageFormat.AVIF || format == ImageFormat.HEIC || format == ImageFormat.JXL) &&
+            (format == ImageFormat.AVIF || format == ImageFormat.HEIC || format == ImageFormat.JXL) &&
             probeOrNull(data)?.let { it.frameCount == 1 && it.bitDepth > 8 } == true
         if (deepStill || format !in FRAME_BY_FRAME) {
             // A still converts as decode converts it, CMYK ink included.

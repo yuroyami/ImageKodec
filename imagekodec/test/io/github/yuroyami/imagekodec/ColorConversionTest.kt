@@ -499,6 +499,38 @@ class ColorConversionTest {
         }
     }
 
+    /** An APNG of one frame keeps its frame, delay and play count when it converts, also with a default image of its own. */
+    @Test
+    fun aDeepApngOfOneFrameConvertsItsFrame() {
+        val pq = PngColorFiles.cicp(9, 16)
+        val turned = IntArray(saturated.size) { 65535 - saturated[it] }
+        fun rows(rgb: IntArray): ByteArray {
+            val raw = ByteArray(64 * (1 + 64 * 6))
+            for (i in rgb.indices) {
+                val at = i / 192 * 385 + 1 + i % 192 * 2
+                raw[at] = (rgb[i] ushr 8).toByte()
+                raw[at + 1] = rgb[i].toByte()
+            }
+            return Zlib.compress(raw)
+        }
+        // A delay of 25/100 s, played three times.
+        val control = pngChunk("fcTL", beBytes(0) + beBytes(64) + beBytes(64) + ByteArray(8) + byteArrayOf(0, 25, 0, 100, 0, 0))
+        val head = PNG_SIGNATURE + pngHeader(64, 64, 16, 2) + pq + pngChunk("acTL", beBytes(1) + beBytes(3))
+        val end = pngChunk("IEND", ByteArray(0))
+        fun still(rgb: IntArray) = ImageKodec.decode(PngColorFiles.png(64, 64, 3, 16, rgb, pq), colorTarget = ColorTarget.Srgb())
+        for ((name, data) in listOf(
+            "the default image is the frame" to head + control + pngChunk("IDAT", rows(turned)) + end,
+            "a default image apart" to head + pngChunk("IDAT", rows(saturated)) + control + pngChunk("fdAT", beBytes(1) + rows(turned)) + end,
+        )) {
+            assertFramesConvertAsStills(name, data, listOf(still(turned)))
+            val plain = ImageKodec.decodeAnimation(data)
+            val converted = ImageKodec.decodeAnimation(data, colorTarget = ColorTarget.Srgb())
+            assertEquals(3, converted.loopCount, name)
+            assertEquals(plain.loopCount, converted.loopCount, name)
+            assertEquals(250 to 25, converted.frames[0].let { it.delayMillis to it.delayRawCentiseconds }, name)
+        }
+    }
+
     @Test
     fun theFramesOfADeepAvifSequenceConvertBeforeTheyNarrow() {
         val wide = KiteBitmap16(64, 64, 3, ShortArray(saturated.size) { saturated[it].toShort() })
