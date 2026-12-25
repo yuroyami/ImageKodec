@@ -142,6 +142,8 @@ reviewable in the diff.
 - `encodeJpeg` with `JpegGrayscale.Auto`, `encodeJxr`, `encodeAvif` and `encodeHeic` write a gray picture with an
   RGB ICC profile in three channels, so that readers apply the profile. Before, the file had one channel beside a
   profile of three. `encodePng16` does so too, where it refused such a picture.
+- `encodePng16` writes equal red, green and blue beside a gray ICC profile as gray, as `decode16` gives a gray AVIF,
+  HEIC or JPEG, where it refused them.
 - Files that nest one structure in itself thousands of times no longer end `probe`, `decode` or `readMetadata` in
   a stack overflow, which stops a whole Wasm or native program: `jp2h` boxes inside the `jp2h` box of a JP2, and
   HEIF files inside the `jpeg` items of others. A `jpeg` item that holds no JPEG is an `ImageDecodeException`.

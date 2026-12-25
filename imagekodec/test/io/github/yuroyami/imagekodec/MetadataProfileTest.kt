@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -130,6 +131,39 @@ class MetadataProfileTest {
             val got = ImageKodec.decode(data, colorTarget = ColorTarget.Srgb()).argb[64] and 0xFF
             assertTrue(got in if (name in lossy) 131..143 else 136..138, "$name: $got")
         }
+    }
+
+    /** `decode16` gives a gray AVIF or JPEG as equal red, green and blue, which go into a gray PNG beside the gray profile. */
+    @Test
+    fun equalChannelsWithAGrayProfileMakeAGrayPng() {
+        fun check(name: String, file: ByteArray) {
+            val metadata = ImageKodec.readMetadata(file)
+            assertContentEquals(gray, metadata.icc, name)
+            for (from in listOf(ImageKodec.decode16(file), ImageKodec.decode16(file).inColour())) {
+                val label = "$name of ${from.channels} channels"
+                val png = ImageKodec.encodePng16(from, PngEncodeOptions(), metadata)
+                assertContentEquals(gray, ImageKodec.readMetadata(png).icc, label)
+                val back = ImageKodec.decode16(png)
+                assertEquals(if (from.hasAlpha) 2 else 1, back.channels, label)
+                assertContentEquals(from.inColour().samples, back.inColour().samples, label)
+            }
+        }
+        val m = ImageMetadata(icc = gray)
+        for ((picture, b) in listOf("ramp" to ramp, "ramp with alpha" to clearRamp)) {
+            check("AVIF $picture", ImageKodec.encodeAvif(b, HeifEncodeOptions(lossless = true), m))
+            check("16-bit AVIF $picture", ImageKodec.encodeAvif16(wide(b), HeifEncodeOptions(lossless = true), m))
+            check("PNG $picture", ImageKodec.encodePng(b, PngEncodeOptions(), m))
+        }
+        check("JPEG", ImageKodec.encodeJpeg(ramp, 95, m))
+        assertFailsWith<IllegalArgumentException> { ImageKodec.encodePng16(wide(colour), PngEncodeOptions(), m) }
+    }
+
+    /** The same samples with gray repeated as red, green and blue. */
+    private fun KiteBitmap16.inColour(): KiteBitmap16 {
+        if (channels > 2) return this
+        val from = channels
+        val to = from + 2
+        return KiteBitmap16(width, height, to, ShortArray(width * height * to) { samples[it / to * from + if (from == 2 && it % to == 3) 1 else 0] })
     }
 
     /** CMYK ink keeps its CMYK profile, and loses one of another space. */

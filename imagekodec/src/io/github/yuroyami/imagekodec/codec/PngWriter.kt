@@ -358,9 +358,9 @@ internal object PngWriter {
     /**
      * The layouts that hold the survey's pictures exactly: the one [options] fixes, or for
      * [PngColorType.Auto] every type that does. With [sixteenChannels] of a 16-bit picture, Auto
-     * keeps to the types that [PngDecoder.decode16] reads back to that many channels, or to those of
-     * a picture in colour when the profile of a gray one is of RGB. [icc] is the
-     * colour space of the ICC profile, which must agree with gray or colour (PNG, Third Edition, 11.3.2.3).
+     * keeps to the types that [PngDecoder.decode16] reads back to that many channels, or to those
+     * the profile describes: colour for gray samples with an RGB one, gray for equal red, green and
+     * blue with a gray one. [icc] is the colour space of the ICC profile, which must agree with gray or colour (PNG, Third Edition, 11.3.2.3).
      */
     private fun layouts(survey: Survey, options: PngEncodeOptions, sixteenChannels: Int, forceTrns: Boolean, icc: String?): List<Layout> {
         fun iccAllows(type: PngColorType): Boolean = when (icc) {
@@ -373,7 +373,12 @@ internal object PngWriter {
             val fit = fit(options.colorType, options.bitDepth, survey, forceTrns)
             return listOf(fit.layout ?: throw IllegalArgumentException("PngColorType.${options.colorType} cannot hold this picture exactly: ${fit.reason}"))
         }
-        val types = when (if (icc == "RGB " && sixteenChannels in 1..2) sixteenChannels + 2 else sixteenChannels) {
+        val channels = when {
+            icc == "RGB " && sixteenChannels in 1..2 -> sixteenChannels + 2
+            icc == "GRAY" && sixteenChannels > 2 -> sixteenChannels - 2
+            else -> sixteenChannels
+        }
+        val types = when (channels) {
             0 -> PngColorType.entries.filter { it != PngColorType.Auto }
             1 -> listOf(PngColorType.Gray)
             2 -> if (survey.opaque) listOf(PngColorType.GrayAlpha) else listOf(PngColorType.Gray, PngColorType.GrayAlpha)

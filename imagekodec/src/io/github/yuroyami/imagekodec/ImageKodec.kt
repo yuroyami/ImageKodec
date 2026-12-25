@@ -955,7 +955,8 @@ public object ImageKodec {
      * colour key in place of an alpha channel where the alpha allows it. A fixed type is written
      * as asked, and [decode16] then gives the channels that type has: a gray type gives one
      * channel, or two with a colour key, and a palette three, or four with `tRNS`. An RGB profile in
-     * [metadata] makes Auto write gray samples in a colour type, so they come back as RGB.
+     * [metadata] makes Auto write gray samples in a colour type, so they come back as RGB, and a gray
+     * profile makes it write equal red, green and blue in a gray type, so they come back as gray.
      *
      * @throws IllegalArgumentException as [encodePng] with options does
      */
@@ -1563,8 +1564,9 @@ public object ImageKodec {
      * tiles, spatial or frequency order, and planar or interleaved alpha. The ICC profile, XMP
      * packet and EXIF block of [metadata] go into the file's directory, the EXIF orientation as
      * its Transformation tag; a [ImageMetadata.gainMap] is left out. With an RGB profile a gray
-     * bitmap is written as RGB. [cancellationCheck] runs
-     * before each row of macroblocks of each codestream and may throw to stop the encode.
+     * bitmap is written as RGB. JPEG XR has no pixel format for gray with alpha, so such a bitmap
+     * loses a gray profile, and with it the colours the profile gave. [cancellationCheck] runs before
+     * each row of macroblocks of each codestream and may throw to stop the encode.
      *
      * @throws IllegalArgumentException if [bitmap] has more than 2^28 pixels, or [options] asks
      *   for tiles the image does not have
@@ -1580,7 +1582,8 @@ public object ImageKodec {
     /**
      * [encodeJxr] for 16-bit samples: 16bppGray, 48bppRGB or 64bppRGBA, as [bitmap] has one,
      * three or four channels; gray with alpha goes as 64bppRGBA. Chroma stays 4:4:4. An RGB
-     * profile makes gray 48bppRGB, and a gray one makes gray of three equal channels.
+     * profile makes gray 48bppRGB, and a gray one makes gray of three equal channels. Gray
+     * with alpha loses a gray profile, as in [encodeJxr].
      *
      * @throws IllegalArgumentException as [encodeJxr] does
      */

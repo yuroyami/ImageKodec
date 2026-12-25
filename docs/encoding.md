@@ -147,7 +147,8 @@ val ink = ImageKodec.encodeJxrCmyk(width, height, cmyk, JxrEncodeOptions(lossles
 
 - The pixel format follows the bitmap: 8bppGray when every pixel is gray and opaque, 24bppBGR when
   it is opaque, 32bppBGRA with alpha; `encodeJxr16` writes 16bppGray, 48bppRGB or 64bppRGBA, and gray
-  with alpha as 64bppRGBA. Colour goes through the reversible colour transform of T.832 to YUV.
+  with alpha as 64bppRGBA. JPEG XR has no pixel format for gray with alpha, so such a bitmap loses a gray
+  profile, and with it the colours the profile gave. Colour goes through the reversible colour transform of T.832 to YUV.
 - `quality` (0 to 100, default 90) means what `JxrEncApp -q` means at the quality divided by 100: on the
   six photo scenes of the tests, both score the same in SSIMULACRA 2 at each quality from 10 to 90,
   within half a point. Like `JxrEncApp`, it codes 4:4:4 with one level of overlap filtering from 50
@@ -288,7 +289,7 @@ val apng = ImageKodec.encodePng(animation, PngEncodeOptions(effort = 3))
 
 - `PngColorType.Auto`, the default, takes the smallest type that holds the pixels exactly: gray at 1, 2, 4, 8 or 16 bits, a palette of up to 256 colours with their alpha in `tRNS`, RGB, or gray or RGB with an alpha channel. Gray and RGB take a `tRNS` colour key in place of an alpha channel when every transparent pixel is one colour that no opaque pixel has.
 - A fixed `colorType`, and a `bitDepth` with it, is written as asked. Every choice is lossless, so a type or depth that cannot hold the pixels throws `IllegalArgumentException` and names why: a colour pixel for gray, more than 256 colours for a palette, partial alpha for a colour key, a sample that needs more bits.
-- `encodePng16` takes a `KiteBitmap16` of 1 to 4 channels. With Auto, `decode16` gives back the same channels and samples: 8 bits where every sample is an 8-bit value widened (`v * 257`), fewer for such gray, and a palette or a colour key where they fit. A fixed type gives the channels it has: a gray file reads back as one channel, or two with a colour key.
+- `encodePng16` takes a `KiteBitmap16` of 1 to 4 channels. With Auto, `decode16` gives back the same channels and samples: 8 bits where every sample is an 8-bit value widened (`v * 257`), fewer for such gray, and a palette or a colour key where they fit. With a gray ICC profile, equal red, green and blue are written as gray, and with an RGB one gray is written as RGB. A fixed type gives the channels it has: a gray file reads back as one channel, or two with a colour key.
 - `interlace = true` writes Adam7 (PNG, Third Edition, 8.2), which a browser draws coarse first. The file is usually a little larger.
 - An ICC profile in the metadata keeps Auto to the profile's colour space, gray or colour, as the specification asks; a fixed type that disagrees with it throws.
 - `effort` runs from 1 to 3 and sets the search for the smallest file; the output is the same on every platform at every effort:
