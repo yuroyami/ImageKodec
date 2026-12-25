@@ -27,9 +27,12 @@ which supplies DEFLATE, zlib, LZW, PackBits, Zstandard and LZMA.
 
 ```kotlin
 commonMain.dependencies {
-    implementation("io.github.yuroyami:imagekodec:0.5.0")
+    implementation("io.github.yuroyami:imagekodec:0.6.0")
 }
 ```
+
+The library comes as a Kotlin Archive (KAR), which needs Gradle with Kotlin 2.5.0 or later, or the Kotlin
+Toolchain 0.15.0 or later.
 
 HEIC needs the `imagekodec-heic` module as well; read [HEIC](heic.md) before you add it.
 

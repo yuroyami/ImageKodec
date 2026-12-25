@@ -281,6 +281,18 @@ New public API must be able to grow without breaking a compiled caller (#237):
   twin in `src@apple/.../ImageKodecApple.kt` that takes a `CancellationSignal` in its place, because a Swift
   closure cannot throw a Kotlin exception (#238).
 
+## Releasing
+
+`.github/workflows/publish.yml` publishes the four libraries to Maven Central when a GitHub release is published. The
+release tag must name the version in `library.module-template.yaml`, for example `v0.6.0`, and CI must have passed on
+the commit. Started by hand, the workflow is a dry run: it does every step except the upload.
+
+The libraries go out as Kotlin Archives (KAR): one file holds the JS, Wasm and native code of a library. The Kotlin
+Toolchain cannot write that format, so the plugin [kar-publish](https://github.com/yuroyami/kar-publish) does it.
+`build-plugins/kar-publish` is a copy of its release v0.1.0. Do not edit the copy. `scripts/central-zip.sh` packs and
+signs each library and merges the four zips into one, and `scripts/check-central-zip.py` checks that no file and no
+platform is missing.
+
 ## Licensing
 
 ImageKodec is Apache-2.0 and uses permissively licensed references only. If you

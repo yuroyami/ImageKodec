@@ -34,7 +34,7 @@ for Compose and Coil come as three optional modules.
 
 ```kotlin
 commonMain.dependencies {
-    implementation("io.github.yuroyami:imagekodec:0.5.0")
+    implementation("io.github.yuroyami:imagekodec:0.6.0")
 }
 ```
 
@@ -42,15 +42,18 @@ A project on the Kotlin Toolchain lists the same coordinates in its `module.yaml
 
 ```yaml
 dependencies:
-  - io.github.yuroyami:imagekodec:0.5.0
+  - io.github.yuroyami:imagekodec:0.6.0
 ```
+
+The library comes as a Kotlin Archive (KAR), which needs Gradle with Kotlin 2.5.0 or later, or the Kotlin
+Toolchain 0.15.0 or later. A plain JVM project can depend on `imagekodec-jvm` with any version.
 
 Three optional modules have the same version:
 
 ```kotlin
-implementation("io.github.yuroyami:imagekodec-heic:0.5.0")      // HEIC, on every target of the core
-implementation("io.github.yuroyami:imagekodec-compose:0.5.0")   // the KiteImage composable
-implementation("io.github.yuroyami:imagekodec-coil:0.5.0")      // the Coil 3 decoder
+implementation("io.github.yuroyami:imagekodec-heic:0.6.0")      // HEIC, on every target of the core
+implementation("io.github.yuroyami:imagekodec-compose:0.6.0")   // the KiteImage composable
+implementation("io.github.yuroyami:imagekodec-coil:0.6.0")      // the Coil 3 decoder
 ```
 
 HEIC also needs one call at startup, `ImageKodecHeic.install()`. HEVC is covered by patents, so read

@@ -12,7 +12,13 @@ reviewable in the diff.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
 Compile again everything that calls ImageKodec.
+
+The JS, Wasm and native code of each library is now one Kotlin Archive (KAR). ImageKodec needs Gradle with Kotlin 2.5.0
+or later, or the Kotlin Toolchain 0.15.0 or later. Depend on `imagekodec`: the artifacts of single platforms, such as
+`imagekodec-iosarm64`, are gone. The `-jvm` and `-android` artifacts stay.
 
 ### Added
 
@@ -114,10 +120,7 @@ Compile again everything that calls ImageKodec.
 - `decodeAnimation` converts the colour and turns each frame as it decodes, so it no longer holds a
   second set of frames for a moment (#199).
 
-- The build moves to the Kotlin Toolchain 0.15.0. The Wasm artifacts are `<artifact>-wasm-js`
-  and `<artifact>-wasm-wasi` again, instead of `<artifact>-wasmjs` and `<artifact>-wasmwasi`.
-  Gradle consumers find them through the module metadata. Only a direct dependency on the old
-  artifact ID breaks.
+- The build moves to the Kotlin Toolchain 0.15.0.
 - `imagekodec-coil` depends on Coil 3.7.0, up from 3.6.3. `imagekodec-compose` and `imagekodec-coil`
   depend on KiteCanvas 0.4.0, up from 0.1.0.
 - **Breaking:** `KiteAnimationImage` is a sealed class, and an animated result of `KiteImageDecoder` is
@@ -180,6 +183,7 @@ Compile again everything that calls ImageKodec.
 
 ### Fixed
 
+- A damaged Zstandard strip of a TIFF gives an `ImageDecodeException` in place of an `IndexOutOfBoundsException`.
 - A still decode of a JPEG XL file counts the frames that a viewer does not show, and a frame that is blended counts
   the whole image. Past the work limit, `decode` throws `ImageTooLargeException` and `probe` gives
   `isDecodable = false`. Before, a small file could keep `decode` busy for a very long time.
