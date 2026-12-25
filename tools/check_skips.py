@@ -25,7 +25,7 @@ def main():
             skipped = case.find("skipped")
             name = f"{case.get('classname').rsplit('.', 1)[-1]}.{case.get('name')}"
             if skipped is not None and name not in expected:
-                reason = (skipped.text or skipped.get("message") or "no reason").strip().splitlines()[0]
+                reason = next(iter((skipped.text or skipped.get("message") or "").strip().splitlines()), "no reason")
                 unexpected.append(f"{name} skipped: {reason}")
     # Reports that moved or changed their form would otherwise pass as a run without skips.
     if ran == 0:
