@@ -107,7 +107,9 @@ follow the size of the input take the bytes `probe` was given as the whole file,
 64 KB of a larger one: from there on only the absolute ceiling is left. For JPEG 2000 it checks the main and
 tile-part headers with the coding and quantization readers of the decoder, and it skips packet
 bytes by their declared lengths. A corrupt packet payload can therefore still probe as decodable
-and fail during the decode.
+and fail during the decode. For a GIF it also checks the size of the first frame, and for a TIFF that of the
+tiles. It does not look at the size of a JPEG XL frame, which has its own header and can pass the ceiling
+where the image does not.
 
 ## TIFF
 

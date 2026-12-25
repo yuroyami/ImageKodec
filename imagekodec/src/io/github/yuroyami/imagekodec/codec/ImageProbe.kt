@@ -247,6 +247,7 @@ internal object ImageProbe {
         var frames = 0
         var loops = 1L
         var alpha = false
+        var firstFrame: String? = null
 
         // The part of the screen that is clear before the next frame: all of it at first, later what a
         // disposal cleared. A frame that leaves some of it uncovered, or draws over it with a
@@ -271,6 +272,8 @@ internal object ImageProbe {
                             screen = GifArea(0, 0, width, height)
                             clear = screen
                         }
+                        // A later frame that is refused still leaves a decode of the first one.
+                        if (frames == 0) firstFrame = GifDecoder.frameRefusal(right - left, bottom - top, data.size)
                         val frame = GifArea(left, top, right, bottom).within(screen)
                         if (!clear.isEmpty && (transparentIndex || !frame.covers(clear))) alpha = true
                         clear = when (disposal) {
@@ -313,7 +316,7 @@ internal object ImageProbe {
         }
 
         if (width == 0 || height == 0) throw ImageDecodeException("GIF: zero dimension ${width}x$height")
-        val reason = Budget.refusal("GIF", width, height, data.size)
+        val reason = Budget.refusal("GIF", width, height, data.size) ?: firstFrame
 
         return ImageInfo(
             format = ImageFormat.GIF,
@@ -472,6 +475,9 @@ internal object ImageProbe {
         var subsampled = true
         var jpegProc = 1
         var predictor = 1
+        var tiled = false
+        var tileWidth = 0
+        var tileLength = 0
         var inkSet = 1
         var inks = 4
         var sampleFormats: IntArray? = null
@@ -485,10 +491,10 @@ internal object ImageProbe {
             if (at > data.size - r.entryBytes) break
             val tag = u16(at)
             val type = u16(at + 2)
-            val n = offset(at + 4)
+            // A count past an Int belongs to a field that no read here takes, or refuses.
+            val n = r.offset(at + 4).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             val slot = at + 4 + r.slot
-            // BYTE, SHORT and LONG scalars sit inline; arrays point elsewhere. We
-            // only read scalars plus the first element of BitsPerSample.
+            // BYTE, SHORT and LONG scalars sit inline; arrays point elsewhere.
             fun scalar(): Int = when (type) {
                 1 -> data[slot].toInt() and 0xFF
                 3 -> u16(slot)
@@ -497,29 +503,38 @@ internal object ImageProbe {
                 else -> 0
             }
             // A count of exactly one is the only shape where the value is both
-            // certainly inline and certainly the one TiffDecoder reads, so the
-            // feature checks below never guess.
+            // certainly inline and certainly the one TiffDecoder reads. The fields it
+            // reads for some pages alone are taken this way, and never refused here.
             fun single(): Int? = if (n == 1 && (type == 1 || type == 3 || type == 4 || (type == 16 && r.big))) scalar() else null
-            // The first element of a BYTE/SHORT/LONG/LONG8 field, inline when the whole
-            // array fits the entry's slot and behind the pointer otherwise. Same
-            // rule TiffDecoder.values() applies, so the two agree on arrays.
+            // The first value of a field that TiffDecoder.single() reads, or null for a count of 0,
+            // which stands for the default. It refuses what values() refuses, so the two agree.
             fun first(): Int? {
-                val unit = when (type) { 1 -> 1; 3 -> 2; 4 -> 4; 16 -> if (r.big) 8 else return null; else -> return null }
-                if (n < 1) return null
-                val base = if (unit.toLong() * n <= r.slot) slot else offset(slot)
-                return when (unit) {
-                    1 -> if (base >= 0 && base < data.size) data[base].toInt() and 0xFF else null
-                    2 -> u16(base)
+                val unit = when (type) {
+                    1, 2 -> 1
+                    3 -> 2
+                    4 -> 4
+                    5 -> 8
+                    16 -> if (r.big) 8 else throw ImageDecodeException("TIFF: unsupported field type $type")
+                    else -> throw ImageDecodeException("TIFF: unsupported field type $type")
+                }
+                if (n == 0) return null
+                val size = unit.toLong() * n
+                val base = if (size <= r.slot) slot else offset(slot)
+                if (base > data.size - size) throw ImageDecodeException("TIFF: field $tag runs past the end of the file")
+                return when (type) {
+                    1 -> data[base].toInt() and 0xFF
+                    3 -> u16(base)
                     4 -> u32(base)
-                    else -> u64(base)
+                    16 -> u64(base)
+                    else -> throw ImageDecodeException("TIFF: unexpected type $type for tag $tag")
                 }
             }
             when (tag) {
                 256 -> width = first() ?: 0
                 257 -> height = first() ?: 0
-                258 -> bits = first() ?: bits
-                259 -> compression = single() ?: compression
-                262 -> photometric = single() ?: photometric
+                258 -> bits = first() ?: 1
+                259 -> compression = first() ?: 1
+                262 -> photometric = first() ?: -1
                 266 -> {
                     if (type != 3 || n != 1) {
                         throw ImageDecodeException("TIFF: FillOrder (266) requires one SHORT value")
@@ -529,12 +544,22 @@ internal object ImageProbe {
                         throw ImageDecodeException("TIFF: unknown FillOrder $fillOrder")
                     }
                 }
-                274 -> orientation = Orientation.fromExif(scalar())
-                277 -> spp = scalar()
-                284 -> planar = single() ?: planar
+                322 -> {
+                    tiled = true
+                    tileWidth = first() ?: 0
+                }
+                // Only a page with a TileWidth has its TileLength read.
+                323 -> tileLength = try { first() } catch (_: ImageDecodeException) { null } ?: 0
+                274 -> {
+                    // The decoder does not read this field, so a damaged one costs the turn and not the page.
+                    val value = try { first() } catch (_: ImageDecodeException) { null }
+                    orientation = Orientation.fromExif(value ?: 1)
+                }
+                277 -> spp = first() ?: 1
+                284 -> planar = first() ?: 1
                 530 -> subsampled = n == 2 && type == 3 && (u16(slot) != 1 || u16(slot + 2) != 1)
                 512 -> jpegProc = single() ?: jpegProc
-                317 -> predictor = single() ?: predictor
+                317 -> predictor = first() ?: 1
                 332 -> inkSet = single() ?: inkSet
                 334 -> inks = single() ?: inks
                 338 -> {
@@ -600,7 +625,9 @@ internal object ImageProbe {
                     "TIFF old-style JPEG in separate planes with subsampled samples"
                 else -> null
             }
-            ?: TiffDecoder.sizeRefusal(width, height, data.size, compression, bits * spp)
+            ?: TiffDecoder.samplesRefusal(photometric, spp)
+            ?: TiffDecoder.sizeRefusal(width, height, data.size, compression, bits, sampleFormat, spp, separate = planar == 2)
+            ?: if (tiled) TiffDecoder.tileRefusal(tileWidth, tileLength, data.size, compression, bits, spp, separate = planar == 2) else null
         return ImageInfo(
             format = ImageFormat.TIFF,
             width = width,

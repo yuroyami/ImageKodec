@@ -71,15 +71,46 @@ internal object TiffDecoder {
     private fun expansion(compression: Int): Long =
         if (compression == 34925 || compression == 50000) Budget.EXPANSION_ZSTD_LZMA else Budget.EXPANSION
 
+    /** Whether samples of [bits] bits in SampleFormat [format] are widened to 16 bits once they are read. */
+    private fun widens(bits: Int, format: Int): Boolean = format != 1 || bits !in intArrayOf(1, 2, 4, 8, 16)
+
     /**
-     * Why a page of [width] by [height] pixels of [bitsPerPixel] cannot come from a file of [size] bytes, or null.
+     * Why a page of [width] by [height] pixels, each of [spp] samples of [bits] bits in SampleFormat [format], cannot
+     * come from a file of [size] bytes or fit the sample buffer, or null. The buffer holds a widened sample at 16 bits,
+     * and before that at its own size, and a 12-bit JPEG at 16 bits from the start.
+     *
      * A T.6 reference row can be represented by one bit, regardless of its width. Other compression paths expand
      * stored bytes, including packing.
      */
-    internal fun sizeRefusal(width: Int, height: Int, size: Int, compression: Int, bitsPerPixel: Int): String? =
-        Budget.refusal("TIFF", width, height, if (compression in 2..4) null else size, bitsPerPixel, expansion(compression))
-            ?: (rowBytes(width, 1, bitsPerPixel) * height).takeIf { it > MAX_BUFFER_BYTES }
-                ?.let { "TIFF: sample buffer of $it bytes exceeds safety limits" }
+    internal fun sizeRefusal(width: Int, height: Int, size: Int, compression: Int, bits: Int, format: Int, spp: Int, separate: Boolean): String? {
+        Budget.refusal("TIFF", width, height, if (compression in 2..4) null else size, bits * spp, expansion(compression))?.let { return it }
+        val laidOut = if (widens(bits, format)) maxOf(bits, 16) else bits
+        val buffer = (if (separate) rowBytes(width, 1, laidOut) * spp else rowBytes(width, spp, laidOut)) * height
+        return if (buffer > MAX_BUFFER_BYTES) "TIFF: sample buffer of $buffer bytes exceeds safety limits" else null
+    }
+
+    /** Why pixels of [spp] samples cannot hold the colour of [photometric], or null. */
+    internal fun samplesRefusal(photometric: Int, spp: Int): String? = when {
+        photometric == 2 && spp < 3 -> "TIFF: RGB with $spp samples"
+        photometric == 5 && spp < 4 -> "TIFF: CMYK with $spp samples"
+        photometric == 6 && spp != 3 -> "TIFF: YCbCr with $spp samples"
+        else -> null
+    }
+
+    /**
+     * Why tiles of [width] by [height] pixels cannot come from a file of [size] bytes or fit the sample buffer, or
+     * null. A tile is unpacked whole, so one far larger than its page has to fit the bounds of an image.
+     */
+    internal fun tileRefusal(width: Int, height: Int, size: Int, compression: Int, bits: Int, spp: Int, separate: Boolean): String? {
+        if (width <= 0 || height <= 0) return "TIFF: bad tile size ${width}x$height"
+        if (width > Budget.MAX_SIDE || height > Budget.MAX_SIDE) return "TIFF: tile ${width}x$height too large"
+        val fits = if (compression in 2..4) Budget.fitsAbsolute(width, height)
+            else Budget.fits(width, height, size, bits * spp, expansion(compression))
+        if (!fits) return "TIFF: a ${width}x$height tile cannot come from $size bytes at ${bits * spp} bits per pixel"
+        // A 12-bit JPEG unpacks to 16 bits. A tile of subsampled YCbCr takes less than counted here, and always fits.
+        val bytes = rowBytes(width, if (separate) 1 else spp, if (compression == 7 && bits == 12) 16 else bits) * height
+        return if (bytes > MAX_BUFFER_BYTES) "TIFF: tile of $bytes bytes exceeds safety limits" else null
+    }
 
     /** Bytes the blocks of a page may claim in all, whatever the size of the file, and for each byte of it. */
     private const val SHARED_BYTES = 1L shl 26
@@ -360,7 +391,7 @@ internal object TiffDecoder {
         val format = sampleFormat(sampleFormats.toList())
         sampleRefusal(bits, format, photometric, compression)?.let { throw UnsupportedImageException("TIFF: $it is not supported") }
         predictorRefusal(predictor, bits, format, compression)?.let { throw UnsupportedImageException("TIFF: $it is not supported") }
-        sizeRefusal(width, height, data.size, compression, bits * spp)?.let { throw ImageDecodeException(it) }
+        sizeRefusal(width, height, data.size, compression, bits, format, spp, separate = planarTag == 2)?.let { throw ImageDecodeException(it) }
         val expansion = expansion(compression)
         if (compression in 2..4 && (bits != 1 || spp != 1)) err("CCITT requires one bilevel sample")
         val extraSamples = entries[338]?.let {
@@ -434,7 +465,6 @@ internal object TiffDecoder {
             if (inkSet != 1L) throw UnsupportedImageException("TIFF: InkSet $inkSet (inks other than CMYK) is not supported")
             val inks = optionalValues(334, "NumberOfInks", 3, 1)?.first() ?: 4L
             if (inks != 4L) throw UnsupportedImageException("TIFF: $inks inks are not supported (CMYK only)")
-            if (spp < 4) err("CMYK with $spp samples")
         }
         if (photometric == 6) {
             // TIFF 6.0 section 21 makes the chroma planes smaller, but no reader takes them so:
@@ -445,8 +475,9 @@ internal object TiffDecoder {
             if (subH !in intArrayOf(1, 2, 4) || subV !in intArrayOf(1, 2, 4)) {
                 err("YCbCr subsampling ${subH}x$subV is not legal")
             }
-            if (spp != 3) err("YCbCr with $spp samples")
         }
+
+        samplesRefusal(photometric, spp)?.let { throw ImageDecodeException(it) }
 
         // --- geometry: strips or tiles, one plane or several ---------------------
         val planes = if (planar == 2) spp else 1
@@ -480,22 +511,13 @@ internal object TiffDecoder {
         val tileWidth = if (tiled) single(322).toInt() else width
         val tileLength = if (tiled) single(323).toInt() else 0
         if (tiled) {
-            if (tileWidth <= 0 || tileLength <= 0) err("bad tile size ${tileWidth}x$tileLength")
-            if (tileWidth > Budget.MAX_SIDE || tileLength > Budget.MAX_SIDE) err("tile ${tileWidth}x$tileLength too large")
+            tileRefusal(tileWidth, tileLength, data.size, compression, bits, spp, separate = planar == 2)?.let { throw ImageDecodeException(it) }
             if ((ycbcrUnits || jpegPlanes) && (tileWidth % subH != 0 || tileLength % subV != 0)) {
                 err("tile ${tileWidth}x$tileLength does not align with YCbCr subsampling ${subH}x$subV")
             }
-            val tileBytes = if (ycbcrUnits) {
-                (tileWidth / subH).toLong() * (tileLength / subV) * unitBytes
-            } else rowBytes(tileWidth, samplesPerPlane, layoutBits) * tileLength
-            if (tileBytes > MAX_BUFFER_BYTES) err("tile of $tileBytes bytes exceeds safety limits")
-            // A tile is unpacked whole, so one far larger than the image has to fit the bounds of an image.
-            val tileFits = if (compression in 2..4) Budget.fitsAbsolute(tileWidth, tileLength)
-                else Budget.fits(tileWidth, tileLength, data.size, bits * spp, expansion)
-            if (!tileFits) err("a ${tileWidth}x$tileLength tile cannot come from ${data.size} bytes at ${bits * spp} bits per pixel")
         }
 
-        // Fits an Int: the whole tile passed the buffer ceiling above.
+        // Fits an Int: the whole tile passed the ceilings of tileRefusal.
         val tileRowBytes = if (ycbcrUnits) (tileWidth / subH) * unitBytes
             else rowBytes(tileWidth, samplesPerPlane, layoutBits).toInt()
         val tileRows = if (ycbcrUnits) tileLength / subV else tileLength
@@ -683,12 +705,9 @@ internal object TiffDecoder {
         // Samples of any other depth or format become 16-bit unsigned ones here, so what
         // follows reads one of the five layouts it always has. A 12-bit JPEG strip is
         // already 16-bit.
-        val widened = !jpeg12 && (format != 1 || bits !in intArrayOf(1, 2, 4, 8, 16))
+        val widened = !jpeg12 && widens(bits, format)
         val sampleRowBytes = if (widened) width * samplesPerPlane * 2 else planeRowBytes
         if (widened) {
-            if (sampleRowBytes.toLong() * planeRows * planes > MAX_BUFFER_BYTES) {
-                err("16-bit samples of ${sampleRowBytes.toLong() * planeRows * planes} bytes exceed safety limits")
-            }
             for (p in blocks.indices) {
                 blocks[p] = widen(blocks[p], planeRowBytes, planeRows, width * samplesPerPlane, bits, format, le, index = photometric == 3)
             }
@@ -745,7 +764,6 @@ internal object TiffDecoder {
                     }
                 }
                 2 -> {
-                    if (spp < 3) err("RGB with $spp samples")
                     val ranges = references?.rgbTables(bits)
                     for (y in 0 until height) for (x in 0 until width) {
                         val opacity = opacity(x, y)
@@ -858,7 +876,6 @@ internal object TiffDecoder {
                     KiteBitmap16(width, height, channels, out)
                 }
                 2 -> {
-                    if (spp < 3) err("RGB with $spp samples")
                     val ranges = references?.rgbTables16(bits)
                     val channels = if (withAlpha) 4 else 3
                     val out = ShortArray(width * height * channels)

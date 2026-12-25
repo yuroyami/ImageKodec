@@ -99,9 +99,10 @@ public fun KiteBitmap.downscaledTo(targetWidth: Int, targetHeight: Int): KiteBit
  * The pixel of a bin of [area] scaled units, from its alpha and its alpha-weighted colours, each rounded to nearest.
  *
  * The sums are whole numbers in a `Double`, which divides much faster than a 64-bit integer, most of all on
- * JavaScript. The result is exact. No sum passes 255 * 255 * [area], which is below 2^47, so none is rounded. A
- * quotient x / y of whole numbers below the whole number q is at least 1 / y below it. It could round up to q only
- * from q / 2^53 or less, and 1 / y is more than that while q * y, at most x + y, is below 2^53.
+ * JavaScript. The result is exact. No sum passes 255 * 255 * [area], which is below 2^47, so none is rounded. The
+ * numerators x take half of the whole divisor y, so they are multiples of 1/2, and a quotient x / y below the whole
+ * number q is at least 1 / (2 * y) below it. It could round up to q only from q / 2^53 or less, and 1 / (2 * y) is
+ * more than that while 2 * q * y, at most 2 * (x + y) and so about 2^48, is below 2^53.
  */
 internal fun averaged(a: Double, r: Double, g: Double, b: Double, area: Double): Int = if (a == 0.0) {
     0

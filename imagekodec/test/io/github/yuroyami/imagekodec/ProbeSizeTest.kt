@@ -1,6 +1,7 @@
 package io.github.yuroyami.imagekodec
 
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -120,6 +121,116 @@ class ProbeSizeTest {
                 assertEquals(case.message, decoded.message, case.name)
             }
         }
+    }
+
+    /** A page of three samples a pixel over which decoders and probes read [fields] in place of the usual ones. */
+    private fun tiffWith(vararg fields: TiffSamplesTest.Field, width: Int = 4, height: Int = 3, strip: ByteArray = ByteArray(36) { (it * 7).toByte() }): ByteArray {
+        val files = TiffSamplesTest()
+        val usual = listOf(
+            files.long(256, width.toLong()), files.long(257, height.toLong()), files.short(258, 8, 8, 8), files.short(259, 1),
+            files.short(262, 2), files.short(274, 6), files.short(277, 3), files.long(278, height.toLong()), files.short(284, 1), files.short(317, 1),
+        )
+        return files.tiff(usual.filter { u -> fields.none { it.tag == u.tag } } + fields, listOf(strip))
+    }
+
+    /** What stands for a field of one value: several, one of another type, or none, which leaves the default. */
+    @Test
+    fun theProbeReadsTheFieldsOfATiffAsADecodeDoes() {
+        val plain = ImageKodec.decode(tiffWith())
+        for ((tag, value) in listOf(256 to 4, 257 to 3, 258 to 8, 259 to 1, 262 to 2, 274 to 6, 277 to 3, 284 to 1, 317 to 1)) {
+            for (type in listOf(3, 4)) for (count in listOf(1, 2, 3, 5)) {
+                val name = "tag $tag, $count values of type $type"
+                val file = tiffWith(TiffSamplesTest.Field(tag, type, LongArray(count) { value.toLong() }))
+                assertContentEquals(plain.argb, ImageKodec.decode(file).argb, name)
+                val info = ImageKodec.probe(file)
+                assertTrue(info.isDecodable, name)
+                assertEquals(listOf(4, 3, 8), listOf(info.width, info.height, info.bitDepth), name)
+                assertEquals(Orientation.fromExif(6), info.orientation, name)
+                assertEquals(3, ImageKodec.decode(file, applyOrientation = true).width, name)
+            }
+        }
+        // One sample a pixel is the default, so a gray page may give no value at all.
+        val none = TiffSamplesTest.Field(277, 3, LongArray(0))
+        val gray = tiffWith(none, TiffSamplesTest().short(258, 8), TiffSamplesTest().short(262, 1), strip = ByteArray(12))
+        assertEquals(4, ImageKodec.decode(gray).width)
+        assertTrue(ImageKodec.probe(gray).isDecodable)
+        // Text and floats are damage in a field the decoder reads. It does not read the orientation.
+        for (tag in listOf(256, 257, 258, 259, 262, 274, 277, 284, 317)) for (type in listOf(2, 9)) {
+            val file = tiffWith(TiffSamplesTest.Field(tag, type, longArrayOf(3)))
+            if (tag == 274) {
+                assertEquals(Orientation.Normal, ImageKodec.probe(file).orientation)
+                assertContentEquals(plain.argb, ImageKodec.decode(file, applyOrientation = true).argb)
+            } else {
+                assertFailsWith<ImageDecodeException>("tag $tag of type $type") { ImageKodec.decode(file) }
+                assertFailsWith<ImageDecodeException>("tag $tag of type $type") { ImageKodec.probe(file) }
+            }
+        }
+        // A count past an Int in a field that nobody reads.
+        val unread = tiffWith(TiffSamplesTest.Field(50000, 1, longArrayOf(1)))
+        val counted = unread.with(tiffEntry(unread, 50000) + 4, le(-1, 4))
+        assertContentEquals(plain.argb, ImageKodec.decode(counted).argb)
+        assertTrue(ImageKodec.probe(counted).isDecodable)
+    }
+
+    /** Samples that the decoder lays out at 16 bits count at 16, and it refuses them before it reads a strip. */
+    @Test
+    fun aTiffCountsItsSamplesAsTheyAreLaidOut() {
+        val files = TiffSamplesTest()
+        val strip = ByteArray(50_000)
+        fun page(bits: Int, compression: Int, format: Int = 1, planar: Int = 1) = tiffWith(
+            files.short(258, bits, bits, bits), files.short(259, compression), files.short(339, format, format, format), files.short(284, planar),
+            width = 15000, height = 13000, strip = strip,
+        )
+        for ((name, file) in listOf(
+            "12-bit JPEG" to page(12, 7), "12-bit Deflate" to page(12, 8), "12-bit in planes" to page(12, 8, planar = 2),
+            "3-bit LZW" to page(3, 5), "signed 8-bit" to page(8, 8, format = 2), "16-bit" to page(16, 8),
+        )) {
+            val message = "TIFF: sample buffer of 1170000000 bytes exceeds safety limits"
+            assertEquals(message, ImageKodec.probe(file).unsupportedReason, name)
+            assertEquals(message, assertFailsWith<ImageDecodeException>(name) { ImageKodec.decode(file) }.message, name)
+        }
+        assertTrue(ImageKodec.probe(page(8, 8)).isDecodable)
+    }
+
+    /** A page whose pixels take another number of samples than the first value says is refused by both, or by neither. */
+    @Test
+    fun theProbeCountsTheSamplesOfAPixelAsADecodeDoes() {
+        for (count in listOf(0, 1, 2, 3, 5)) for (first in listOf(3, 122)) {
+            val file = tiffWith(TiffSamplesTest.Field(277, 3, LongArray(count) { if (it == 0) first.toLong() else 3 }))
+            val decodes = try { ImageKodec.decode(file); true } catch (_: ImageDecodeException) { false }
+            assertEquals(decodes, ImageKodec.probeOrNull(file)?.isDecodable == true, "$count values, the first $first")
+        }
+    }
+
+    /** The first frame of a GIF and the tiles of a TIFF are unpacked whole, whatever the size of the picture. */
+    @Test
+    fun aFrameOrATilePastTheLimitsIsNotDecodable() {
+        val gif = ImageKodec.encodeGif(picture)
+        val frame = find(gif, 0x2C, 0, 0, 0, 0, 20, 0, 15, 0)
+        val files = TiffSamplesTest()
+        fun tiled(w: Int, h: Int) = files.tiff(
+            listOf(
+                files.long(256, 4), files.long(257, 3), files.short(258, 8, 8, 8), files.short(259, 1), files.short(262, 2),
+                files.short(277, 3), files.long(322, w.toLong()), files.long(323, h.toLong()),
+            ),
+            listOf(ByteArray(16 * 16 * 3)), tiled = true,
+        )
+        assertTrue(ImageKodec.probe(tiled(16, 16)).isDecodable)
+        assertEquals(4, ImageKodec.decode(tiled(16, 16)).width)
+        for ((message, file) in listOf(
+            "GIF: frame 8000x8000 cannot come from ${gif.size} bytes" to gif.with(frame + 5, le(8000, 2) + le(8000, 2)),
+            "GIF: empty frame rect" to gif.with(frame + 5, le(0, 2)),
+            "TIFF: tile 16777232x16 too large" to tiled((1 shl 24) + 16, 16),
+            "TIFF: bad tile size 16x0" to tiled(16, 0),
+            "TIFF: a 8000x8000 tile cannot come from ${tiled(16, 16).size} bytes at 24 bits per pixel" to tiled(8000, 8000),
+        )) {
+            assertEquals(message, ImageKodec.probe(file).unsupportedReason)
+            assertEquals(message, assertFailsWith<ImageDecodeException> { ImageKodec.decode(file) }.message)
+        }
+        // decode reads the first frame alone, so a later one past the limits leaves the file decodable.
+        val later = gif.copyOf(gif.size - 1) + byteArrayOf(0x2C, 0, 0, 0, 0) + le(8000, 2) + le(8000, 2) + byteArrayOf(0, 2, 0, 0x3B)
+        assertTrue(ImageKodec.probe(later).isDecodable)
+        assertEquals(20, ImageKodec.decode(later).width)
     }
 
     @Test

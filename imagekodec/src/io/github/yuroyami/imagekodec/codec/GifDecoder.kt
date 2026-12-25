@@ -37,6 +37,15 @@ import io.github.yuroyami.imagekodec.internal.ByteReader
  */
 internal object GifDecoder {
 
+    /**
+     * Why a frame of [width] by [height] cannot come from a file of [size] bytes, or null. A frame may stick out of
+     * the screen, so its size needs a check of its own, which also keeps the product of the sides within an Int.
+     */
+    internal fun frameRefusal(width: Int, height: Int, size: Int): String? = when {
+        width == 0 || height == 0 -> "GIF: empty frame rect"
+        !Budget.fits(width, height, size) -> "GIF: frame ${width}x$height cannot come from $size bytes"
+        else -> null
+    }
 
     /**
      * Decodes at most [maxFrames] frames and reads nothing past the last of them.
@@ -97,12 +106,7 @@ internal object GifDecoder {
                     val fw = r.u16le()
                     val fh = r.u16le()
                     val fPacked = r.u8()
-                    if (fw == 0 || fh == 0) throw ImageDecodeException("GIF: empty frame rect")
-                // A frame may stick out of the screen, so its size is a field of its own to
-                // check. The Long comparison inside `fits` keeps `fw * fh` from wrapping below.
-                if (!Budget.fits(fw, fh, data.size)) {
-                    throw ImageDecodeException("GIF: frame ${fw}x$fh cannot come from ${data.size} bytes")
-                }
+                    frameRefusal(fw, fh, data.size)?.let { throw ImageDecodeException(it) }
 
                     val localTable: IntArray? = if (fPacked and 0x80 != 0) {
                         readColorTable(r, sizeBits = (fPacked and 0x07) + 1)

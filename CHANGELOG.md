@@ -392,6 +392,10 @@ reviewable in the diff.
   BMP, GIF, JPEG, TIFF and WebP. It now throws `ImageDecodeException` for a side below 1, and says that a size
   past the limits is not decodable. It also checks the bit depth of a PNG against its colour type, so
   `framesThatFit` no longer throws `IllegalArgumentException` for a damaged APNG (#224).
+- `probe` read some fields of a TIFF otherwise than `decode` when they held no value or several, so it threw, or gave
+  another orientation or format than the page has. A 12-bit TIFF too large for the 16 bits its samples take was
+  called decodable, and `decode` refused it only after it had unpacked every strip. `probe` now also names a GIF
+  frame or a TIFF tile past the limits (#224).
 
 ## [0.5.0] - 2026-12-14
 
