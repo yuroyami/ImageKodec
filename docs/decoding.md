@@ -4,7 +4,7 @@ Every entry point takes the whole file as a `ByteArray` and finds the format fro
 bytes. A file that cannot be decoded throws `ImageDecodeException`. A file that uses a feature
 this build lacks throws its subtype, `UnsupportedImageException`. The functions that throw carry
 `@Throws`, so Swift and Objective-C see them as throwing functions and the exception arrives as an
-`NSError`.
+`NSError`. [Swift and Java](swift-and-java.md) shows the calls from both languages.
 
 ## Read the header first
 

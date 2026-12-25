@@ -76,6 +76,7 @@ nav:
       - Color management: color.md
       - Animation: animation.md
       - Writing images: encoding.md
+      - Swift and Java: swift-and-java.md
       - Resizing and orientation: resizing.md
       - Measuring quality: quality.md
       - Compose and Coil: compose-and-coil.md

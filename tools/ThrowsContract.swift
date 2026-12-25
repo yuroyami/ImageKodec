@@ -50,3 +50,48 @@ precondition(jpegOptions.quality == 80)
 expectsError("options builder") { _ = try JpegEncodeOptions { $0.quality = 101 } }
 precondition(caught == 13)
 print("All thirteen argument failures were recovered in Swift; the large play count is exact")
+
+// The short calls, and a signal in place of a closure, which cannot throw a Kotlin exception (#238).
+final class CancelAfter: CancellationSignal {
+    private let polls: Int
+    private(set) var asked = 0
+    init(polls: Int) { self.polls = polls }
+    func isCancelled() -> Bool {
+        asked += 1
+        return asked > polls
+    }
+}
+
+let kodec = ImageKodec.shared
+let photo = try KiteBitmap(width: 256, height: 1024, argb: KotlinIntArray(size: 256 * 1024) { KotlinInt(int: Int32($0.intValue * 1000) | -16777216) })
+let png = kodec.encodePng(bitmap: photo)
+let short = try kodec.decode(data: png)
+precondition(short.width == 256 && short.height == 1024)
+let (decodedPixel, sourcePixel) = (try short.get(x: 5, y: 700), try photo.get(x: 5, y: 700))
+precondition(decodedPixel == sourcePixel)
+let scaled = try kodec.decodeScaled(data: png, maxWidth: 64, maxHeight: 64)
+precondition(scaled.width == 16 && scaled.height == 64)
+let jpeg = try kodec.encodeJpeg(bitmap: photo, options: jpegOptions, metadata: ImageMetadata(), cancellationSignal: CancelAfter(polls: .max))
+
+func expectsCancel(_ name: String, _ body: (CancelAfter) throws -> Void) {
+    // The first question comes before any work, so the second one proves that running work stops.
+    let signal = CancelAfter(polls: 1)
+    do {
+        try body(signal)
+        fatalError("\(name) ran to its end")
+    } catch let error as NSError {
+        precondition(error.kotlinException is ImageCancelledException, "\(name): \(error)")
+        precondition(signal.asked == 2, "\(name) asked \(signal.asked) times")
+        print("\(name): cancelled, \(error.localizedDescription)")
+    }
+}
+
+expectsCancel("PNG decode") {
+    _ = try kodec.decode(data: png, applyOrientation: false, colorTarget: ColorTarget.Source.shared, cancellationSignal: $0)
+}
+expectsCancel("JPEG decode") {
+    _ = try kodec.decode(data: jpeg, applyOrientation: true, colorTarget: ColorTarget.Source.shared, cancellationSignal: $0)
+}
+expectsCancel("JPEG encode") { _ = try kodec.encodeJpeg(bitmap: photo, quality: 80, cancellationSignal: $0) }
+expectsCancel("AVIF encode") { _ = try kodec.encodeAvif(bitmap: photo, quality: 50, cancellationSignal: $0) }
+print("Four running calls were cancelled from Swift")

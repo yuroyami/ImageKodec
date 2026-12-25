@@ -693,6 +693,17 @@ jobs:
       - name: Link the debug frameworks
         run: tools/apple_frameworks.py --build-type debug --no-xcframework --platforms iosArm64,iosSimulatorArm64
 
+      # The calls as Swift sees them: errors, short forms and cancellation (#238).
+      - name: Run the Swift contract
+        run: |
+          frameworks=$PWD/imagekodec/build/bin/iosSimulatorArm64/debugFramework
+          xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios16.0-simulator -F "$frameworks" \
+            -framework ImageKodec -Xlinker -rpath -Xlinker "$frameworks" tools/ThrowsContract.swift -o build/swift-contract
+          # The program inside a simulator that is not booted.
+          device=$(xcrun simctl list devices available | grep -oE 'iPhone [^(]*\([0-9A-F-]{36}\)' | head -n 1 | grep -oE '[0-9A-F-]{36}')
+          [ -n "$device" ] || { echo "::error::no iPhone simulator on this runner"; exit 1; }
+          xcrun simctl spawn --standalone "$device" "$PWD/build/swift-contract"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: klibs-apple

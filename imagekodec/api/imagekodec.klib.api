@@ -1,5 +1,6 @@
 // Klib ABI Dump
 // Targets: [androidNativeArm32, androidNativeArm64, androidNativeX64, androidNativeX86, iosArm64, iosSimulatorArm64, iosX64, js, linuxArm64, linuxX64, macosArm64, mingwX64, tvosArm64, tvosSimulatorArm64, wasmJs, wasmWasi, watchosArm64, watchosDeviceArm64, watchosSimulatorArm64]
+// Alias: apple => [iosArm64, iosSimulatorArm64, iosX64, macosArm64, tvosArm64, tvosSimulatorArm64, watchosArm64, watchosDeviceArm64, watchosSimulatorArm64]
 // Rendering settings:
 // - Signature version: 2
 // - Show manifest properties: true
@@ -474,6 +475,26 @@ final class io.github.yuroyami.imagekodec/GainMapMetadata { // io.github.yuroyam
         final fun <get-writerVersion>(): kotlin/Int // io.github.yuroyami.imagekodec/GainMapMetadata.writerVersion.<get-writerVersion>|<get-writerVersion>(){}[0]
 
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/GainMapMetadata.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.imagekodec/GifEncodeOptions { // io.github.yuroyami.imagekodec/GifEncodeOptions|null[0]
+    constructor <init>() // io.github.yuroyami.imagekodec/GifEncodeOptions.<init>|<init>(){}[0]
+    constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/GifEncodeOptions.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/GifEncodeOptions.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.GifEncodeOptions.Builder,kotlin.Unit>){}[0]
+
+    final val dither // io.github.yuroyami.imagekodec/GifEncodeOptions.dither|{}dither[0]
+        final fun <get-dither>(): kotlin/Boolean // io.github.yuroyami.imagekodec/GifEncodeOptions.dither.<get-dither>|<get-dither>(){}[0]
+
+    final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/GifEncodeOptions.toString|toString(){}[0]
+
+    final class Builder { // io.github.yuroyami.imagekodec/GifEncodeOptions.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/GifEncodeOptions.Builder.<init>|<init>(){}[0]
+
+        final var dither // io.github.yuroyami.imagekodec/GifEncodeOptions.Builder.dither|{}dither[0]
+            final fun <get-dither>(): kotlin/Boolean // io.github.yuroyami.imagekodec/GifEncodeOptions.Builder.dither.<get-dither>|<get-dither>(){}[0]
+            final fun <set-dither>(kotlin/Boolean) // io.github.yuroyami.imagekodec/GifEncodeOptions.Builder.dither.<set-dither>|<set-dither>(kotlin.Boolean){}[0]
+
+        final fun build(): io.github.yuroyami.imagekodec/GifEncodeOptions // io.github.yuroyami.imagekodec/GifEncodeOptions.Builder.build|build(){}[0]
+    }
 }
 
 final class io.github.yuroyami.imagekodec/HeifCodecInfo { // io.github.yuroyami.imagekodec/HeifCodecInfo|null[0]
@@ -1125,6 +1146,8 @@ final class io.github.yuroyami.imagekodec/JxrEncodeOptions { // io.github.yuroya
     final val tileSize // io.github.yuroyami.imagekodec/JxrEncodeOptions.tileSize|{}tileSize[0]
         final fun <get-tileSize>(): kotlin/Int // io.github.yuroyami.imagekodec/JxrEncodeOptions.tileSize.<get-tileSize>|<get-tileSize>(){}[0]
 
+    final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/JxrEncodeOptions.toString|toString(){}[0]
+
     final class Builder { // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder|null[0]
         constructor <init>() // io.github.yuroyami.imagekodec/JxrEncodeOptions.Builder.<init>|<init>(){}[0]
 
@@ -1482,10 +1505,10 @@ final object io.github.yuroyami.imagekodec.codec/JpxDecoder { // io.github.yuroy
 
 final object io.github.yuroyami.imagekodec/ImageKodec { // io.github.yuroyami.imagekodec/ImageKodec|null[0]
     final fun auxiliaryImages(kotlin/ByteArray): kotlin.collections/List<io.github.yuroyami.imagekodec/AuxiliaryImage> // io.github.yuroyami.imagekodec/ImageKodec.auxiliaryImages|auxiliaryImages(kotlin.ByteArray){}[0]
-    final fun convertCmykToSrgb(kotlin/Int, kotlin/Int, kotlin/ByteArray, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent = ...): io.github.yuroyami.imagekodec/KiteBitmap? // io.github.yuroyami.imagekodec/ImageKodec.convertCmykToSrgb|convertCmykToSrgb(kotlin.Int;kotlin.Int;kotlin.ByteArray;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent){}[0]
-    final fun convertCmykToSrgb(kotlin/Int, kotlin/Int, kotlin/ShortArray, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent = ...): io.github.yuroyami.imagekodec/KiteBitmap16? // io.github.yuroyami.imagekodec/ImageKodec.convertCmykToSrgb|convertCmykToSrgb(kotlin.Int;kotlin.Int;kotlin.ShortArray;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent){}[0]
-    final fun convertToSrgb(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent = ...): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/ImageKodec.convertToSrgb|convertToSrgb(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent){}[0]
-    final fun convertToSrgb(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent = ...): io.github.yuroyami.imagekodec/KiteBitmap16 // io.github.yuroyami.imagekodec/ImageKodec.convertToSrgb|convertToSrgb(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent){}[0]
+    final fun convertCmykToSrgb(kotlin/Int, kotlin/Int, kotlin/ByteArray, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap? // io.github.yuroyami.imagekodec/ImageKodec.convertCmykToSrgb|convertCmykToSrgb(kotlin.Int;kotlin.Int;kotlin.ByteArray;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun convertCmykToSrgb(kotlin/Int, kotlin/Int, kotlin/ShortArray, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap16? // io.github.yuroyami.imagekodec/ImageKodec.convertCmykToSrgb|convertCmykToSrgb(kotlin.Int;kotlin.Int;kotlin.ShortArray;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun convertToSrgb(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/ImageKodec.convertToSrgb|convertToSrgb(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun convertToSrgb(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap16 // io.github.yuroyami.imagekodec/ImageKodec.convertToSrgb|convertToSrgb(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decode(kotlin/ByteArray, kotlin/Boolean = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/ImageKodec.decode|decode(kotlin.ByteArray;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decode16(kotlin/ByteArray, kotlin/Int = ..., kotlin/Boolean = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap16 // io.github.yuroyami.imagekodec/ImageKodec.decode16|decode16(kotlin.ByteArray;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decodeAnimation(kotlin/ByteArray, kotlin/Boolean = ..., kotlin/Int = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteAnimation // io.github.yuroyami.imagekodec/ImageKodec.decodeAnimation|decodeAnimation(kotlin.ByteArray;kotlin.Boolean;kotlin.Int;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
@@ -1499,82 +1522,83 @@ final object io.github.yuroyami.imagekodec/ImageKodec { // io.github.yuroyami.im
     final fun decodeJpxComponents(kotlin/ByteArray, kotlin/Int = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/JpxComponents // io.github.yuroyami.imagekodec/ImageKodec.decodeJpxComponents|decodeJpxComponents(kotlin.ByteArray;kotlin.Int;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decodePage(kotlin/ByteArray, kotlin/Int, kotlin/Boolean = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/ImageKodec.decodePage|decodePage(kotlin.ByteArray;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decodePartial(kotlin/ByteArray, kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/PartialImage // io.github.yuroyami.imagekodec/ImageKodec.decodePartial|decodePartial(kotlin.ByteArray;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun decodeReduced(kotlin/ByteArray, kotlin/Int, io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/ImageKodec.decodeReduced|decodeReduced(kotlin.ByteArray;kotlin.Int;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun decodeReduced(kotlin/ByteArray, kotlin/Int, kotlin/Boolean = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/ImageKodec.decodeReduced|decodeReduced(kotlin.ByteArray;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decodeScaled(kotlin/ByteArray, kotlin/Int, kotlin/Int, kotlin/Boolean = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/ImageKodec.decodeScaled|decodeScaled(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decodeThumbnail(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap? // io.github.yuroyami.imagekodec/ImageKodec.decodeThumbnail|decodeThumbnail(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun detect(kotlin/ByteArray): io.github.yuroyami.imagekodec/ImageFormat? // io.github.yuroyami.imagekodec/ImageKodec.detect|detect(kotlin.ByteArray){}[0]
     final fun encodeAvif(io.github.yuroyami.imagekodec/KiteAnimation, io.github.yuroyami.imagekodec/HeifEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeAvif|encodeAvif(io.github.yuroyami.imagekodec.KiteAnimation;io.github.yuroyami.imagekodec.HeifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeAvif(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/HeifEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeAvif|encodeAvif(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.HeifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodeAvif(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeAvif|encodeAvif(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int){}[0]
+    final fun encodeAvif(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeAvif|encodeAvif(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeAvif16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/HeifEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeAvif16|encodeAvif16(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.HeifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodeBmp(io.github.yuroyami.imagekodec/KiteBitmap): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeBmp|encodeBmp(io.github.yuroyami.imagekodec.KiteBitmap){}[0]
-    final fun encodeBmp(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/BmpEncodeOptions): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeBmp|encodeBmp(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.BmpEncodeOptions){}[0]
-    final fun encodeBmp(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/BmpEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeBmp|encodeBmp(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.BmpEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata){}[0]
-    final fun encodeCcitt(io.github.yuroyami.imagekodec/KiteBitmap): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeCcitt|encodeCcitt(io.github.yuroyami.imagekodec.KiteBitmap){}[0]
+    final fun encodeBmp(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/BmpEncodeOptions = ..., io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeBmp|encodeBmp(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.BmpEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeCcitt(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/CcittEncodeOptions, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeCcitt|encodeCcitt(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.CcittEncodeOptions;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun encodeCcitt(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeCcitt|encodeCcitt(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun encodeGif(io.github.yuroyami.imagekodec/KiteAnimation, io.github.yuroyami.imagekodec/GifEncodeOptions = ..., io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeGif|encodeGif(io.github.yuroyami.imagekodec.KiteAnimation;io.github.yuroyami.imagekodec.GifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeGif(io.github.yuroyami.imagekodec/KiteAnimation, io.github.yuroyami.imagekodec/ImageMetadata, kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeGif|encodeGif(io.github.yuroyami.imagekodec.KiteAnimation;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Boolean){}[0]
-    final fun encodeGif(io.github.yuroyami.imagekodec/KiteAnimation, kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeGif|encodeGif(io.github.yuroyami.imagekodec.KiteAnimation;kotlin.Boolean){}[0]
+    final fun encodeGif(io.github.yuroyami.imagekodec/KiteAnimation, kotlin/Boolean): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeGif|encodeGif(io.github.yuroyami.imagekodec.KiteAnimation;kotlin.Boolean){}[0]
+    final fun encodeGif(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/GifEncodeOptions = ..., io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeGif|encodeGif(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.GifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeGif(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/ImageMetadata, kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeGif|encodeGif(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Boolean){}[0]
-    final fun encodeGif(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeGif|encodeGif(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Boolean){}[0]
+    final fun encodeGif(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Boolean): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeGif|encodeGif(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Boolean){}[0]
     final fun encodeHeic(io.github.yuroyami.imagekodec/KiteAnimation, io.github.yuroyami.imagekodec/HeifEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeHeic|encodeHeic(io.github.yuroyami.imagekodec.KiteAnimation;io.github.yuroyami.imagekodec.HeifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeHeic(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/HeifEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeHeic|encodeHeic(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.HeifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodeHeic(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeHeic|encodeHeic(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int){}[0]
+    final fun encodeHeic(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeHeic|encodeHeic(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeHeic16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/HeifEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeHeic16|encodeHeic16(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.HeifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodeJbig2(io.github.yuroyami.imagekodec/KiteBitmap): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJbig2|encodeJbig2(io.github.yuroyami.imagekodec.KiteBitmap){}[0]
     final fun encodeJbig2(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/Jbig2EncodeOptions, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJbig2|encodeJbig2(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.Jbig2EncodeOptions;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun encodeJbig2(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJbig2|encodeJbig2(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeJp2(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/Jp2EncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJp2|encodeJp2(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.Jp2EncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodeJp2(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJp2|encodeJp2(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int){}[0]
+    final fun encodeJp2(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJp2|encodeJp2(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeJp2Wide(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/Jp2EncodeOptions = ..., io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJp2Wide|encodeJp2Wide(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.Jp2EncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun encodeJp2_16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/Jp2EncodeOptions = ..., io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJp2_16|encodeJp2_16(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.Jp2EncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/JpegEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJpeg|encodeJpeg(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.JpegEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJpeg|encodeJpeg(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int){}[0]
-    final fun encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/ImageMetadata): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJpeg|encodeJpeg(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.ImageMetadata){}[0]
-    final fun encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/JpegEncoderKind): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJpeg|encodeJpeg(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.JpegEncoderKind){}[0]
-    final fun encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/JpegEncoderKind): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJpeg|encodeJpeg(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.JpegEncoderKind){}[0]
+    final fun encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJpeg|encodeJpeg(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/JpegEncoderKind, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJpeg|encodeJpeg(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.JpegEncoderKind;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/ImageMetadata, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJpeg|encodeJpeg(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/JpegEncoderKind, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJpeg|encodeJpeg(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.JpegEncoderKind;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeJpeg16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/JpegEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJpeg16|encodeJpeg16(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.JpegEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeJxl(io.github.yuroyami.imagekodec/KiteAnimation, io.github.yuroyami.imagekodec/JxlEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJxl|encodeJxl(io.github.yuroyami.imagekodec.KiteAnimation;io.github.yuroyami.imagekodec.JxlEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeJxl(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/JxlEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJxl|encodeJxl(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.JxlEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodeJxl(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJxl|encodeJxl(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int){}[0]
+    final fun encodeJxl(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJxl|encodeJxl(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeJxl16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/JxlEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJxl16|encodeJxl16(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.JxlEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeJxr(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/JxrEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJxr|encodeJxr(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.JxrEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodeJxr(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJxr|encodeJxr(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int){}[0]
+    final fun encodeJxr(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJxr|encodeJxr(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeJxr16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/JxrEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJxr16|encodeJxr16(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.JxrEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeJxrCmyk(kotlin/Int, kotlin/Int, kotlin/ByteArray, io.github.yuroyami.imagekodec/JxrEncodeOptions = ..., io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJxrCmyk|encodeJxrCmyk(kotlin.Int;kotlin.Int;kotlin.ByteArray;io.github.yuroyami.imagekodec.JxrEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeJxrCmyk(kotlin/Int, kotlin/Int, kotlin/ShortArray, io.github.yuroyami.imagekodec/JxrEncodeOptions = ..., io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeJxrCmyk|encodeJxrCmyk(kotlin.Int;kotlin.Int;kotlin.ShortArray;io.github.yuroyami.imagekodec.JxrEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodePng(io.github.yuroyami.imagekodec/KiteAnimation): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodePng|encodePng(io.github.yuroyami.imagekodec.KiteAnimation){}[0]
     final fun encodePng(io.github.yuroyami.imagekodec/KiteAnimation, io.github.yuroyami.imagekodec/PngEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodePng|encodePng(io.github.yuroyami.imagekodec.KiteAnimation;io.github.yuroyami.imagekodec.PngEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodePng(io.github.yuroyami.imagekodec/KiteBitmap): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodePng|encodePng(io.github.yuroyami.imagekodec.KiteBitmap){}[0]
-    final fun encodePng(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/ImageMetadata): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodePng|encodePng(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.ImageMetadata){}[0]
+    final fun encodePng(io.github.yuroyami.imagekodec/KiteAnimation, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodePng|encodePng(io.github.yuroyami.imagekodec.KiteAnimation;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun encodePng(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/ImageMetadata, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodePng|encodePng(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodePng(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/PngEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodePng|encodePng(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.PngEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun encodePng(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodePng|encodePng(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodePng16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/PngEncodeOptions = ..., io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodePng16|encodePng16(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.PngEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodeTiff(io.github.yuroyami.imagekodec/KiteBitmap): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeTiff|encodeTiff(io.github.yuroyami.imagekodec.KiteBitmap){}[0]
     final fun encodeTiff(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/TiffEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeTiff|encodeTiff(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.TiffEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodeTiff(kotlin.collections/List<io.github.yuroyami.imagekodec/KiteBitmap>): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeTiff|encodeTiff(kotlin.collections.List<io.github.yuroyami.imagekodec.KiteBitmap>){}[0]
+    final fun encodeTiff(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeTiff|encodeTiff(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeTiff(kotlin.collections/List<io.github.yuroyami.imagekodec/KiteBitmap>, io.github.yuroyami.imagekodec/TiffEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeTiff|encodeTiff(kotlin.collections.List<io.github.yuroyami.imagekodec.KiteBitmap>;io.github.yuroyami.imagekodec.TiffEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodeTiff16(io.github.yuroyami.imagekodec/KiteBitmap16): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeTiff16|encodeTiff16(io.github.yuroyami.imagekodec.KiteBitmap16){}[0]
+    final fun encodeTiff(kotlin.collections/List<io.github.yuroyami.imagekodec/KiteBitmap>, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeTiff|encodeTiff(kotlin.collections.List<io.github.yuroyami.imagekodec.KiteBitmap>;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeTiff16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/TiffEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeTiff16|encodeTiff16(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.TiffEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodeTiff16(kotlin.collections/List<io.github.yuroyami.imagekodec/KiteBitmap16>): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeTiff16|encodeTiff16(kotlin.collections.List<io.github.yuroyami.imagekodec.KiteBitmap16>){}[0]
+    final fun encodeTiff16(io.github.yuroyami.imagekodec/KiteBitmap16, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeTiff16|encodeTiff16(io.github.yuroyami.imagekodec.KiteBitmap16;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeTiff16(kotlin.collections/List<io.github.yuroyami.imagekodec/KiteBitmap16>, io.github.yuroyami.imagekodec/TiffEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeTiff16|encodeTiff16(kotlin.collections.List<io.github.yuroyami.imagekodec.KiteBitmap16>;io.github.yuroyami.imagekodec.TiffEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun encodeTiff16(kotlin.collections/List<io.github.yuroyami.imagekodec/KiteBitmap16>, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeTiff16|encodeTiff16(kotlin.collections.List<io.github.yuroyami.imagekodec.KiteBitmap16>;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeTiffCmyk(kotlin/Int, kotlin/Int, kotlin/ByteArray, io.github.yuroyami.imagekodec/TiffEncodeOptions = ..., io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeTiffCmyk|encodeTiffCmyk(kotlin.Int;kotlin.Int;kotlin.ByteArray;io.github.yuroyami.imagekodec.TiffEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeTiffCmyk(kotlin/Int, kotlin/Int, kotlin/ShortArray, io.github.yuroyami.imagekodec/TiffEncodeOptions = ..., io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeTiffCmyk|encodeTiffCmyk(kotlin.Int;kotlin.Int;kotlin.ShortArray;io.github.yuroyami.imagekodec.TiffEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeWebp(io.github.yuroyami.imagekodec/KiteAnimation, io.github.yuroyami.imagekodec/WebpEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeWebp|encodeWebp(io.github.yuroyami.imagekodec.KiteAnimation;io.github.yuroyami.imagekodec.WebpEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeWebp(io.github.yuroyami.imagekodec/KiteBitmap): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeWebp|encodeWebp(io.github.yuroyami.imagekodec.KiteBitmap){}[0]
     final fun encodeWebp(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/ImageMetadata): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeWebp|encodeWebp(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.ImageMetadata){}[0]
     final fun encodeWebp(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/WebpEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeWebp|encodeWebp(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.WebpEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
-    final fun encodeWebp(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeWebp|encodeWebp(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int){}[0]
+    final fun encodeWebp(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeWebp|encodeWebp(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun encodeWebpLossless(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/ImageMetadata = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.encodeWebpLossless|encodeWebpLossless(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.ImageMetadata;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun framesThatFit(kotlin/ByteArray): kotlin/Int // io.github.yuroyami.imagekodec/ImageKodec.framesThatFit|framesThatFit(kotlin.ByteArray){}[0]
     final fun framesThatFit(kotlin/ByteArray, kotlin/Int, kotlin/Int): kotlin/Int // io.github.yuroyami.imagekodec/ImageKodec.framesThatFit|framesThatFit(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
-    final fun motionPhoto(kotlin/ByteArray): io.github.yuroyami.imagekodec/MotionPhotoInfo? // io.github.yuroyami.imagekodec/ImageKodec.motionPhoto|motionPhoto(kotlin.ByteArray){}[0]
+    final fun motionPhoto(kotlin/ByteArray, kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/MotionPhotoInfo? // io.github.yuroyami.imagekodec/ImageKodec.motionPhoto|motionPhoto(kotlin.ByteArray;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun probe(kotlin/ByteArray): io.github.yuroyami.imagekodec/ImageInfo // io.github.yuroyami.imagekodec/ImageKodec.probe|probe(kotlin.ByteArray){}[0]
     final fun probeOrNull(kotlin/ByteArray): io.github.yuroyami.imagekodec/ImageInfo? // io.github.yuroyami.imagekodec/ImageKodec.probeOrNull|probeOrNull(kotlin.ByteArray){}[0]
     final fun probePage(kotlin/ByteArray, kotlin/Int): io.github.yuroyami.imagekodec/ImageInfo // io.github.yuroyami.imagekodec/ImageKodec.probePage|probePage(kotlin.ByteArray;kotlin.Int){}[0]
     final fun readMetadata(kotlin/ByteArray): io.github.yuroyami.imagekodec/ImageMetadata // io.github.yuroyami.imagekodec/ImageKodec.readMetadata|readMetadata(kotlin.ByteArray){}[0]
     final fun registerHeifCodec(io.github.yuroyami.imagekodec/HeifCodec) // io.github.yuroyami.imagekodec/ImageKodec.registerHeifCodec|registerHeifCodec(io.github.yuroyami.imagekodec.HeifCodec){}[0]
     final fun registerHeifEncoder(io.github.yuroyami.imagekodec/HeifEncoder) // io.github.yuroyami.imagekodec/ImageKodec.registerHeifEncoder|registerHeifEncoder(io.github.yuroyami.imagekodec.HeifEncoder){}[0]
-    final fun removeMotion(kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.removeMotion|removeMotion(kotlin.ByteArray){}[0]
-    final fun repackJpeg(kotlin/ByteArray, kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.repackJpeg|repackJpeg(kotlin.ByteArray;kotlin.Boolean){}[0]
+    final fun removeMotion(kotlin/ByteArray, kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.removeMotion|removeMotion(kotlin.ByteArray;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun repackJpeg(kotlin/ByteArray, kotlin/Boolean = ..., kotlin/Function0<kotlin/Unit>? = ...): kotlin/ByteArray // io.github.yuroyami.imagekodec/ImageKodec.repackJpeg|repackJpeg(kotlin.ByteArray;kotlin.Boolean;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun setTileRunner(io.github.yuroyami.imagekodec/TileRunner) // io.github.yuroyami.imagekodec/ImageKodec.setTileRunner|setTileRunner(io.github.yuroyami.imagekodec.TileRunner){}[0]
-    final fun ssimulacra2(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/KiteBitmap): kotlin/Double // io.github.yuroyami.imagekodec/ImageKodec.ssimulacra2|ssimulacra2(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.KiteBitmap){}[0]
+    final fun ssimulacra2(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Function0<kotlin/Unit>? = ...): kotlin/Double // io.github.yuroyami.imagekodec/ImageKodec.ssimulacra2|ssimulacra2(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Function0<kotlin.Unit>?){}[0]
 }
 
 final fun (io.github.yuroyami.imagekodec/KiteAnimation).io.github.yuroyami.imagekodec/cropped(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int): io.github.yuroyami.imagekodec/KiteAnimation // io.github.yuroyami.imagekodec/cropped|cropped@io.github.yuroyami.imagekodec.KiteAnimation(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
@@ -1599,3 +1623,338 @@ final fun (io.github.yuroyami.imagekodec/KiteBitmap).io.github.yuroyami.imagekod
 final fun (io.github.yuroyami.imagekodec/KiteBitmap).io.github.yuroyami.imagekodec/scaled(kotlin/Int, kotlin/Int): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/scaled|scaled@io.github.yuroyami.imagekodec.KiteBitmap(kotlin.Int;kotlin.Int){}[0]
 final fun (io.github.yuroyami.imagekodec/KiteBitmap).io.github.yuroyami.imagekodec/transposed(): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/transposed|transposed@io.github.yuroyami.imagekodec.KiteBitmap(){}[0]
 final fun (io.github.yuroyami.imagekodec/KiteBitmap).io.github.yuroyami.imagekodec/transversed(): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/transversed|transversed@io.github.yuroyami.imagekodec.KiteBitmap(){}[0]
+
+// Targets: [apple]
+abstract fun interface io.github.yuroyami.imagekodec/CancellationSignal { // io.github.yuroyami.imagekodec/CancellationSignal|null[0]
+    abstract fun isCancelled(): kotlin/Boolean // io.github.yuroyami.imagekodec/CancellationSignal.isCancelled|isCancelled(){}[0]
+}
+
+// Targets: [apple]
+final class io.github.yuroyami.imagekodec/ImageCancelledException : kotlin/Exception // io.github.yuroyami.imagekodec/ImageCancelledException|null[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/convertCmykToSrgb(kotlin/Int, kotlin/Int, kotlin/ByteArray, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent): io.github.yuroyami.imagekodec/KiteBitmap? // io.github.yuroyami.imagekodec/convertCmykToSrgb|convertCmykToSrgb@io.github.yuroyami.imagekodec.ImageKodec(kotlin.Int;kotlin.Int;kotlin.ByteArray;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/convertCmykToSrgb(kotlin/Int, kotlin/Int, kotlin/ByteArray, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/KiteBitmap? // io.github.yuroyami.imagekodec/convertCmykToSrgb|convertCmykToSrgb@io.github.yuroyami.imagekodec.ImageKodec(kotlin.Int;kotlin.Int;kotlin.ByteArray;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/convertCmykToSrgb(kotlin/Int, kotlin/Int, kotlin/ShortArray, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent): io.github.yuroyami.imagekodec/KiteBitmap16? // io.github.yuroyami.imagekodec/convertCmykToSrgb|convertCmykToSrgb@io.github.yuroyami.imagekodec.ImageKodec(kotlin.Int;kotlin.Int;kotlin.ShortArray;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/convertCmykToSrgb(kotlin/Int, kotlin/Int, kotlin/ShortArray, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/KiteBitmap16? // io.github.yuroyami.imagekodec/convertCmykToSrgb|convertCmykToSrgb@io.github.yuroyami.imagekodec.ImageKodec(kotlin.Int;kotlin.Int;kotlin.ShortArray;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/convertToSrgb(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/convertToSrgb|convertToSrgb@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/convertToSrgb(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/convertToSrgb|convertToSrgb@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/convertToSrgb(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent): io.github.yuroyami.imagekodec/KiteBitmap16 // io.github.yuroyami.imagekodec/convertToSrgb|convertToSrgb@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/convertToSrgb(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/ColorProfile, io.github.yuroyami.imagekodec/RenderingIntent, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/KiteBitmap16 // io.github.yuroyami.imagekodec/convertToSrgb|convertToSrgb@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.ColorProfile;io.github.yuroyami.imagekodec.RenderingIntent;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decode(kotlin/ByteArray): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/decode|decode@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decode(kotlin/ByteArray, kotlin/Boolean, io.github.yuroyami.imagekodec/ColorTarget, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/decode|decode@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decode16(kotlin/ByteArray, kotlin/Int, kotlin/Boolean, io.github.yuroyami.imagekodec/ColorTarget, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/KiteBitmap16 // io.github.yuroyami.imagekodec/decode16|decode16@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodeAnimation(kotlin/ByteArray, kotlin/Boolean, kotlin/Int, io.github.yuroyami.imagekodec/ColorTarget, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/KiteAnimation // io.github.yuroyami.imagekodec/decodeAnimation|decodeAnimation@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Boolean;kotlin.Int;io.github.yuroyami.imagekodec.ColorTarget;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodeAnimationDownscaledTo(kotlin/ByteArray, kotlin/Int, kotlin/Int, kotlin/Boolean, kotlin/Int, io.github.yuroyami.imagekodec/ColorTarget, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/KiteAnimation // io.github.yuroyami.imagekodec/decodeAnimationDownscaledTo|decodeAnimationDownscaledTo@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.Int;io.github.yuroyami.imagekodec.ColorTarget;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodeAnimationFrames(kotlin/ByteArray, kotlin/Boolean, kotlin/Int, io.github.yuroyami.imagekodec/ColorTarget, io.github.yuroyami.imagekodec/CancellationSignal, kotlin/Function1<io.github.yuroyami.imagekodec/KiteFrame, kotlin/Unit>): io.github.yuroyami.imagekodec/KiteAnimationTiming // io.github.yuroyami.imagekodec/decodeAnimationFrames|decodeAnimationFrames@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Boolean;kotlin.Int;io.github.yuroyami.imagekodec.ColorTarget;io.github.yuroyami.imagekodec.CancellationSignal;kotlin.Function1<io.github.yuroyami.imagekodec.KiteFrame,kotlin.Unit>){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodeAnimationFrames(kotlin/ByteArray, kotlin/Int, kotlin/Int, kotlin/Boolean, kotlin/Int, io.github.yuroyami.imagekodec/ColorTarget, io.github.yuroyami.imagekodec/CancellationSignal, kotlin/Function1<io.github.yuroyami.imagekodec/KiteFrame, kotlin/Unit>): io.github.yuroyami.imagekodec/KiteAnimationTiming // io.github.yuroyami.imagekodec/decodeAnimationFrames|decodeAnimationFrames@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.Int;io.github.yuroyami.imagekodec.ColorTarget;io.github.yuroyami.imagekodec.CancellationSignal;kotlin.Function1<io.github.yuroyami.imagekodec.KiteFrame,kotlin.Unit>){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodeAuxiliaryImage(kotlin/ByteArray, kotlin/Int, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/KiteBitmap16 // io.github.yuroyami.imagekodec/decodeAuxiliaryImage|decodeAuxiliaryImage@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Int;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodeDownscaledTo(kotlin/ByteArray, kotlin/Int, kotlin/Int, kotlin/Boolean, io.github.yuroyami.imagekodec/ColorTarget, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/decodeDownscaledTo|decodeDownscaledTo@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodeGainMap(kotlin/ByteArray, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/HeifGainMap? // io.github.yuroyami.imagekodec/decodeGainMap|decodeGainMap@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodeJpegComponents(kotlin/ByteArray, kotlin/Int, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/JpegComponents // io.github.yuroyami.imagekodec/decodeJpegComponents|decodeJpegComponents@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Int;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodeJpxComponents(kotlin/ByteArray, kotlin/Int, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/JpxComponents // io.github.yuroyami.imagekodec/decodeJpxComponents|decodeJpxComponents@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Int;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodePage(kotlin/ByteArray, kotlin/Int, kotlin/Boolean, io.github.yuroyami.imagekodec/ColorTarget, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/decodePage|decodePage@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodePartial(kotlin/ByteArray, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/PartialImage // io.github.yuroyami.imagekodec/decodePartial|decodePartial@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodeReduced(kotlin/ByteArray, kotlin/Int, kotlin/Boolean, io.github.yuroyami.imagekodec/ColorTarget, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/decodeReduced|decodeReduced@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodeScaled(kotlin/ByteArray, kotlin/Int, kotlin/Int): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/decodeScaled|decodeScaled@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodeScaled(kotlin/ByteArray, kotlin/Int, kotlin/Int, kotlin/Boolean, io.github.yuroyami.imagekodec/ColorTarget, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/decodeScaled|decodeScaled@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/decodeThumbnail(kotlin/ByteArray, kotlin/Int, kotlin/Int, kotlin/Boolean, io.github.yuroyami.imagekodec/ColorTarget, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/KiteBitmap? // io.github.yuroyami.imagekodec/decodeThumbnail|decodeThumbnail@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeAvif(io.github.yuroyami.imagekodec/KiteAnimation, io.github.yuroyami.imagekodec/HeifEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeAvif|encodeAvif@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteAnimation;io.github.yuroyami.imagekodec.HeifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeAvif(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/HeifEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeAvif|encodeAvif@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.HeifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeAvif(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeAvif|encodeAvif@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeAvif(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeAvif|encodeAvif@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeAvif16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/HeifEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeAvif16|encodeAvif16@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.HeifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeBmp(io.github.yuroyami.imagekodec/KiteBitmap): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeBmp|encodeBmp@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeBmp(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/BmpEncodeOptions): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeBmp|encodeBmp@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.BmpEncodeOptions){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeBmp(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/BmpEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeBmp|encodeBmp@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.BmpEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeBmp(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/BmpEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeBmp|encodeBmp@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.BmpEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeCcitt(io.github.yuroyami.imagekodec/KiteBitmap): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeCcitt|encodeCcitt@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeCcitt(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeCcitt|encodeCcitt@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeCcitt(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/CcittEncodeOptions, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeCcitt|encodeCcitt@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.CcittEncodeOptions;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeGif(io.github.yuroyami.imagekodec/KiteAnimation, io.github.yuroyami.imagekodec/GifEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeGif|encodeGif@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteAnimation;io.github.yuroyami.imagekodec.GifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeGif(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/GifEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeGif|encodeGif@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.GifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeHeic(io.github.yuroyami.imagekodec/KiteAnimation, io.github.yuroyami.imagekodec/HeifEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeHeic|encodeHeic@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteAnimation;io.github.yuroyami.imagekodec.HeifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeHeic(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/HeifEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeHeic|encodeHeic@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.HeifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeHeic(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeHeic|encodeHeic@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeHeic(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeHeic|encodeHeic@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeHeic16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/HeifEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeHeic16|encodeHeic16@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.HeifEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJbig2(io.github.yuroyami.imagekodec/KiteBitmap): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJbig2|encodeJbig2@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJbig2(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJbig2|encodeJbig2@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJbig2(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/Jbig2EncodeOptions, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJbig2|encodeJbig2@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.Jbig2EncodeOptions;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJp2(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/Jp2EncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJp2|encodeJp2@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.Jp2EncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJp2(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJp2|encodeJp2@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJp2(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJp2|encodeJp2@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJp2_16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/Jp2EncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJp2_16|encodeJp2_16@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.Jp2EncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/JpegEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJpeg|encodeJpeg@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.JpegEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJpeg|encodeJpeg@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJpeg|encodeJpeg@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/ImageMetadata): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJpeg|encodeJpeg@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.ImageMetadata){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJpeg|encodeJpeg@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/JpegEncoderKind): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJpeg|encodeJpeg@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.JpegEncoderKind){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/JpegEncoderKind, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJpeg|encodeJpeg@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.JpegEncoderKind;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/JpegEncoderKind): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJpeg|encodeJpeg@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.JpegEncoderKind){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJpeg(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/JpegEncoderKind, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJpeg|encodeJpeg@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.JpegEncoderKind;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJpeg16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/JpegEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJpeg16|encodeJpeg16@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.JpegEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJxl(io.github.yuroyami.imagekodec/KiteAnimation, io.github.yuroyami.imagekodec/JxlEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJxl|encodeJxl@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteAnimation;io.github.yuroyami.imagekodec.JxlEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJxl(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/JxlEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJxl|encodeJxl@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.JxlEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJxl(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJxl|encodeJxl@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJxl(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJxl|encodeJxl@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJxl16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/JxlEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJxl16|encodeJxl16@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.JxlEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJxr(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/JxrEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJxr|encodeJxr@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.JxrEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJxr(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJxr|encodeJxr@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJxr(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJxr|encodeJxr@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJxr16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/JxrEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJxr16|encodeJxr16@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.JxrEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJxrCmyk(kotlin/Int, kotlin/Int, kotlin/ByteArray, io.github.yuroyami.imagekodec/JxrEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJxrCmyk|encodeJxrCmyk@io.github.yuroyami.imagekodec.ImageKodec(kotlin.Int;kotlin.Int;kotlin.ByteArray;io.github.yuroyami.imagekodec.JxrEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeJxrCmyk(kotlin/Int, kotlin/Int, kotlin/ShortArray, io.github.yuroyami.imagekodec/JxrEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeJxrCmyk|encodeJxrCmyk@io.github.yuroyami.imagekodec.ImageKodec(kotlin.Int;kotlin.Int;kotlin.ShortArray;io.github.yuroyami.imagekodec.JxrEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodePng(io.github.yuroyami.imagekodec/KiteAnimation): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodePng|encodePng@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteAnimation){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodePng(io.github.yuroyami.imagekodec/KiteAnimation, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodePng|encodePng@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteAnimation;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodePng(io.github.yuroyami.imagekodec/KiteAnimation, io.github.yuroyami.imagekodec/PngEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodePng|encodePng@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteAnimation;io.github.yuroyami.imagekodec.PngEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodePng(io.github.yuroyami.imagekodec/KiteBitmap): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodePng|encodePng@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodePng(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodePng|encodePng@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodePng(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/ImageMetadata): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodePng|encodePng@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.ImageMetadata){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodePng(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodePng|encodePng@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodePng(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/PngEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodePng|encodePng@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.PngEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodePng16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/PngEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodePng16|encodePng16@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.PngEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeTiff(io.github.yuroyami.imagekodec/KiteBitmap): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeTiff|encodeTiff@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeTiff(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeTiff|encodeTiff@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeTiff(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/TiffEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeTiff|encodeTiff@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.TiffEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeTiff(kotlin.collections/List<io.github.yuroyami.imagekodec/KiteBitmap>): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeTiff|encodeTiff@io.github.yuroyami.imagekodec.ImageKodec(kotlin.collections.List<io.github.yuroyami.imagekodec.KiteBitmap>){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeTiff(kotlin.collections/List<io.github.yuroyami.imagekodec/KiteBitmap>, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeTiff|encodeTiff@io.github.yuroyami.imagekodec.ImageKodec(kotlin.collections.List<io.github.yuroyami.imagekodec.KiteBitmap>;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeTiff(kotlin.collections/List<io.github.yuroyami.imagekodec/KiteBitmap>, io.github.yuroyami.imagekodec/TiffEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeTiff|encodeTiff@io.github.yuroyami.imagekodec.ImageKodec(kotlin.collections.List<io.github.yuroyami.imagekodec.KiteBitmap>;io.github.yuroyami.imagekodec.TiffEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeTiff16(io.github.yuroyami.imagekodec/KiteBitmap16): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeTiff16|encodeTiff16@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap16){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeTiff16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeTiff16|encodeTiff16@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeTiff16(io.github.yuroyami.imagekodec/KiteBitmap16, io.github.yuroyami.imagekodec/TiffEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeTiff16|encodeTiff16@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap16;io.github.yuroyami.imagekodec.TiffEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeTiff16(kotlin.collections/List<io.github.yuroyami.imagekodec/KiteBitmap16>): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeTiff16|encodeTiff16@io.github.yuroyami.imagekodec.ImageKodec(kotlin.collections.List<io.github.yuroyami.imagekodec.KiteBitmap16>){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeTiff16(kotlin.collections/List<io.github.yuroyami.imagekodec/KiteBitmap16>, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeTiff16|encodeTiff16@io.github.yuroyami.imagekodec.ImageKodec(kotlin.collections.List<io.github.yuroyami.imagekodec.KiteBitmap16>;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeTiff16(kotlin.collections/List<io.github.yuroyami.imagekodec/KiteBitmap16>, io.github.yuroyami.imagekodec/TiffEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeTiff16|encodeTiff16@io.github.yuroyami.imagekodec.ImageKodec(kotlin.collections.List<io.github.yuroyami.imagekodec.KiteBitmap16>;io.github.yuroyami.imagekodec.TiffEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeTiffCmyk(kotlin/Int, kotlin/Int, kotlin/ByteArray, io.github.yuroyami.imagekodec/TiffEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeTiffCmyk|encodeTiffCmyk@io.github.yuroyami.imagekodec.ImageKodec(kotlin.Int;kotlin.Int;kotlin.ByteArray;io.github.yuroyami.imagekodec.TiffEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeTiffCmyk(kotlin/Int, kotlin/Int, kotlin/ShortArray, io.github.yuroyami.imagekodec/TiffEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeTiffCmyk|encodeTiffCmyk@io.github.yuroyami.imagekodec.ImageKodec(kotlin.Int;kotlin.Int;kotlin.ShortArray;io.github.yuroyami.imagekodec.TiffEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeWebp(io.github.yuroyami.imagekodec/KiteAnimation, io.github.yuroyami.imagekodec/WebpEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeWebp|encodeWebp@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteAnimation;io.github.yuroyami.imagekodec.WebpEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeWebp(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/WebpEncodeOptions, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeWebp|encodeWebp@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.WebpEncodeOptions;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeWebp(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeWebp|encodeWebp@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeWebp(io.github.yuroyami.imagekodec/KiteBitmap, kotlin/Int, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeWebp|encodeWebp@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;kotlin.Int;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/encodeWebpLossless(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/ImageMetadata, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/encodeWebpLossless|encodeWebpLossless@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.ImageMetadata;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/motionPhoto(kotlin/ByteArray): io.github.yuroyami.imagekodec/MotionPhotoInfo? // io.github.yuroyami.imagekodec/motionPhoto|motionPhoto@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/motionPhoto(kotlin/ByteArray, io.github.yuroyami.imagekodec/CancellationSignal): io.github.yuroyami.imagekodec/MotionPhotoInfo? // io.github.yuroyami.imagekodec/motionPhoto|motionPhoto@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/removeMotion(kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.imagekodec/removeMotion|removeMotion@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/removeMotion(kotlin/ByteArray, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/removeMotion|removeMotion@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/repackJpeg(kotlin/ByteArray, kotlin/Boolean): kotlin/ByteArray // io.github.yuroyami.imagekodec/repackJpeg|repackJpeg@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Boolean){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/repackJpeg(kotlin/ByteArray, kotlin/Boolean, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/ByteArray // io.github.yuroyami.imagekodec/repackJpeg|repackJpeg@io.github.yuroyami.imagekodec.ImageKodec(kotlin.ByteArray;kotlin.Boolean;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/ssimulacra2(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/KiteBitmap): kotlin/Double // io.github.yuroyami.imagekodec/ssimulacra2|ssimulacra2@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.KiteBitmap){}[0]
+
+// Targets: [apple]
+final fun (io.github.yuroyami.imagekodec/ImageKodec).io.github.yuroyami.imagekodec/ssimulacra2(io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/KiteBitmap, io.github.yuroyami.imagekodec/CancellationSignal): kotlin/Double // io.github.yuroyami.imagekodec/ssimulacra2|ssimulacra2@io.github.yuroyami.imagekodec.ImageKodec(io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.KiteBitmap;io.github.yuroyami.imagekodec.CancellationSignal){}[0]
