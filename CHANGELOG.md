@@ -167,7 +167,8 @@ reviewable in the diff.
   by 90 degrees. Before, `width` and `height` of the animation were swapped, though its frame was right (#236).
 - The constructor of `GainMap` carries `@Throws`, so Swift catches the error for a gain map that is not a
   JPEG, where the app ended. So do `registerHeifCodec`, `encodeTiff(bitmap)`, `encodeTiff16(bitmap)` and
-  `encodePng(bitmap, metadata)`, which can refuse an argument too. Swift code calls them with `try` (#233).
+  `encodePng(bitmap, metadata)`, which can refuse an argument too. Swift code calls them with `try`,
+  and Java code has to catch the checked `ImageDecodeException` of `new GainMap(bytes)` (#233).
 - A still AVIF or HEIC whose data codes a picture over 2^20 pixels and over four times the size it shows is
   refused before that picture decodes, and all its pictures together have the work limit of an animation.
   Damaged files of a few hundred bytes allocated over a gigabyte for a picture of 12 by 10 (#274).

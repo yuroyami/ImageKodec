@@ -62,16 +62,16 @@ null instead. Anything else from a decoder entry point is a bug worth reporting:
   the size of the file in all.
 - **Work bounds of single formats**: the splines, patches and samples of a JPEG XL file, and the
   symbols and patterns of a JBIG2 page.
-- **A metadata budget**: the compressed EXIF and XMP boxes of a JPEG XL file unpack to 16 MB
-  together at most.
+- **A metadata budget**: the compressed EXIF and XMP boxes of a JPEG XL file give 16 MB together
+  at most, and so do the compressed XMP (`iTXt`) and ICC profile (`iCCP`) chunks of a PNG.
 - **Exact-size inflate caps** on PNG and TIFF: the expected decompressed size is
   computed from the headers and enforced during inflation, not after.
 - **Bounds-checked readers** throughout, so truncation surfaces as a decode error
   with a position rather than as a crash, or, in a JPEG after its first scan header,
   as a picture with blocks missing.
-- **A fuzz suite in CI** that mutates valid files thousands of ways per run and
-  fails on any exception type other than `ImageDecodeException`. On the JVM it also fails
-  on a decode that allocates more than 128 MB past four times the picture its header
+- **A fuzz suite in CI** that mutates valid files thousands of ways per run, drives every
+  function of `ImageKodec` that takes the bytes of a file, and fails on any exception type
+  other than `ImageDecodeException`. On the JVM it also fails on a decode that allocates more than 128 MB past four times the picture its header
   declares, or takes more than ten seconds of processor time.
 
 ## Reducing your own exposure
