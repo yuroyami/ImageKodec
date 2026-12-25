@@ -28,6 +28,9 @@ class HeifBuilder(val major: String = "avif", val brands: List<String> = listOf(
     val groups = ArrayList<Pair<String, LongArray>>()
     var primary: Int? = 1
 
+    /** Writes an array that several items have as their data or as a property, or a track as its samples, once, for all of them to point to. */
+    var shared = false
+
     fun add(
         id: Int, type: String, data: ByteArray, properties: List<Pair<ByteArray, Boolean>>,
         hidden: Boolean = false, idat: Boolean = false, extents: Int = 1, contentType: String? = null,
@@ -57,6 +60,9 @@ class HeifBuilder(val major: String = "avif", val brands: List<String> = listOf(
             val n = item.extents
             List(n) { k -> item.data.copyOfRange(item.data.size * k / n, item.data.size * (k + 1) / n) }
         }
+        // Arrays compare by identity, so this finds the first item with the same one.
+        val firstOf = HashMap<ByteArray, Int>()
+        for ((i, item) in items.withIndex()) if (!item.idat && item.data !in firstOf) firstOf[item.data] = i
         fun meta(mdatStart: Int): ByteArray {
             var idat = ByteArray(0)
             var mdatAt = mdatStart + 8
@@ -71,11 +77,16 @@ class HeifBuilder(val major: String = "avif", val brands: List<String> = listOf(
             val order = items.indices.filter { !items[it].idat }
             val offsets = HashMap<Pair<Int, Int>, Int>()
             for (i in order) for (k in pieces[i].indices.reversed()) {
+                val first = if (shared) firstOf.getValue(items[i].data) else i
+                if (first != i) {
+                    offsets[i to k] = offsets.getValue(first to k)
+                    continue
+                }
                 offsets[i to k] = mdatAt
                 mdatAt += pieces[i][k].size
             }
             for (i in order) extentsOf[items[i].id] = pieces[i].indices.map { k -> offsets.getValue(i to k) to pieces[i][k].size }
-            var iloc = be16(0x4400) + be16(items.size)
+            val iloc = arrayListOf(be16(0x4400), be16(items.size))
             for (item in items) {
                 iloc += be16(item.id) + be16(if (item.idat) 1 else 0) + be16(0)
                 if (item.idat) {
@@ -86,21 +97,22 @@ class HeifBuilder(val major: String = "avif", val brands: List<String> = listOf(
                     for ((o, l) in e) iloc += be32(o) + be32(l)
                 }
             }
-            var iinf = be16(items.size)
+            val iinf = arrayListOf(be16(items.size))
             for (item in items) {
                 iinf += fullBox("infe", 2, if (item.hidden) 1 else 0, be16(item.id) + be16(0) + item.type.encodeToByteArray() + byteArrayOf(0) +
                         (item.contentType?.let { it.encodeToByteArray() + byteArrayOf(0) } ?: ByteArray(0)))
             }
-            var ipco = ByteArray(0)
-            var ipma = be32(items.size)
-            var index = 0
+            val ipco = ArrayList<ByteArray>()
+            val ipma = arrayListOf(be32(items.size))
+            val written = HashMap<ByteArray, Int>()
             // Past 127 properties an index takes 15 bits, which ipma's flag 1 asks for.
             val wide = items.sumOf { it.properties.size } > 127
             for (item in items) {
                 ipma += be16(item.id) + byteArrayOf(item.properties.size.toByte())
                 for ((p, essential) in item.properties) {
-                    ipco += p
-                    index++
+                    val index = written[p]?.takeIf { shared } ?: ipco.size + 1
+                    if (index > ipco.size) ipco += p
+                    written[p] = index
                     ipma += if (wide) be16((if (essential) 0x8000 else 0) or index) else byteArrayOf(((if (essential) 0x80 else 0) or index).toByte())
                 }
             }
@@ -110,10 +122,10 @@ class HeifBuilder(val major: String = "avif", val brands: List<String> = listOf(
             }
             var children = fullBox("hdlr", 0, 0, be32(0) + "pict".encodeToByteArray() + ByteArray(12) + byteArrayOf(0))
             primary?.let { children += fullBox("pitm", 0, 0, be16(it)) }
-            children += fullBox("iloc", 1, 0, iloc)
-            children += fullBox("iinf", 0, 0, iinf)
+            children += fullBox("iloc", 1, 0, iloc.joined())
+            children += fullBox("iinf", 0, 0, iinf.joined())
             if (references.isNotEmpty()) children += fullBox("iref", 0, 0, irefs.joined())
-            children += box("iprp", box("ipco", ipco) + fullBox("ipma", 0, if (wide) 1 else 0, ipma))
+            children += box("iprp", box("ipco", ipco.joined()) + fullBox("ipma", 0, if (wide) 1 else 0, ipma.joined()))
             if (idat.isNotEmpty()) children += box("idat", idat)
             if (groups.isNotEmpty()) {
                 var grpl = ByteArray(0)
@@ -130,9 +142,12 @@ class HeifBuilder(val major: String = "avif", val brands: List<String> = listOf(
         val mdatStart = ftyp.size + size + moovSize
         val meta = if (withMeta) meta(mdatStart) else ByteArray(0)
         var mdat = ByteArray(0)
-        for (i in items.indices.filter { !items[it].idat }) for (k in pieces[i].indices.reversed()) mdat += pieces[i][k]
+        for (i in items.indices) {
+            if (items[i].idat || (shared && firstOf[items[i].data] != i)) continue
+            for (k in pieces[i].indices.reversed()) mdat += pieces[i][k]
+        }
         val moov = moov(mdatStart + 8 + mdat.size)
-        for (t in tracks) for (sample in t.samples) mdat += sample
+        for (t in tracks) for (sample in if (shared) t.samples.distinct() else t.samples) mdat += sample
         return ftyp + meta + moov + box("mdat", mdat)
     }
 
@@ -158,10 +173,12 @@ class HeifBuilder(val major: String = "avif", val brands: List<String> = listOf(
             val stsd = fullBox("stsd", 0, 0, be32(1) + entry)
             val stts = fullBox("stts", 0, 0, be32(t.durations.size) + t.durations.fold(ByteArray(0)) { a, d -> a + be32(1) + be32(d) })
             val ctts = t.ctts?.let { runs -> fullBox("ctts", t.cttsVersion, 0, be32(runs.size) + runs.fold(ByteArray(0)) { a, (n, o) -> a + be32(n) + be32(o) }) } ?: ByteArray(0)
-            val stsc = fullBox("stsc", 0, 0, be32(1) + be32(1) + be32(t.samples.size) + be32(1))
+            val chunks = if (shared) t.samples.size else 1
+            val stsc = fullBox("stsc", 0, 0, be32(1) + be32(1) + be32(t.samples.size / chunks) + be32(1))
             val stsz = fullBox("stsz", 0, 0, be32(0) + be32(t.samples.size) + t.samples.fold(ByteArray(0)) { a, s -> a + be32(s.size) })
-            val stco = fullBox("stco", 0, 0, be32(1) + be32(at))
-            at += t.samples.sumOf { it.size }
+            val placed = HashMap<ByteArray, Int>()
+            val starts = t.samples.map { sample -> placed.getOrPut(sample) { at }.also { if (!shared || it == at) at += sample.size } }
+            val stco = fullBox("stco", 0, 0, be32(chunks) + starts.take(chunks).map { be32(it) }.joined())
             val stbl = box("stbl", stsd + stts + ctts + stsc + stsz + stco)
             val mdia = box("mdia", mdhd + hdlr + box("minf", stbl))
             traks += box("trak", tkhd + (if (tref.isEmpty()) ByteArray(0) else box("tref", tref)) + edts + mdia)

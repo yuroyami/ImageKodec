@@ -51,6 +51,10 @@ null instead. Anything else from a decoder entry point is a bug worth reporting:
   stay within a work budget of the input size, at most 2^30 pixels. Hidden JPEG XL
   frames, AVIF and HEIC crops, and later AVIF and HEIC pictures count toward the
   work. `docs/limits.md` gives the numbers.
+- **A work budget for derived HEIF images**: the pixels that an AVIF or HEIC overlay, grid or
+  sample transform makes and uses, summed over every use of an input, must stay within a budget
+  of the input size, at most 2^30 pixels, and the pictures it keeps in memory for a later use
+  within the pixel budget. Both are counted from the headers, so `probe` refuses the same files.
 - **Exact-size inflate caps** on PNG and TIFF: the expected decompressed size is
   computed from the headers and enforced during inflation, not after.
 - **Bounds-checked readers** throughout, so truncation surfaces as a decode error

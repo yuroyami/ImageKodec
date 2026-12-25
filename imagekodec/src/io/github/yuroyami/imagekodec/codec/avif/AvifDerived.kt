@@ -9,6 +9,9 @@ import io.github.yuroyami.imagekodec.internal.Tiles
 internal class AvifGrid(val rows: Int, val columns: Int, val width: Int, val height: Int) {
 
     companion object {
+        /** The most bytes [read] looks at. */
+        const val MAX_BYTES = 12
+
         fun read(data: ByteArray): AvifGrid {
             val r = IsoReader(data, 0, data.size, "grid")
             val version = r.u8()
@@ -206,6 +209,9 @@ internal class AvifGridWindow(
 /** An `iovl` derived image (ISO/IEC 23008-12 section 6.6.2.2): inputs drawn on a filled canvas at offsets. */
 internal class AvifOverlay(val fill: IntArray, val width: Int, val height: Int, val offsets: List<Pair<Long, Long>>) {
     companion object {
+        /** The most bytes [read] looks at for [inputs] inputs. */
+        fun maxBytes(inputs: Int): Int = 18 + 8 * inputs
+
         fun read(data: ByteArray, inputs: Int): AvifOverlay {
             val r = IsoReader(data, 0, data.size, "iovl")
             val version = r.u8()
@@ -234,6 +240,9 @@ internal class AvifOverlay(val fill: IntArray, val width: Int, val height: Int, 
 internal object AvifSampleTransform {
 
     private class Expression(val bits: Int, val tokens: IntArray, val constants: LongArray)
+
+    /** The most bytes the expression takes: 255 tokens, each a constant of 8 bytes. */
+    const val MAX_BYTES = 2 + 255 * 9
 
     /** The inputs that tokens can name. */
     private const val MAX_INPUTS = 32

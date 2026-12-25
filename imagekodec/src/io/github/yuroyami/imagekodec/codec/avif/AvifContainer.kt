@@ -86,6 +86,9 @@ internal class AvifItem(val id: Long, val type: Int, val hidden: Boolean) {
     val unknownEssential = ArrayList<Int>()
     var location: AvifLocation? = null
 
+    /** Whether `ipma` has given this item its properties. */
+    var associated = false
+
     /** The content type of a `mime` item, such as `application/rdf+xml` for XMP. */
     var contentType: String? = null
 
@@ -147,6 +150,26 @@ internal class AvifTrack(
     val isAuxiliary: Boolean get() = auxType != null || references.any { it.type == AvifContainer.AUXL }
 }
 
+/** What is read of each item, by its id, once: a file can ask for the same item tens of thousands of times. A refusal is remembered as well. */
+internal class PerItem<T> {
+    private val values = HashMap<Long, T>()
+    private val refusals = HashMap<Long, ImageDecodeException>()
+
+    fun get(id: Long, read: () -> T): T {
+        refusals[id]?.let { throw it }
+        if (values.containsKey(id)) {
+            @Suppress("UNCHECKED_CAST")
+            return values[id] as T
+        }
+        try {
+            return read().also { values[id] = it }
+        } catch (e: ImageDecodeException) {
+            refusals[id] = e
+            throw e
+        }
+    }
+}
+
 /**
  * The structure of an AVIF file (AV1 Image File Format 1.1, over HEIF and ISO base media):
  * its brands, the items of its `meta` box with their locations, properties and references,
@@ -174,8 +197,16 @@ internal class AvifContainer(
     /** What each item's codec reads from its headers, by item id: the size, the colour and the frame check all ask (#245). */
     val inspected = HashMap<Long, HeifCodecInfo>()
 
-    /** What each item shows, by item id. */
+    /** What each item shows, and what its properties and those of the items under it say, by item id. */
     val shown = HashMap<Long, AvifDecoder.Shown>()
+    val sizes = PerItem<Pair<Int, Int>>()
+    val depths = PerItem<Int>()
+    val colours = PerItem<AvifCicp?>()
+    val subsamplings = PerItem<Pair<Int, Int>>()
+
+    /** The headers of `grid` and `iovl` items, null where the file is cut off before them. */
+    val grids = PerItem<AvifGrid?>()
+    val overlays = PerItem<AvifOverlay?>()
 
     private val uses: Map<Long, Int> by lazy {
         val out = HashMap<Long, Int>()
@@ -243,8 +274,70 @@ internal class AvifContainer(
     /** The bytes of [item], its extents joined in order. */
     fun itemData(item: AvifItem): ByteArray = itemSpan(item).bytes()
 
+    /** The first [count] bytes of [item], or all of them when it has fewer. The header of a derived image may have any padding after it. */
+    fun itemHead(item: AvifItem, count: Int): ByteArray {
+        val (source, sourceStart, spans) = placed(item)
+        val out = ByteArray(minOf(count.toLong(), spans.sumOf { it.second }).toInt())
+        var at = 0
+        for ((offset, length) in spans) {
+            if (at == out.size) break
+            val n = minOf(length, (out.size - at).toLong()).toInt()
+            source.copyInto(out, at, sourceStart + offset.toInt(), sourceStart + offset.toInt() + n)
+            at += n
+        }
+        return out
+    }
+
+    /** [itemHead], or null when the item reaches past the end of the data. */
+    fun itemHeadOrNull(item: AvifItem, count: Int): ByteArray? = try {
+        itemHead(item, count)
+    } catch (_: Truncated) {
+        null
+    }
+
+    /**
+     * Refuses coded items and samples that share the bytes of the file so often that reading each of them takes much longer than
+     * reading the file. An encoder may store equal tiles once, so 64 MiB in all, or 16 times the file, is fine.
+     */
+    private fun checkClaims() {
+        var claimed = 0L
+        for (item in items.values) {
+            if (HeifCodecs.forItem(item.type) == null) continue
+            for (p in item.properties) claimed += if (p is AvifProperty.Av1Config) p.payload.size else (p as? AvifProperty.Other)?.payload?.size ?: 0
+            if (item.location == null) continue
+            // An item that cannot be read, as one past the end of the first part of a file, costs nothing.
+            claimed += try {
+                placed(item).third.sumOf { it.second }
+            } catch (_: ImageDecodeException) {
+                0
+            }
+        }
+        for (t in tracks) for (i in t.sizes.indices) {
+            if (t.offsets[i] >= 0 && t.offsets[i] <= data.size && t.sizes[i] <= data.size - t.offsets[i]) claimed += t.sizes[i]
+        }
+        if (claimed > maxOf(MIN_CLAIMS, data.size * MAX_CLAIMS)) {
+            throw ImageDecodeException("AVIF: the coded items and samples hold $claimed bytes in a file of ${data.size}")
+        }
+    }
+
     /** Where the bytes of [item] are: in the file itself when it has one extent, as nearly every item has, else joined. */
     fun itemSpan(item: AvifItem): AvifSpan {
+        val (source, sourceStart, spans) = placed(item)
+        if (spans.size == 1) {
+            val (offset, length) = spans[0]
+            return AvifSpan(source, sourceStart + offset.toInt(), sourceStart + (offset + length).toInt())
+        }
+        val out = ByteArray(spans.sumOf { it.second }.toInt())
+        var at = 0
+        for ((offset, length) in spans) {
+            source.copyInto(out, at, sourceStart + offset.toInt(), sourceStart + offset.toInt() + length.toInt())
+            at += length.toInt()
+        }
+        return AvifSpan(out, 0, out.size)
+    }
+
+    /** The array [item] lies in, the offset its extents count from, and the offset and length of each extent. */
+    private fun placed(item: AvifItem): Triple<ByteArray, Int, List<Pair<Long, Long>>> {
         val loc = item.location ?: throw ImageDecodeException("AVIF: item ${item.id} has no location")
         if (loc.dataReference != 0) throw UnsupportedImageException("AVIF item data in another file")
         val (source, sourceStart, sourceEnd) = when (loc.method) {
@@ -269,17 +362,7 @@ internal class AvifContainer(
             offset to length
         }
         if (total > sourceSize) throw Truncated("AVIF: item ${item.id} is larger than the file")
-        if (spans.size == 1) {
-            val (offset, length) = spans[0]
-            return AvifSpan(source, sourceStart + offset.toInt(), sourceStart + (offset + length).toInt())
-        }
-        val out = ByteArray(total.toInt())
-        var at = 0
-        for ((offset, length) in spans) {
-            source.copyInto(out, at, sourceStart + offset.toInt(), sourceStart + offset.toInt() + length.toInt())
-            at += length.toInt()
-        }
-        return AvifSpan(out, 0, out.size)
+        return Triple(source, sourceStart, spans)
     }
 
     /** The bytes of sample [index] of [track]. */
@@ -409,6 +492,9 @@ internal class AvifContainer(
             return intArrayOf(hvcC[16].toInt() and 3, (hvcC[17].toInt() and 7) + 8, (hvcC[18].toInt() and 7) + 8)
         }
 
+        private const val MIN_CLAIMS = 64L * 1024 * 1024
+        private const val MAX_CLAIMS = 16L
+
         const val ALPHA_URN = "urn:mpeg:mpegB:cicp:systems:auxiliary:alpha"
         const val ALPHA_URN_HEVC = "urn:mpeg:hevc:2015:auxid:1"
 
@@ -488,7 +574,7 @@ internal class AvifContainer(
                 children.firstOrNull { it.type == fourcc("iprp") }?.let { readProperties(data, it, items) }
             }
             val tracks = boxes.filter { it.type == MOOV }.flatMap { readTracks(data, it) }
-            return AvifContainer(data, major, brands, items, primary, references, groups, tracks, idat)
+            return AvifContainer(data, major, brands, items, primary, references, groups, tracks, idat).also { it.checkClaims() }
         }
 
         private fun readItemInfo(data: ByteArray, box: IsoBox, items: MutableMap<Long, AvifItem>) {
@@ -567,7 +653,10 @@ internal class AvifContainer(
                 for (i in 0 until count) {
                     val id = if (version < 1) r.u16().toLong() else r.u32()
                     val associations = r.u8()
-                    val item = items[id]
+                    // An item is associated once. Where a file does it again, libavif 1.0.4 refuses the file and
+                    // libheif 1.17.6 goes by the first entry, as here; adding them up would turn a picture twice.
+                    val item = items[id]?.takeUnless { it.associated }
+                    item?.associated = true
                     for (a in 0 until associations) {
                         val essential: Boolean
                         val index: Int

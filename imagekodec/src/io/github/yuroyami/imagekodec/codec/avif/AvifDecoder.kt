@@ -520,16 +520,22 @@ internal object AvifDecoder {
         val c = AvifContainer.parse(data)
         val all = thumbnails(c, primaryImages(c))
         if (all.isEmpty()) return@labelled null
-        val plans = all.map { (t, _) -> itemPlan(c, t) }
-        val usable = plans.filter { it.unsupported == null }
-        if (usable.isEmpty()) throw UnsupportedImageException(plans.first().unsupported!!)
-        fun w(p: Plan) = p.crop?.get(2) ?: p.width
-        fun h(p: Plan) = p.crop?.get(3) ?: p.height
-        val covering = usable.filter { w(it) >= maxWidth || h(it) >= maxHeight }
-        val chosen = covering.minByOrNull { w(it).toLong() * h(it) } ?: usable.maxBy { w(it).toLong() * h(it) }
+        val (covering, smaller) = all.partition { (_, size) -> size.first >= maxWidth || size.second >= maxHeight }
+        fun area(t: Pair<AvifItem, Pair<Int, Int>>) = t.second.first.toLong() * t.second.second
+        var reason: String? = null
+        // The plan of a derived thumbnail looks at all of its inputs, so only the ones that may be shown are planned.
+        val chosen = (covering.sortedBy(::area) + smaller.sortedByDescending(::area)).take(MAX_THUMBNAILS).firstNotNullOfOrNull { (t, _) ->
+            itemPlan(c, t).takeIf { p ->
+                if (reason == null) reason = p.unsupported
+                p.unsupported == null
+            }
+        } ?: throw UnsupportedImageException(reason!!)
         val shown = render(chosen, wide = false, cancel).bitmap
         Thumbnail(shown, chosen.orientation, chosen.icc, chosen.cicp?.toIntArray())
     }
+
+    /** The thumbnails that [thumbnail] tries, the best first. A real file has a handful. */
+    private const val MAX_THUMBNAILS = 32
 
     // ---- auxiliary images and gain maps (#153, #154) ---------------------------------
 
@@ -540,7 +546,7 @@ internal object AvifDecoder {
      * them to it: items with an `auxC` property, the image itself left out.
      */
     private fun auxiliaryItems(c: AvifContainer): List<AvifItem> {
-        val owners = primaryImages(c).map { it.id }
+        val owners = primaryImages(c).mapTo(LinkedHashSet()) { it.id }
         val out = LinkedHashMap<Long, AvifItem>()
         for (owner in owners) {
             for (id in c.referencesTo(owner, AUXL)) {
@@ -713,7 +719,7 @@ internal object AvifDecoder {
                 if (item.type == TMAP) {
                     return c.items[ids[0]]?.let { unsupported(c, it, depth + 1) } ?: "AVIF tone-mapped item without its base image"
                 }
-                if (item.type == SATO) c.itemDataOrNull(item)?.let { d -> AvifSampleTransform.unsupported(d, ids.size)?.let { return it } }
+                if (item.type == SATO) c.itemHeadOrNull(item, AvifSampleTransform.MAX_BYTES)?.let { d -> AvifSampleTransform.unsupported(d, ids.size)?.let { return it } }
                 for (id in ids.toSet()) {
                     val input = c.items[id] ?: return "AVIF derived item ${item.id} refers to a missing item $id"
                     unsupported(c, input, depth + 1)?.let { return it }
@@ -755,7 +761,7 @@ internal object AvifDecoder {
             contentLight = itemProperty<AvifProperty.ContentLight>(c, item)?.let { intArrayOf(it.maxContent * 10000, it.maxFrameAverage * 10000) },
             masteringDisplay = itemProperty<AvifProperty.MasteringDisplay>(c, item)?.values,
             shown = shown,
-            clearCanvas = shown.core.type == IOVL && c.itemDataOrNull(shown.core)?.let { AvifOverlay.read(it, 0).fill[3] != 65535 } == true,
+            clearCanvas = shown.core.type == IOVL && overlayOf(c, shown.core)?.let { it.fill[3] != 65535 } == true,
         )
     }
 
@@ -843,66 +849,102 @@ internal object AvifDecoder {
     }
 
     /**
-     * Why making the picture of [item] and its [alpha] image takes too long, or null. A few bytes of a derived image
-     * name a whole input again, so its size alone does not bound the work: a small file can draw one large flat
-     * picture tens of thousands of times.
+     * Why making the picture of [item] and its [alpha] image takes too long or keeps too much in memory, or null. A few
+     * bytes of a derived image name a whole input again, so its size alone does not bound the work: a small file can
+     * draw one large flat picture tens of thousands of times.
      */
     private fun tooMuchWork(c: AvifContainer, item: AvifItem, alpha: AvifItem?): String? {
-        val seen = HashSet<Long>()
-        val work = work(c, item, 0, seen) + (alpha?.let { work(c, it, 0, seen) } ?: 0)
-        val limit = Budget.limits.maxWork
-        return if (work > limit) "AVIF derived item ${item.id} whose inputs come to $work pixels of work, more than $limit" else null
+        val count = WorkCount(c)
+        val work = count.work(item, 0) + (alpha?.let { count.work(it, 0) } ?: 0)
+        val limit = Budget.workCap(c.data.size, 8, MIN_WORK)
+        if (work > limit) return "AVIF derived item ${item.id} whose inputs come to $work pixels of work, more than $limit"
+        val most = Budget.limits.maxPixels
+        return if (count.kept > most) "AVIF derived item ${item.id} that keeps ${count.kept} pixels of its inputs in memory, more than $most" else null
     }
 
-    /**
-     * The work of making [item], in pixels: those of each coded picture under it, which decodes once, and those of each
-     * use of an input. An item in [seen] is made already. One that is damaged counts nothing, since it fails first.
-     */
-    private fun work(c: AvifContainer, item: AvifItem, depth: Int, seen: HashSet<Long>): Long {
-        if (depth > MAX_DEPTH || !seen.add(item.id)) return 0
-        var total = 0L
-        try {
-            if (item.type == IOVL) {
-                val data = c.itemDataOrNull(item) ?: return 0
-                val sources = HashSet<Long>()
-                for (layer in layers(c, item, data)) {
-                    // Each use converts what shows, through tables of one entry for each sample value.
-                    total += layer.part[2].toLong() * layer.part[3] + (1L shl itemDepth(c, layer.shown.core, 0))
-                    if (!sources.add(layer.source.id)) continue
-                    total += work(c, layer.shown.core, depth + 1, seen)
-                    val alpha = layer.shown.alpha ?: continue
-                    total += layer.width.toLong() * layer.height + work(c, alpha, depth + 1, seen)
-                }
-                return total
+    /** The work any derived image may take: that of the largest grid and its alpha image. */
+    private const val MIN_WORK = 2 * Budget.MAX_PIXELS
+
+    /** The tokens of a sample transform that take about as long as converting one pixel. */
+    private const val TOKENS_PER_PIXEL = 4
+
+    /** The inputs of a sample transform that [WorkCount.kept] leaves out: the two halves of a picture of 16 bits. */
+    private const val FREE_INPUTS = 2
+
+    /** Counts what the images of [c] cost to make, from their headers. */
+    private class WorkCount(private val c: AvifContainer) {
+        private val seen = HashSet<Long>()
+
+        /** The pixels of the pictures that stay in memory for a later use, or while the image made from them is made. */
+        var kept = 0L
+            private set
+
+        /**
+         * The work of making [item], in pixels: those of each coded picture under it, which decodes once, and those of each
+         * use of an input. An item made before counts nothing. One that is damaged counts nothing either, since it fails first.
+         */
+        fun work(item: AvifItem, depth: Int): Long {
+            if (depth > MAX_DEPTH || !seen.add(item.id)) return 0
+            try {
+                if (item.type == IOVL) return overlay(item, depth)
+                val pixels = pixels(itemSize(c, item, depth))
+                if (c.isShared(item.id)) kept += pixels
+                if (item.type !in DERIVED_TYPES) return pixels
+                return derived(item, depth, pixels)
+            } catch (_: ImageDecodeException) {
+                return 0
             }
-            if (item.type !in DERIVED_TYPES) return itemSize(c, item, depth).let { it.first.toLong() * it.second }
+        }
+
+        private fun overlay(item: AvifItem, depth: Int): Long {
+            var total = 0L
+            val uses = HashMap<Long, Int>()
+            for (layer in layers(c, item) ?: return 0) {
+                // Each use converts what shows, through tables of one entry for each sample value.
+                total += layer.part[2].toLong() * layer.part[3] + (1L shl itemDepth(c, layer.shown.core, 0))
+                val use = (uses[layer.source.id] ?: 0) + 1
+                uses[layer.source.id] = use
+                val pixels = layer.width.toLong() * layer.height
+                val alpha = layer.shown.alpha
+                if (use == 2) kept += (if (c.isShared(layer.shown.core.id)) 0 else pixels) + (if (alpha != null) pixels else 0)
+                if (use > 1) continue
+                total += work(layer.shown.core, depth + 1)
+                if (alpha != null) total += pixels + work(alpha, depth + 1)
+            }
+            return total
+        }
+
+        private fun derived(item: AvifItem, depth: Int, pixels: Long): Long {
+            var total = 0L
+            val sizes = LinkedHashMap<Long, Long>()
             val ids = c.referencesFrom(item.id, DIMG).let { if (item.type == TMAP) it.take(1) else it }
-            val sizes = HashMap<Long, Long>()
+            var nested = false
             for (id in ids) {
                 val input = c.items[id] ?: continue
-                val made = work(c, input, depth + 1, seen)
+                val made = work(input, depth + 1)
                 val used = sizes.getOrPut(id) {
                     try {
-                        outputSize(c, input, depth + 1).let { it.first.toLong() * it.second }
+                        pixels(outputSize(c, input, depth + 1))
                     } catch (_: ImageDecodeException) {
                         0
                     }
                 }
                 // The first use of a coded picture is no work beside its decode, or the largest grid with alpha would be refused.
                 total += if (input.type in DERIVED_TYPES) made + used else maxOf(made, used)
+                nested = nested || input.type in DERIVED_TYPES
             }
+            // The canvas of a grid waits while a derived tile makes its own.
+            if (item.type == GRID && nested && !c.isShared(item.id)) kept += pixels
             if (item.type == SATO) {
-                val tokens = c.itemDataOrNull(item)?.let { AvifSampleTransform.work(it, ids.size) } ?: 0
+                val tokens = c.itemHeadOrNull(item, AvifSampleTransform.MAX_BYTES)?.let { AvifSampleTransform.work(it, ids.size) } ?: 0
                 total += (sizes[ids[0]] ?: 0) * tokens / TOKENS_PER_PIXEL
+                kept += sizes.values.drop(FREE_INPUTS).sum()
             }
-        } catch (_: ImageDecodeException) {
             return total
         }
-        return total
-    }
 
-    /** The tokens of a sample transform that take about as long as converting one pixel. */
-    private const val TOKENS_PER_PIXEL = 8
+        private fun pixels(size: Pair<Int, Int>): Long = size.first.toLong() * size.second
+    }
 
     /**
      * One use of an input of an overlay: [source] shows as [shown], whose stored picture of [width] by [height] is cut
@@ -914,12 +956,12 @@ internal object AvifDecoder {
         val part: IntArray, val x: Long, val y: Long,
     )
 
-    /** The inputs of overlay [item], whose own data is [data], that lie on its canvas at least in part, in drawing order. */
-    private fun layers(c: AvifContainer, item: AvifItem, data: ByteArray): List<Layer> {
+    /** The inputs of overlay [item] that lie on its canvas at least in part, in drawing order, or null when the file is cut off before its data. */
+    private fun layers(c: AvifContainer, item: AvifItem): List<Layer>? {
         class Input(val shown: Shown, val width: Int, val height: Int, val crop: IntArray, val orientation: Orientation, val undo: Orientation)
 
         val sources = inputs(c, item)
-        val ov = AvifOverlay.read(data, sources.size)
+        val ov = AvifOverlay.read(c.itemHeadOrNull(item, AvifOverlay.maxBytes(sources.size)) ?: return null, sources.size)
         val read = HashMap<Long, Input>()
         val out = ArrayList<Layer>()
         for ((index, source) in sources.withIndex()) {
@@ -937,7 +979,9 @@ internal object AvifDecoder {
     }
 
     /** The chroma subsampling of the planes of [item], as far as its headers can be read: none for gray and 4:4:4. */
-    private fun subsampling(c: AvifContainer, item: AvifItem, depth: Int): Pair<Int, Int> {
+    private fun subsampling(c: AvifContainer, item: AvifItem, depth: Int): Pair<Int, Int> = c.subsamplings.get(item.id) { newSubsampling(c, item, depth) }
+
+    private fun newSubsampling(c: AvifContainer, item: AvifItem, depth: Int): Pair<Int, Int> {
         if (depth > MAX_DEPTH) return 0 to 0
         codecOf(item)?.let { codec ->
             return when (inspect(c, item, codec)?.chromaFormat) {
@@ -951,6 +995,14 @@ internal object AvifDecoder {
         return if (geometry(1, 1, transforms(c, input)).second.swapsAxes) subY to subX else subX to subY
     }
 
+    /** The header of `grid` item [item], or null when the file is cut off before it. */
+    private fun gridOf(c: AvifContainer, item: AvifItem): AvifGrid? =
+        c.grids.get(item.id) { c.itemHeadOrNull(item, AvifGrid.MAX_BYTES)?.let { AvifGrid.read(it) } }
+
+    /** The header of `iovl` item [item], without the offsets of its inputs, or null when the file is cut off before it. */
+    private fun overlayOf(c: AvifContainer, item: AvifItem): AvifOverlay? =
+        c.overlays.get(item.id) { c.itemHeadOrNull(item, AvifOverlay.maxBytes(0))?.let { AvifOverlay.read(it, 0) } }
+
     /** The size of [item]'s output image: [itemSize] after its transforms. */
     private fun outputSize(c: AvifContainer, item: AvifItem, depth: Int): Pair<Int, Int> {
         val (w, h) = itemSize(c, item, depth)
@@ -961,12 +1013,14 @@ internal object AvifDecoder {
     }
 
     /** The size of [item]'s reconstructed image, before its own transforms. */
-    private fun itemSize(c: AvifContainer, item: AvifItem, depth: Int): Pair<Int, Int> {
+    private fun itemSize(c: AvifContainer, item: AvifItem, depth: Int): Pair<Int, Int> = c.sizes.get(item.id) { newItemSize(c, item, depth) }
+
+    private fun newItemSize(c: AvifContainer, item: AvifItem, depth: Int): Pair<Int, Int> {
         if (depth > MAX_DEPTH) throw UnsupportedImageException("AVIF derived images nested more than $MAX_DEPTH deep")
         when (item.type) {
-            GRID -> c.itemDataOrNull(item)?.let { return AvifGrid.read(it).let { g -> g.width to g.height } }
+            GRID -> gridOf(c, item)?.let { return it.width to it.height }
             IDEN -> c.referencesFrom(item.id, DIMG).firstOrNull()?.let { c.items[it] }?.let { return outputSize(c, it, depth + 1) }
-            IOVL -> c.itemDataOrNull(item)?.let { return AvifOverlay.read(it, 0).let { o -> o.width to o.height } }
+            IOVL -> overlayOf(c, item)?.let { return it.width to it.height }
             TMAP -> return outputSize(c, base(c, item, depth), depth + 1)
         }
         val ispe = item.property<AvifProperty.Extent>()
@@ -1024,7 +1078,9 @@ internal object AvifDecoder {
         return h.width to h.height
     }
 
-    private fun itemDepth(c: AvifContainer, item: AvifItem, depth: Int): Int {
+    private fun itemDepth(c: AvifContainer, item: AvifItem, depth: Int): Int = c.depths.get(item.id) { newItemDepth(c, item, depth) }
+
+    private fun newItemDepth(c: AvifContainer, item: AvifItem, depth: Int): Int {
         if (depth > MAX_DEPTH) return 8
         if (item.type == SATO) item.property<AvifProperty.PixelInfo>()?.depths?.firstOrNull()?.let { return it }
         codecOf(item)?.let { codec -> configuration(item.properties, codec)?.let { return codec.inspect(it, null).bitDepthLuma } }
@@ -1046,14 +1102,20 @@ internal object AvifDecoder {
         MIAF in c.brands ->
             listOfNotNull(item.property<AvifProperty.CleanAperture>(), item.property<AvifProperty.Rotation>(), item.property<AvifProperty.Mirror>())
         else -> item.properties.filter { it is AvifProperty.CleanAperture || it is AvifProperty.Rotation || it is AvifProperty.Mirror }
+            .also { if (it.size > MAX_TRANSFORMS) throw UnsupportedImageException("AVIF item ${item.id} cropped and turned ${it.size} times") }
     }
+
+    /** The transforms one item may have. A picture needs three, and every item made from this one applies them again. */
+    private const val MAX_TRANSFORMS = 16
 
     /** The crop and orientation that [steps] give a picture of [width] by [height]. */
     private fun geometry(width: Int, height: Int, steps: List<AvifProperty>): Pair<IntArray?, Orientation> =
         HeifGeometry.fold(width, height, steps, ::cleanAperture, ::orientation)
 
     /** The colour code points of [item]: its own `nclx`, else its first input's, else its AV1 sequence header's. */
-    private fun itemCicp(c: AvifContainer, item: AvifItem, depth: Int): AvifCicp? {
+    private fun itemCicp(c: AvifContainer, item: AvifItem, depth: Int): AvifCicp? = c.colours.get(item.id) { newItemCicp(c, item, depth) }
+
+    private fun newItemCicp(c: AvifContainer, item: AvifItem, depth: Int): AvifCicp? {
         if (depth > MAX_DEPTH) return null
         // A tone-mapped item's own description is that of the picture it does not show.
         if (item.type == TMAP) return passedOn(c, item)?.let { itemCicp(c, it, depth + 1) }
@@ -1177,8 +1239,8 @@ internal object AvifDecoder {
         val alpha = p.alphaItem ?: return true
         if (codecOf(alpha) != null) return true
         if (alpha.type != GRID || inputs(c, alpha).any { codecOf(it) == null }) return false
-        val g = AvifGrid.read(c.itemData(item))
-        val a = AvifGrid.read(c.itemData(alpha))
+        val g = AvifGrid.read(c.itemHead(item, AvifGrid.MAX_BYTES))
+        val a = AvifGrid.read(c.itemHead(alpha, AvifGrid.MAX_BYTES))
         return g.rows == a.rows && g.columns == a.columns && g.width == a.width && g.height == a.height
     }
 
@@ -1208,7 +1270,7 @@ internal object AvifDecoder {
         val crop = p.crop ?: intArrayOf(0, 0, p.width, p.height)
         val (cropLeft, cropTop, shownWidth, shownHeight) = crop.toList()
         if (width !in 1..shownWidth || height !in 1..shownHeight || (width == shownWidth && height == shownHeight)) return@labelled null
-        val grid = AvifGrid.read(c.itemData(item))
+        val grid = AvifGrid.read(c.itemHead(item, AvifGrid.MAX_BYTES))
         val tiles = inputs(c, item)
         fun tile(t: AvifItem): AvifPlanes {
             cancel?.invoke()
@@ -1219,7 +1281,7 @@ internal object AvifDecoder {
         val alphaGrid = alphaItem?.takeIf { it.type == GRID }?.let { a ->
             val alphaTiles = inputs(c, a)
             AvifGridWindow(
-                AvifGrid.read(c.itemData(a)), alphaTiles.size, maxPlanes = 1, tile = { tile(alphaTiles[it]) },
+                AvifGrid.read(c.itemHead(a, AvifGrid.MAX_BYTES)), alphaTiles.size, maxPlanes = 1, tile = { tile(alphaTiles[it]) },
                 prepare = ::fullRangeAlpha, parallel = parallelTiles(c, alphaTiles),
             )
         }
@@ -1382,17 +1444,18 @@ internal object AvifDecoder {
         return when (item.type) {
             GRID -> {
                 val tiles = inputs(c, item)
-                AvifGrid.assemble(AvifGrid.read(c.itemData(item)), tiles.size, parallelTiles(c, tiles)) {
+                AvifGrid.assemble(AvifGrid.read(c.itemHead(item, AvifGrid.MAX_BYTES)), tiles.size, parallelTiles(c, tiles)) {
                     cancel?.invoke()
                     outputPlanes(c, tiles[it], depth + 1, cancel)
                 }
             }
             SATO -> {
-                val sources = inputs(c, item).map { outputPlanes(c, it, depth + 1, cancel) }
+                val made = HashMap<Long, AvifPlanes>()
+                val sources = inputs(c, item).map { made.getOrPut(it.id) { outputPlanes(c, it, depth + 1, cancel) } }
                 val bits = item.property<AvifProperty.PixelInfo>()?.depths?.firstOrNull()
                     ?: throw ImageDecodeException("AVIF: sample transform item ${item.id} has no 'pixi'")
                 val full = item.property<AvifProperty.Nclx>()?.fullRange ?: sources.first().fullRange
-                AvifSampleTransform.apply(c.itemData(item), sources, bits, full)
+                AvifSampleTransform.apply(c.itemHead(item, AvifSampleTransform.MAX_BYTES), sources, bits, full)
             }
             TMAP -> outputPlanes(c, base(c, item, depth), depth + 1, cancel)
             IDEN -> outputPlanes(c, inputs(c, item).first(), depth + 1, cancel)
@@ -1410,9 +1473,9 @@ internal object AvifDecoder {
      * The result has an alpha channel when the file declares one, [hasAlpha].
      */
     private fun overlay(c: AvifContainer, item: AvifItem, alpha: AvifPlanes?, premultiplied: Boolean, hasAlpha: Boolean, wide: Boolean, cancel: (() -> Unit)?): Rendered {
-        val data = c.itemData(item)
-        val ov = AvifOverlay.read(data, 0)
-        val layers = layers(c, item, data)
+        val layers = layers(c, item)
+        val ov = overlayOf(c, item)
+        if (layers == null || ov == null) throw ImageDecodeException("AVIF: overlay item ${item.id} extends past the end of the file")
         val w = ov.width
         val h = ov.height
         val canvas = ShortArray(w * h * 4)

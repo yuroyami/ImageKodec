@@ -162,6 +162,151 @@ class HeifWorkTest {
         assertRefused(powers, "pixels of work")
     }
 
+    /** The header of a derived image is read once and without what follows it, however many items show that image. */
+    @Test
+    fun paddingAfterAHeaderIsNotRead() {
+        val count = 2000
+        val padding = ByteArray(4 * 1024 * 1024)
+        for ((type, header) in listOf("grid" to HeifParts.grid(1, 1, 64, 64), "iovl" to HeifParts.overlay(64, 64, black, 0 to 0))) {
+            val f = file {
+                shared = true
+                add(1, "iovl", HeifParts.overlay(16, 16, black, *Array(count) { 15 to 15 }), listOf(ispe(16, 16)))
+                add(2, type, header + padding, listOf(ispe(64, 64)), hidden = true)
+                add(3, tile)
+                for (i in 0 until count) {
+                    add(4 + i, "iden", ByteArray(0), emptyList(), hidden = true)
+                    references += Triple("dimg", 4L + i, longArrayOf(2))
+                }
+                references += Triple("dimg", 1L, LongArray(count) { 4L + it })
+                references += Triple("dimg", 2L, longArrayOf(3))
+            }
+            val took = measureTime { assertEquals(type == "grid", ImageKodec.probe(f).isDecodable) }
+            assertTrue(took < 5.seconds, "probe of a $type took $took")
+            if (type == "grid") assertEquals(16, ImageKodec.decode(f).width)
+        }
+    }
+
+    @Test
+    fun thePicturesKeptForALaterUseHaveALimit() {
+        // 20 pictures of 4096 by 4096 pixels, each needed again after the others.
+        val f = file {
+            shared = true
+            add(1, "iovl", HeifParts.overlay(16, 16, black, *Array(40) { -2048 to -2048 }), listOf(ispe(16, 16)))
+            squareGrid(2, 3, 64)
+            add(3, tile)
+            for (i in 0 until 20) {
+                add(4 + i, "grid", HeifParts.grid(4, 4, 4096, 4096), listOf(ispe(4096, 4096)), hidden = true)
+                references += Triple("dimg", 4L + i, LongArray(16) { 2 })
+            }
+            references += Triple("dimg", 1L, LongArray(40) { 4L + it % 20 })
+        }
+        assertRefused(f, "in memory")
+        val small = file {
+            add(1, "iovl", HeifParts.overlay(16, 16, black, 0 to 0, 0 to 0, 1 to 1, 1 to 1), listOf(ispe(16, 16)))
+            add(2, tile)
+            add(3, tile)
+            references += Triple("dimg", 1L, longArrayOf(2, 2, 3, 3))
+        }
+        Budget.limits = Budget.Limits(maxPixels = 2 * 64 * 64)
+        assertTrue(ImageKodec.probe(small).isDecodable)
+        assertEquals(16, ImageKodec.decode(small).width)
+        Budget.limits = Budget.Limits(maxPixels = 2 * 64 * 64 - 1)
+        assertRefused(small, "keeps 8192 pixels of its inputs in memory")
+    }
+
+    /** Tiles that are one coded picture stored once, as an encoder may write a flat image, stay under both limits. */
+    @Test
+    fun codedItemsMayShareTheirBytesUpToALimit() {
+        val large = HeifParts.Coded(tile.data + ByteArray(512 * 1024), tile.properties)
+        fun file(count: Int) = file {
+            shared = true
+            add(1, "grid", HeifParts.grid(1, 1, 64, 64), listOf(ispe(64, 64)))
+            for (i in 0 until count) add(2 + i, "av01", large.data, large.properties, hidden = true)
+            references += Triple("dimg", 1L, longArrayOf(2))
+        }
+        assertEquals(64, ImageKodec.decode(file(100)).width)
+        val refused = file(200)
+        for (call in listOf<() -> Any?>({ ImageKodec.probe(refused) }, { ImageKodec.decode(refused) }, { ImageKodec.decode16(refused) })) {
+            assertTrue("the coded items and samples hold" in assertFailsWith<ImageDecodeException> { call() }.message!!)
+        }
+    }
+
+    @Test
+    fun samplesMayShareTheirBytesUpToALimit() {
+        val sample = tile.data + ByteArray(512 * 1024)
+        fun sequence(count: Int) = HeifBuilder("avis", listOf("avis", "msf1")).apply {
+            shared = true
+            primary = null
+            addTrack(1, "av01", 64, 64, tile.properties.first().first, List(count) { sample })
+        }.build()
+        val few = sequence(100)
+        assertTrue(few.size < 600 * 1024)
+        assertEquals(100, ImageKodec.probe(few).frameCount)
+        assertEquals(3, ImageKodec.decodeAnimation(few, maxFrames = 3).frames.size)
+        assertTrue("the coded items and samples hold" in assertFailsWith<ImageDecodeException> { ImageKodec.probe(sequence(200)) }.message!!)
+    }
+
+    @Test
+    fun anItemTurnedAGreatManyTimesIsRefused() {
+        fun turned(times: Int) = HeifBuilder("avif", listOf("avif", "mif1")).apply {
+            shared = true
+            val turn = irot(1)
+            add(1, tile, *Array(times) { turn })
+        }.build()
+        assertEquals(64, ImageKodec.decode(turned(16)).width)
+        for (call in listOf<(ByteArray) -> Any?>({ ImageKodec.probe(it) }, { ImageKodec.decode(it) })) {
+            assertTrue("turned 17 times" in assertFailsWith<UnsupportedImageException> { call(turned(17)) }.message!!)
+        }
+    }
+
+    /** Without a limit, the entries of one item in `ipma` add up. libheif 1.17.6 goes by the first one too, and libavif 1.0.4 refuses the file. */
+    @Test
+    fun anItemAssociatedTwiceKeepsItsFirstProperties() {
+        val f = file {
+            add(1, tile, irot(1))
+            add(2, tile, irot(1), imir(0))
+        }
+        val once = f.copyOf()
+        val at = (0 until f.size - 4).first { f.decodeToString(it, it + 4) == "ipma" } + 12
+        val second = at + 3 + f[at + 2]
+        assertEquals(2, f[second + 1].toInt())
+        f[second + 1] = 1
+        assertEquals(ImageKodec.probe(once).orientation, ImageKodec.probe(f).orientation)
+        assertContentEquals(ImageKodec.decode(once, applyOrientation = true).argb, ImageKodec.decode(f, applyOrientation = true).argb)
+    }
+
+    @Test
+    fun onlyThumbnailsThatMayBeShownArePlanned() {
+        val uses = 20000
+        val small = HeifParts.coded(ImageKodec.encodeAvif(KiteBitmap(16, 16, IntArray(256) { -1 })))
+        val f = file {
+            shared = true
+            add(1, tile)
+            add(2, "iovl", HeifParts.overlay(32, 32, black, *Array(uses) { 31 to 31 }), listOf(ispe(32, 32)), hidden = true)
+            add(3, small)
+            val nothing = ByteArray(0)
+            for (i in 0 until 2000) {
+                add(4 + i, "iden", nothing, emptyList(), hidden = true)
+                references += Triple("dimg", 4L + i, longArrayOf(2))
+                references += Triple("thmb", 4L + i, longArrayOf(1))
+            }
+            references += Triple("dimg", 2L, LongArray(uses) { 3 })
+        }
+        lateinit var shown: KiteBitmap
+        val took = measureTime { shown = ImageKodec.decodeThumbnail(f)!! }
+        assertEquals(32, shown.width)
+        assertTrue(took < 20.seconds, "decodeThumbnail took $took")
+        // The best fit cannot be shown, so the next one is.
+        val fallback = file {
+            add(1, tile)
+            add(2, "sato", byteArrayOf(2, 1, 40), listOf(ispe(32, 32)), hidden = true)
+            add(3, small)
+            references += Triple("dimg", 2L, longArrayOf(3))
+            for (t in 2L..3L) references += Triple("thmb", t, longArrayOf(1))
+        }
+        assertEquals(16, ImageKodec.decodeThumbnail(fallback)!!.width)
+    }
+
     @Test
     fun aSampleTransformTakesTheInputsItsTokensCanName() {
         fun transform(inputs: Int) = file {

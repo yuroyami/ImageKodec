@@ -207,13 +207,20 @@ and fail during the decode.
   refuses it as unsupported, and no tool here writes it, so no file could be checked.
 - A sample transform token outside the set the AVIF specification defines (0 to 32, 64 to 67 and 128 to 137)
   throws `UnsupportedImageException`: the others are reserved.
-- A derived image (`grid`, `iovl`, `sato`, `iden`, `tmap`) may take the work of 1,073,741,824 (2^30) pixels, alpha
-  included, in AVIF and in HEIC: four times the largest picture that decodes. Past that `isDecodable` is false and
-  a decode throws `UnsupportedImageException`, because a file of a few hundred kilobytes can name one large flat
-  picture tens of thousands of times. Each coded picture counts its pixels once. Each use of an input by an overlay
-  counts the pixels that lie on the canvas and 2 to the power of its bit depth more; each use by another derived
-  image counts all the input's pixels, except the first use of a coded picture. A sample transform counts one pixel more for every 8 tokens a sample, a power
-  as 64 tokens. A sample transform takes at most 32 inputs, all that its tokens can name.
+- A derived image (`grid`, `iovl`, `sato`, `iden`, `tmap`) may take the work of 4,096 pixels for each byte of the
+  file, at least 536,870,912 (2^29), what the largest grid takes with its alpha, and at most 1,073,741,824 (2^30), in
+  AVIF and in HEIC. Past that `isDecodable` is false and a decode throws `UnsupportedImageException`, because a file
+  of a few hundred kilobytes can name one large flat picture tens of thousands of times. Each coded picture counts its
+  pixels once. Each use of an input by an overlay counts the pixels that lie on the canvas and 2 to the power of its
+  bit depth more; each use by another derived image counts all the input's pixels, except the first use of a coded
+  picture. A sample transform counts one pixel more for every 4 tokens a sample, a power as 64 tokens.
+- The pictures that a derived image keeps in memory may come to 268,435,456 (2^28) pixels, and one that needs more is
+  refused in the same way. They are the ones that are used more than once, the inputs of a sample transform after the
+  second, and the canvas of a grid while its tiles are derived images themselves.
+- A sample transform takes at most 32 inputs, all that its tokens can name, and an item at most 16 crops and turns.
+  `decodeThumbnail` tries at most 32 thumbnails, the best fit first.
+- Coded items may share bytes of the file, as equal tiles do, but a file whose coded items and samples hold more than
+  64 MiB and 16 times its size in all is refused. An item that `ipma` lists again keeps the properties of its first entry.
 - An ICC profile or a transfer function is reported, and applied only with a `colorTarget`.
 - An image sequence without an edit list loops forever, as browsers play it.
 - A file with both a track and a primary item shows the primary item when its major brand is `avif`

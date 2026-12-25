@@ -51,8 +51,13 @@ internal object HeifGeometry {
         return intArrayOf(minOf(a[0], b[0]), minOf(a[1], b[1]), kotlin.math.abs(a[0] - b[0]) + 1, kotlin.math.abs(a[1] - b[1]) + 1)
     }
 
+    /** [first], then [then]. Looked up, since the items of a file can hold a great many turns. */
+    fun compose(first: Orientation, then: Orientation): Orientation = composed[first.ordinal * Orientation.entries.size + then.ordinal]
+
+    private val composed = Orientation.entries.flatMap { first -> Orientation.entries.map { then -> found(first, then) } }
+
     /** [first], then [then]: found as the one orientation that moves every sample of a 3 by 2 picture alike. */
-    fun compose(first: Orientation, then: Orientation): Orientation {
+    private fun found(first: Orientation, then: Orientation): Orientation {
         val w = 3
         val h = 2
         val (w1, h1) = if (first.swapsAxes) h to w else w to h

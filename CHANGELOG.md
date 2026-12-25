@@ -316,8 +316,12 @@ reviewable in the diff.
 - An AVIF or HEIC that names its items tens of thousands of times in its reference lists is probed in
   milliseconds. A file of 438 KB took 3.5 seconds, and its decode 5.9.
 - An AVIF or HEIC overlay converts only the part of each input that lies on its canvas, and a derived
-  image that takes the work of more than 2^30 pixels is refused, by `probe` too. A file of 400 KB could
-  draw one large flat picture 65,535 times. A sample transform takes at most 32 inputs.
+  image that takes too much work for the size of its file, or keeps more than 2^28 pixels in memory, is
+  refused, by `probe` too. A file of 400 KB could draw one large flat picture 65,535 times, and one of
+  10 KB could run out of memory. `docs/limits.md` gives the numbers.
+- An AVIF or HEIC whose items share a large padded header or one long run of bytes, turn a picture
+  thousands of times, or list thousands of thumbnails no longer keeps `probe` or `decodeThumbnail`
+  busy for seconds.
 
 ## [0.5.0] - 2026-12-14
 
