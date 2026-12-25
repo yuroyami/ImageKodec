@@ -55,6 +55,15 @@ node --input-type=module --eval \
 - Native: `./kotlin test -p linuxX64` runs the suite. On a Mac, use `-p macosArm64`
   and `-p iosSimulatorArm64`. Add `-v release` to test the optimized build, which
   runs the fuzz suite about eight times faster.
+- Compose and Coil on the web: Skiko loads in a browser only. Link
+  `:imagekodec-compose:linkWasmJsTestDebug` and unpack `skiko-wasm-js-<version>-skiko-runtime.jar`
+  from Maven Central. `tools/browser_tests.mjs` then runs the program in headless Chrome.
+- Android native: Termux's image holds Android's linker and C library, so
+  `docker run --entrypoint` runs the linked program in it without a device. `platforms.yml` has the command.
+
+`.github/workflows/platforms.yml` runs the targets that need a Mac or that image once a week. Its
+`workflow_dispatch` runs them on demand. No job runs `iosArm64`, `tvosArm64`, `watchosArm64`
+or `watchosDeviceArm64`, which need a device.
 
 ### How CI runs the same suites faster
 

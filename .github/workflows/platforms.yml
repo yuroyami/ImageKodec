@@ -1,0 +1,196 @@
+name: Platforms
+
+# The targets that ci.yml only builds and that run without a device (#240). Once a week, because
+# macOS machines are scarce and a fault of one platform's compiler or C library does not come with
+# most pushes. linuxArm64 and mingwX64 take no such machine, so ci.yml runs them on every push.
+on:
+  schedule:
+    - cron: '41 4 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  KOTLIN_CLI_NO_WELCOME_BANNER: 1
+
+jobs:
+  # A Linux machine links the androidNative programs of all four processors.
+  link-android-native:
+    name: androidNative tests, link
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Link the tests
+        run: |
+          for target in AndroidNativeX64 AndroidNativeX86 AndroidNativeArm64 AndroidNativeArm32; do
+            ./kotlin task ":imagekodec:link${target}TestRelease"
+            ./kotlin task ":imagekodec-heic:link${target}TestRelease"
+          done
+
+      # Kotlin's runtime links libandroid for the start of an app, which a test never reaches, and Termux's
+      # image has none. The library that the linker read stands in for it.
+      - name: Take the libandroid of the linker
+        run: |
+          for pair in X64:x86_64 X86:x86 Arm64:arm64 Arm32:arm; do
+            mkdir -p "build/tasks/libandroid/${pair%:*}"
+            cp "$HOME"/.konan/dependencies/target-sysroot-1-android_ndk/android-24/arch-"${pair#*:}"/usr/lib*/libandroid.so \
+              "build/tasks/libandroid/${pair%:*}/"
+          done
+
+      # A tar file keeps the permission to run that an artifact loses.
+      - name: Pack the tests
+        run: >
+          tar -I 'zstd -T0' -cf android-tests.tar.zst
+          build/tasks/*_linkAndroidNative*TestRelease/*.kexe build/tasks/libandroid tools/run-shards.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-native-tests
+          path: android-tests.tar.zst
+          compression-level: 0
+          retention-days: 1
+
+  # A test needs Android's linker and C library and nothing else of Android, so it
+  # runs on the Linux kernel of the runner in Termux's image, which holds both from AOSP. No emulator
+  # and no device: a fault of a phone's own kernel or processor does not show here.
+  test-android-native:
+    name: androidNative${{ matrix.target }} tests
+    needs: link-android-native
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: X64
+            runner: ubuntu-latest
+            image: termux/termux-docker@sha256:828fff1205f91d55b54ff9c6dd9e4db144dda318ef27220ced85f7d6d7edb848
+          - target: X86
+            runner: ubuntu-latest
+            image: termux/termux-docker@sha256:61e2c6bf5bc18a06694ef277ece84957956b60e72492a428c2d1db26cfa4722a
+          - target: Arm64
+            runner: ubuntu-24.04-arm
+            image: termux/termux-docker@sha256:79a8f193dbe58ff951313341e5951588183b3a48debc082395939fdf415f2f32
+          # No runner has a 32-bit Arm processor, so QEMU emulates one. The fuzz suite and a test
+          # with two seconds for its work would pass their deadlines there; AndroidNativeX86 runs them
+          # with the same 32-bit words.
+          - target: Arm32
+            runner: ubuntu-latest
+            image: termux/termux-docker@sha256:6bfeab1b2220579050fcca7e5b0d16c94fb87e6648b91228d3938376eebe586f
+            platform: --platform linux/arm/v7
+            arguments: --ktest_filter=*-*Fuzz*:*.aMegabyteOfEmptyFixedBlocksInflatesQuickly
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-native-tests
+
+      - name: Install QEMU
+        if: matrix.target == 'Arm32'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user-binfmt
+          sudo systemctl restart systemd-binfmt
+
+      # The image's own entry point clears the environment, FuzzShard's variable included, so the
+      # test program takes its place, as the user that the image gives its files to.
+      - name: Run the tests
+        env:
+          IMAGE: ${{ matrix.image }}
+          PLATFORM: ${{ matrix.platform }}
+          ARGUMENTS: ${{ matrix.arguments }}
+        run: |
+          tar -I zstd -xf android-tests.tar.zst
+          set -f # ARGUMENTS holds a pattern for the program, not for the shell.
+          docker pull --quiet $PLATFORM "$IMAGE"
+          run() {
+            tools/run-shards.sh "$1" docker run --rm --user 1000 --env IMAGEKODEC_FUZZ_SHARD \
+              --env LD_LIBRARY_PATH=/tests/libandroid/${{ matrix.target }} \
+              --volume "$PWD/build/tasks:/tests:ro" --entrypoint "/tests/$2" $PLATFORM "$IMAGE" $ARGUMENTS
+          }
+          run 4 _imagekodec_linkAndroidNative${{ matrix.target }}TestRelease/imagekodec_test.kexe
+          run 1 _imagekodec-heic_linkAndroidNative${{ matrix.target }}TestRelease/imagekodec-heic_test.kexe
+
+  # One Mac for everything that needs one, one program after the other.
+  test-apple:
+    name: tvOS, watchOS, Compose and Coil tests
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Link the tests
+        run: |
+          for target in TvosSimulatorArm64 WatchosSimulatorArm64 IosX64; do
+            ./kotlin task ":imagekodec:link${target}TestRelease"
+            ./kotlin task ":imagekodec-heic:link${target}TestRelease"
+          done
+          # Debug: these tests are few and quick, and a release link of Compose takes minutes.
+          for target in IosSimulatorArm64 MacosArm64; do
+            ./kotlin task ":imagekodec-compose:link${target}TestDebug"
+            ./kotlin task ":imagekodec-coil:link${target}TestDebug"
+          done
+
+      # First, so that a failure below does not keep the program from the Intel Mac.
+      - name: Pack the iosX64 tests
+        run: tar -czf ios-x64-tests.tar.gz build/tasks/*_linkIosX64TestRelease/*.kexe tools/run-shards.sh tools/simulator.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-x64-tests
+          path: ios-x64-tests.tar.gz
+          compression-level: 0
+          retention-days: 1
+
+      - name: Run the tests
+        run: |
+          failed=0
+          run() { # <shards> <task> <program> [command that runs it...]
+            local shards=$1 program="$PWD/build/tasks/_$2/$3.kexe"
+            shift 3
+            tools/run-shards.sh "$shards" "$@" "$program" || { echo "::error::$program failed"; failed=1; }
+          }
+          tv=$(tools/simulator.sh 'Apple TV')
+          watch=$(tools/simulator.sh 'Apple Watch')
+          phone=$(tools/simulator.sh 'iPhone')
+          spawn="xcrun simctl spawn --standalone"
+          run 3 imagekodec_linkTvosSimulatorArm64TestRelease imagekodec_test $spawn "$tv"
+          run 1 imagekodec-heic_linkTvosSimulatorArm64TestRelease imagekodec-heic_test $spawn "$tv"
+          run 3 imagekodec_linkWatchosSimulatorArm64TestRelease imagekodec_test $spawn "$watch"
+          run 1 imagekodec-heic_linkWatchosSimulatorArm64TestRelease imagekodec-heic_test $spawn "$watch"
+          for module in imagekodec-compose imagekodec-coil; do
+            run 1 "${module}_linkIosSimulatorArm64TestDebug" "${module}_test" $spawn "$phone"
+            run 1 "${module}_linkMacosArm64TestDebug" "${module}_test"
+          done
+          exit $failed
+
+  # The iosX64 simulator runs on an Intel processor, and GitHub's last Intel image is macos-15.
+  test-ios-x64:
+    name: iosX64 tests
+    needs: test-apple
+    if: ${{ !cancelled() }}
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-x64-tests
+
+      - name: Run the tests
+        run: |
+          tar -xzf ios-x64-tests.tar.gz
+          phone=$(tools/simulator.sh 'iPhone')
+          tools/run-shards.sh 4 xcrun simctl spawn --standalone "$phone" \
+            "$PWD/build/tasks/_imagekodec_linkIosX64TestRelease/imagekodec_test.kexe"
+          tools/run-shards.sh 1 xcrun simctl spawn --standalone "$phone" \
+            "$PWD/build/tasks/_imagekodec-heic_linkIosX64TestRelease/imagekodec-heic_test.kexe"

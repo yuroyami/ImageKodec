@@ -31,6 +31,10 @@ dependencies:
 dependencies@skiko:
   - $libs.kitecanvas.pixels.skia
 
+# runTest: a test waits for a coroutine on every platform, JS included.
+test-dependencies@skiko:
+  - $libs.coroutines.test
+
 # The Android conversion runs on the JVM through Robolectric's native graphics (#90).
 test-dependencies@android:
   - $libs.robolectric

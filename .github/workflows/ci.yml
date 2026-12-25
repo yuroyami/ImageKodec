@@ -351,6 +351,52 @@ jobs:
           done
           exit $failed
 
+  # Skiko's WebAssembly build loads in a browser only, so these run in the Chrome of the runner.
+  test-web-compose:
+    name: Compose and Coil tests in Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The version is skiko's in libs.versions.toml; the hash is in the .module file beside the jar.
+      SKIKO_SHA256: a9578fa5a70c27b701d9b755acd771afe01f9a8eb6c8448a4e6680e285f748c9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Link the tests
+        run: |
+          for module in imagekodec-compose imagekodec-coil; do
+            ./kotlin task ":$module:linkJsTest"
+            ./kotlin task ":$module:linkWasmJsTestDebug"
+          done
+
+      - name: Fetch Skiko's WebAssembly build
+        run: |
+          version=$(sed -n 's/^skiko = "\(.*\)"$/\1/p' libs.versions.toml)
+          curl -fsSL --retry 5 --retry-all-errors -o skiko.jar "https://repo1.maven.org/maven2/org/jetbrains/skiko/skiko-wasm-js/$version/skiko-wasm-js-$version-skiko-runtime.jar"
+          echo "$SKIKO_SHA256  skiko.jar" | sha256sum -c -
+          unzip -q skiko.jar -d "$RUNNER_TEMP/skiko"
+
+      - name: Run the tests
+        run: |
+          cp -R tools/mocha "$RUNNER_TEMP/mocha"
+          npm ci --prefix "$RUNNER_TEMP/mocha"
+          mocha="$RUNNER_TEMP/mocha/node_modules/mocha/mocha.js"
+          web=build/artifacts/CompiledWebArtifact
+          failed=0
+          for module in imagekodec-compose imagekodec-coil; do
+            node tools/browser_tests.mjs "$web/${module}wasmJsTestdebug/kotlin-output" "${module}_test.mjs" "$RUNNER_TEMP/skiko" || failed=1
+            node tools/browser_tests.mjs "$web/${module}jsTestrelease/kotlin-output" "${module}_test.mjs" "$RUNNER_TEMP/skiko" "$mocha" || failed=1
+          done
+          exit $failed
+
   test-linux:
     name: linuxX64 tests
     runs-on: ubuntu-latest
@@ -371,6 +417,70 @@ jobs:
         run: |
           tools/run-shards.sh 4 build/tasks/_imagekodec_linkLinuxX64TestRelease/imagekodec_test.kexe
           tools/run-shards.sh 1 build/tasks/_imagekodec-heic_linkLinuxX64TestRelease/imagekodec-heic_test.kexe
+
+  # A Linux machine links the programs of Linux on Arm and of Windows as well, and a machine of each
+  # kind runs them. The other targets that run without a device are in platforms.yml (#240).
+  test-cross-link:
+    name: linuxArm64 and mingwX64 tests, link
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Link the tests
+        run: |
+          for target in LinuxArm64 MingwX64; do
+            ./kotlin task ":imagekodec:link${target}TestRelease"
+            ./kotlin task ":imagekodec-heic:link${target}TestRelease"
+          done
+
+      # A tar file keeps the permission to run that an artifact loses.
+      - name: Pack the tests
+        run: |
+          for target in LinuxArm64 MingwX64; do
+            tar -czf "$target.tar.gz" build/tasks/*_link"$target"TestRelease/*_test.* tools/run-shards.sh
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cross-tests
+          path: |
+            LinuxArm64.tar.gz
+            MingwX64.tar.gz
+          compression-level: 0
+          retention-days: 1
+
+  test-cross:
+    name: ${{ matrix.target }} tests
+    needs: test-cross-link
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: LinuxArm64
+            runner: ubuntu-24.04-arm
+            extension: kexe
+          - target: MingwX64
+            runner: windows-latest
+            extension: exe
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cross-tests
+
+      # Git's bash on Windows, where the default shell is PowerShell.
+      - name: Run the tests
+        shell: bash
+        run: |
+          tar -xzf ${{ matrix.target }}.tar.gz
+          tools/run-shards.sh 4 build/tasks/_imagekodec_link${{ matrix.target }}TestRelease/imagekodec_test.${{ matrix.extension }}
+          tools/run-shards.sh 1 build/tasks/_imagekodec-heic_link${{ matrix.target }}TestRelease/imagekodec-heic_test.${{ matrix.extension }}
 
   # Every platform that a Linux machine builds: Android, JVM, JS, Wasm, the sample app, and the
   # Linux, Windows and androidNative libraries, each with its tests compiled. The Apple

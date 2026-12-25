@@ -54,6 +54,12 @@ being true.
 - The Kotlin Toolchain 0.13 runs no JS or wasmWasi tests, and its wasmJs runner (Playwright in
   headless Chrome) stops at 30 seconds, which `FuzzTest` passes. CI links each test program
   with `./kotlin task` and runs it with Node; CONTRIBUTING.md has the commands.
+- An androidNative program aborts in a bare chroot of Android's `/system` ("unable to stat
+  /proc/self/exe"); it needs `/proc`, which a container has. The entry point of Termux's image clears the
+  environment, `IMAGEKODEC_FUZZ_SHARD` included, so the test program takes its place. The image has no
+  `libandroid.so`, which every Kotlin program names; the one in Kotlin's NDK sysroot stands in for it (#240).
+- Skiko's `skiko.mjs` has its Node branch compiled out, so a program that draws with it runs in a
+  browser only, and the test has to wait for `awaitSkiko` (#240).
 - The toolchain links no Apple framework. `tools/apple_frameworks.py` links them from the
   klibs that `./kotlin build` writes.
 - The toolchain's plugin API gives JVM classes only, so `./kotlin check abi` checks the JVM

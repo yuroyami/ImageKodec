@@ -189,9 +189,13 @@ The core builds for 21 targets:
 | Other native | `linuxX64`, `linuxArm64`, `mingwX64`, `androidNativeArm32`, `androidNativeArm64`, `androidNativeX64`, `androidNativeX86` |
 | Web | `js`, `wasmJs`, `wasmWasi` |
 
+CI runs the core and HEIC tests on every target but four, which are built and not tested, because they need
+a device: `iosArm64`, `tvosArm64`, `watchosArm64` and `watchosDeviceArm64`.
+
 `macosX64` is not built, because Kotlin deprecates Intel macOS. The Compose and
 Coil modules build for the seven targets that the [Install](#install) section names. Compose draws
-in a browser on the web, so those two modules are for browser apps.
+in a browser on the web, so those two modules are for browser apps. Of the seven, `iosArm64` is
+built and not tested.
 
 ## Limits
 
