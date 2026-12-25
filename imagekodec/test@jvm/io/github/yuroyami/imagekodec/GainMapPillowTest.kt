@@ -31,11 +31,8 @@ print(second.size, second.getpixel((0, 0)) < 60, second.getpixel((15, 0)) > 200)
 
     @Test
     fun pillow_finds_the_gain_map_through_mpf() {
-        assumeTrue("python3 is not installed", Tools.hasAll("python3"))
+        assumeTrue("python3 with Pillow is not installed", Tools.pythonHas("PIL"))
         val python = Tools.require("python3").path
-        val pillow = ProcessBuilder(python, "-c", "import PIL").start().waitFor() == 0
-        if (!pillow && System.getenv(Tools.REQUIRE_ENV) == "1") error("python3 has no Pillow, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-        assumeTrue("python3 has no Pillow", pillow)
 
         val gray = KiteBitmap(16, 12, IntArray(16 * 12) { 0xFF000000.toInt() or ((it % 16) * 17 * 0x010101) })
         val xmp = """<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">""" +

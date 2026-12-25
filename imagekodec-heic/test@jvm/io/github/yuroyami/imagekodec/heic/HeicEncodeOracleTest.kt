@@ -120,8 +120,7 @@ class HeicEncodeOracleTest {
             add("orientation $o", ImageKodec.encodeHeic(photo.photo(48, 32), HeifEncodeOptions(quality = 80, chroma = HeifChroma.Yuv444, orientation = o)), "4:4:4",
                 orientation = o)
         }
-        val icc = File("/usr/share/color/icc/sRGB.icc").takeIf { it.isFile }?.readBytes()
-        if (icc == null && System.getenv(Tools.REQUIRE_ENV) == "1") error("/usr/share/color/icc/sRGB.icc (icc-profiles-free) is missing")
+        val icc = Tools.profile("sRGB.icc")?.readBytes()
         add("metadata", ImageKodec.encodeHeic(photo.photo(64, 48), HeifEncodeOptions(quality = 80, chroma = HeifChroma.Yuv444, orientation = Orientation.Rotate270), ImageMetadata(exif, xmp, icc)), "4:4:4",
             *listOfNotNull("Exif: 36 bytes", "XMP: ${xmp.length} bytes", icc?.let { "color profile: prof" }, "angle (ccw): 90").toTypedArray(), orientation = Orientation.Rotate270)
         return out
@@ -244,7 +243,7 @@ class HeicEncodeOracleTest {
     @Test
     fun exiftoolReadsTheMetadata() {
         assumeTrue("exiftool not installed", Tools.hasAll("exiftool", "timeout"))
-        val icc = File("/usr/share/color/icc/sRGB.icc").takeIf { it.isFile }?.readBytes()
+        val icc = Tools.profile("sRGB.icc")?.readBytes()
         val file = ImageKodec.encodeHeic(photo.photo(64, 48), HeifEncodeOptions(quality = 80, orientation = Orientation.Rotate90), ImageMetadata(exif, xmp, icc))
         val input = File(dir, "meta.heic").apply { writeBytes(file) }
         val (code, out) = run(Tools.require("exiftool").path, "-s", "-Orientation", "-XMP-dc:Format", "-ProfileDescription", input.path)

@@ -39,15 +39,7 @@ class Av1EncoderOracleTest {
         return proc.exitValue() to out.toByteArray()
     }
 
-    private fun dav1d(): Boolean {
-        if (!Tools.hasAll("ffmpeg", "timeout")) return false
-        val decoders = run(Tools.require("ffmpeg").path, "-hide_banner", "-decoders").second.decodeToString()
-        if ("libdav1d" !in decoders) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("ffmpeg lacks libdav1d, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-            return false
-        }
-        return true
-    }
+    private fun dav1d(): Boolean = Tools.hasAll("timeout") && Tools.ffmpegHas("libdav1d")
 
     private fun temp(ext: String) = File.createTempFile("kite-av1enc", ext).apply { deleteOnExit() }
 

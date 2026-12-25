@@ -58,16 +58,10 @@ class JxlColorOracleTest {
         return report
     }
 
-    /** lcms2 through `tools/icc_lcms.c`, built here as IccOracleTest builds it. */
-    private val lcms: File? by lazy {
-        val source = listOf(File("../tools/icc_lcms.c"), File("tools/icc_lcms.c")).firstOrNull { it.isFile } ?: return@lazy null
-        val out = File.createTempFile("icc_lcms", ".bin").apply { deleteOnExit() }
-        val ok = run(Tools.require("cc").path, "-O2", "-o", out.path, source.path, "-llcms2", "-lm") == 0
-        if (!ok && System.getenv(Tools.REQUIRE_ENV) == "1") error("could not build tools/icc_lcms.c against lcms2")
-        out.takeIf { ok }
-    }
+    /** lcms2 through `tools/icc_lcms.c`. */
+    private val lcms: File? by lazy { Tools.build("icc_lcms.c", "-llcms2", "-lm") }
 
-    private val profiles = listOf("compatibleWithAdobeRGB1998.icc" to false, "LStar-RGB.icc" to false, "Gray.icc" to true)
+    private val profiles = listOf("compatibleWithAdobeRGB1998.icc" to false, "LStar-RGB.icc" to false, "Gray-CIE_L.icc" to true)
 
     /**
      * The way from linear sRGB into a profile of matrix and curves, which a lossy JPEG XL picture with a
@@ -75,12 +69,12 @@ class JxlColorOracleTest {
      */
     @Test
     fun linearSrgbIntoAProfileMatchesLcms2() {
-        assumeTrue("a C compiler or lcms2 is not installed", Tools.hasAll("cc") && lcms != null)
+        assumeTrue("a C compiler or lcms2 is not installed", lcms != null)
         val reports = ArrayList<String>()
         for ((profile, gray) in profiles) {
-            val file = File("/usr/share/color/icc/$profile")
-            assumeTrue("icc-profiles-free is not installed", file.exists())
-            val (worst, _) = intoProfile(file, gray, randomLinear())
+            val file = Tools.profile(profile)
+            assumeTrue("icc-profiles-free is not installed", file != null)
+            val (worst, _) = intoProfile(file!!, gray, randomLinear())
             reports += "$profile: worst %.1f of 65535 from lcms2".format(worst)
             // A table of 4097 samples a curve, read linearly between them, and lcms2's own inversion.
             assertTrue(worst <= 64, reports.last())
@@ -151,7 +145,7 @@ class JxlColorOracleTest {
      */
     @Test
     fun linearSrgbIntoATableProfileMatchesLcms2() {
-        assumeTrue("a C compiler or lcms2 is not installed", Tools.hasAll("cc") && lcms != null)
+        assumeTrue("a C compiler or lcms2 is not installed", lcms != null)
         val reports = ArrayList<String>()
         for ((kind, gray) in tableKinds) {
             val (worst, mean) = intoProfile(made(kind), gray, randomLinear())
@@ -175,13 +169,13 @@ class JxlColorOracleTest {
         val reports = ArrayList<String>()
         // cjxl describes the gray profile with code points of its own, so only the RGB ones stay profiles alone.
         for ((profile, gray) in profiles.filter { !it.second }) {
-            val icc = File("/usr/share/color/icc/$profile")
-            assumeTrue("icc-profiles-free is not installed", icc.exists())
+            val icc = Tools.profile(profile)
+            assumeTrue("icc-profiles-free is not installed", icc != null)
             val src = temp(".png").apply { writeBytes(ImageKodec.encodePng(scene)) }
             val png = temp(".png")
             val args = mutableListOf(Tools.require("magick").path, src.path)
             if (gray) args += listOf("-colorspace", "Gray")
-            args += listOf("-profile", icc.path, png.path)
+            args += listOf("-profile", icc!!.path, png.path)
             assertEquals(0, run(*args.toTypedArray()), "ImageMagick could not embed $profile")
             val jxl = temp(".jxl")
             assertEquals(0, run(Tools.require("cjxl").path, png.path, jxl.path, "-d", "0.3"))
@@ -239,7 +233,7 @@ class JxlColorOracleTest {
      */
     @Test
     fun aLossyPictureWithATableProfileComesOutInTheProfile() {
-        assumeTrue("libjxl, a C compiler or lcms2 is not installed", Tools.hasAll("cjxl", "djxl", "cc") && lcms != null)
+        assumeTrue("libjxl, a C compiler or lcms2 is not installed", Tools.hasAll("cjxl", "djxl") && lcms != null)
         val reports = ArrayList<String>()
         for ((kind, _) in tableKinds.filter { !it.second }) {
             val icc = made(kind)
@@ -277,7 +271,7 @@ class JxlColorOracleTest {
      */
     @Test
     fun aLossyFileOfOursHoldsTheColoursOfItsProfile() {
-        assumeTrue("libjxl, a C compiler or lcms2 is not installed", Tools.hasAll("djxl", "cc") && lcms != null)
+        assumeTrue("libjxl, a C compiler or lcms2 is not installed", Tools.hasAll("djxl") && lcms != null)
         val reports = ArrayList<String>()
         // Colours inside sRGB's gamut in every profile, so that no reader has to clip one.
         val colours = intArrayOf(0xA06464, 0x64A064, 0x6464A0, 0xD2B48C, 0x808080, 0x303030, 0xF0F0F0, 0x606878, 0x8CB4B4)

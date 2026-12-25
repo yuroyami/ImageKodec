@@ -33,18 +33,7 @@ class JpegArithmeticOracleTest {
     }
 
     /** The libjpeg transcoder, built once from `tools/arith_jpeg.c`. */
-    private val transcoder: File? by lazy {
-        val source = listOf(File("../tools/arith_jpeg.c"), File("tools/arith_jpeg.c")).firstOrNull { it.isFile } ?: return@lazy null
-        val out = File.createTempFile("arith_jpeg", ".bin").apply { deleteOnExit() }
-        val process = ProcessBuilder(Tools.require("cc").path, "-O2", "-o", out.path, source.path, "-ljpeg")
-            .redirectErrorStream(true).start()
-        val log = process.inputStream.readBytes().decodeToString()
-        if (process.waitFor() != 0) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("could not build tools/arith_jpeg.c against libjpeg: $log")
-            return@lazy null
-        }
-        out
-    }
+    private val transcoder: File? by lazy { Tools.build("arith_jpeg.c", "-ljpeg") }
 
     /** A photo-like picture as a binary PPM: shading, texture, hard edges and noise, [w] by [h]. */
     private fun ppm(w: Int, h: Int, seed: Int): ByteArray {
@@ -94,8 +83,8 @@ class JpegArithmeticOracleTest {
 
     @Test
     fun arithmeticFilesDecodeToTheirHuffmanOriginals() {
-        assumeTrue("cjpeg, djpeg, jpegtran or cc is not installed", Tools.hasAll("cjpeg", "djpeg", "jpegtran", "cc"))
-        assumeTrue("tools/arith_jpeg.c did not build", transcoder != null)
+        assumeTrue("cjpeg, djpeg or jpegtran is not installed", Tools.hasAll("cjpeg", "djpeg", "jpegtran"))
+        assumeTrue("a C compiler or libjpeg is not installed", transcoder != null)
         val dir = Files.createTempDirectory("imagekodec-arith").toFile()
         try {
             val sources = listOf(

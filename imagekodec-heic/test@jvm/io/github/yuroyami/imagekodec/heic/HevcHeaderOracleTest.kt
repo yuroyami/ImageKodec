@@ -170,11 +170,7 @@ class HevcHeaderOracleTest {
     @Test
     fun everyHeaderFieldMatchesFfmpeg() {
         assumeTrue("ffmpeg with libx265 not installed", Tools.hasAll("ffmpeg"))
-        val encoders = run(Tools.require("ffmpeg").path, "-hide_banner", "-encoders").second
-        if ("libx265" !in encoders) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("ffmpeg lacks libx265, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-            assumeTrue("ffmpeg lacks libx265", false)
-        }
+        assumeTrue("ffmpeg lacks libx265", Tools.ffmpegHas("libx265"))
         for (c in cases) {
             compared = 0
             val file = encode(c)
@@ -230,11 +226,7 @@ class HevcHeaderOracleTest {
 
     @Test
     fun everyConformanceParameterSetParses() {
-        val root = File(System.getenv("IMAGEKODEC_HEIC_DATA") ?: "../reference/heic", "conformance")
-        if (!root.isDirectory) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("no conformance streams at $root, and ${Tools.REQUIRE_ENV}=1 forbids skipping; run tools/heic_data.py")
-            assumeTrue("no conformance streams at $root; run tools/heic_data.py", false)
-        }
+        val root = Tools.heicData("conformance")
         val streams = root.walkTopDown().filter { it.isFile && (it.name.endsWith(".bit") || it.name.endsWith(".bin")) }.sortedBy { it.path }.toList()
         assertTrue(streams.size >= 200, "${streams.size} conformance streams")
         val failures = ArrayList<String>()

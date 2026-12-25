@@ -61,10 +61,7 @@ class HeicBenchmarkTest {
     @Test
     fun twelveMegapixelsDecodeWithinBounds() {
         assumeTrue("ffmpeg or timeout is not installed", Tools.hasAll("ffmpeg", "timeout"))
-        if ("libx265" !in shell("ffmpeg -hide_banner -encoders").second) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("ffmpeg lacks libx265, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-            assumeTrue("ffmpeg lacks libx265", false)
-        }
+        assumeTrue("ffmpeg lacks libx265", Tools.ffmpegHas("libx265"))
         val hasDec265 = Tools.hasAll("dec265")
         val dir = kotlin.io.path.createTempDirectory("heic-bench").toFile()
         val pool = Executors.newFixedThreadPool(4)

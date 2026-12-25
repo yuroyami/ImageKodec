@@ -531,8 +531,8 @@ class JxlOracleTest {
     @Test
     fun theConformanceFilesReadAsDjxlReadsThem() {
         val roots = listOf("jxl-conformance/testcases", "jxl-testdata/jxl").map { File("../reference/$it") }
-        assumeTrue(roots.all { it.isDirectory })
-        assumeTrue(Tools.find("cjxl") != null && Tools.find("djxl") != null && Tools.find("jxlinfo") != null && current)
+        assumeTrue("no conformance files in reference/", roots.all { it.isDirectory })
+        assumeTrue(Tools.hasAll("cjxl", "djxl", "jxlinfo") && current)
         var ran = 0
         for (root in roots) for (file in root.walkTopDown().filter { it.extension == "jxl" }.sortedBy { it.path }) {
             val name = file.path.removePrefix("../reference/")

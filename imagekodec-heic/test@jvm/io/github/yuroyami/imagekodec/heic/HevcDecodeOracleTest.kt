@@ -189,11 +189,7 @@ class HevcDecodeOracleTest {
 
     private fun requireTools() {
         assumeTrue("ffmpeg not installed", Tools.hasAll("ffmpeg"))
-        val encoders = run(Tools.require("ffmpeg").path, "-hide_banner", "-encoders").second.decodeToString()
-        if ("libx265" !in encoders) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("ffmpeg lacks libx265, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-            assumeTrue("ffmpeg lacks libx265", false)
-        }
+        assumeTrue("ffmpeg lacks libx265", Tools.ffmpegHas("libx265"))
     }
 
     @Test
@@ -546,14 +542,7 @@ class HevcDecodeOracleTest {
     }
 
     /** The conformance streams of [package] under the data folder, or a skip (a failure in CI) without them. */
-    private fun conformanceRoot(pkg: String): File {
-        val root = File(System.getenv("IMAGEKODEC_HEIC_DATA") ?: "../reference/heic", "conformance/$pkg")
-        if (!root.isDirectory) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("no conformance streams at $root, and ${Tools.REQUIRE_ENV}=1 forbids skipping; run tools/heic_data.py")
-            assumeTrue("no conformance streams at $root; run tools/heic_data.py", false)
-        }
-        return root
-    }
+    private fun conformanceRoot(pkg: String): File = Tools.heicData("conformance/$pkg")
 
     /**
      * Every picture of each stream of [root], held to its hash SEI, and the pictures the decoded picture

@@ -53,11 +53,7 @@ class HeicOracleTest {
 
     private fun requireTools() {
         assumeTrue("ffmpeg, dec265 or heif-convert not installed", Tools.hasAll("ffmpeg", "dec265", "heif-convert", "timeout"))
-        val encoders = run(Tools.require("ffmpeg").path, "-hide_banner", "-encoders").second.decodeToString()
-        if ("libx265" !in encoders) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("ffmpeg lacks libx265, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-            assumeTrue("ffmpeg lacks libx265", false)
-        }
+        assumeTrue("ffmpeg lacks libx265", Tools.ffmpegHas("libx265"))
     }
 
     /** An x265 item: the parameter sets in its hvcC, the other NAL units in its sample. */
@@ -433,12 +429,7 @@ class HeicOracleTest {
 
     // ---- real files ------------------------------------------------------------------
 
-    private fun samples(): File? {
-        val dir = File(System.getenv("IMAGEKODEC_HEIC_DATA") ?: "../reference/heic", "samples")
-        if (dir.isDirectory) return dir
-        if (System.getenv(Tools.REQUIRE_ENV) == "1") error("no HEIC samples at $dir, and ${Tools.REQUIRE_ENV}=1 forbids skipping; run tools/heic_data.py")
-        return null
-    }
+    private fun samples(): File = Tools.heicData("samples")
 
     /** The primary image's size as heif-info prints it. */
     private fun heifInfoSize(file: File): Pair<Int, Int> {
@@ -456,9 +447,8 @@ class HeicOracleTest {
     @Test
     fun samplePhotos() {
         val dir = samples()
-        assumeTrue("no HEIC samples; run tools/heic_data.py", dir != null)
         assumeTrue("dec265 or heif-info not installed", Tools.hasAll("dec265", "heif-info"))
-        val files = dir!!.listFiles { f -> f.name.endsWith(".heic") || f.name.endsWith(".hif") }!!.sortedBy { it.name }
+        val files = dir.listFiles { f -> f.name.endsWith(".heic") || f.name.endsWith(".hif") }!!.sortedBy { it.name }
         assertTrue(files.size >= 4, "the four samples of tools/heic_data.py")
         for (file in files) {
             val data = file.readBytes()
@@ -491,10 +481,9 @@ class HeicOracleTest {
     @Test
     fun pagesOfThePhotosAreTheImagesHeifInfoLists() {
         val dir = samples()
-        assumeTrue("no HEIC samples; run tools/heic_data.py", dir != null)
         assumeTrue("heif-info not installed", Tools.hasAll("heif-info"))
         val line = Regex("^image: (\\d+)x(\\d+) \\(id=(\\d+)\\)")
-        for (file in dir!!.listFiles { f -> f.name.endsWith(".heic") || f.name.endsWith(".hif") }!!.sortedBy { it.name }) {
+        for (file in dir.listFiles { f -> f.name.endsWith(".heic") || f.name.endsWith(".hif") }!!.sortedBy { it.name }) {
             val data = file.readBytes()
             val (code, log) = run(Tools.require("heif-info").path, file.path)
             assertEquals(0, code, "${file.name}: heif-info")
@@ -529,10 +518,7 @@ class HeicOracleTest {
      */
     @Test
     fun sixteenBitPicturesKeepEveryBitThroughTheCore() {
-        val root = samples()?.parentFile
-        assumeTrue("no HEIC conformance data; run tools/heic_data.py", root != null)
-        val bit = File(root, "conformance/RExt/GENERAL_16b_444_RExt_Sony_2/GENERAL_16b_444_RExt_Sony_2.bit")
-        assumeTrue("no $bit", bit.isFile)
+        val bit = File(Tools.heicData("conformance"), "RExt/GENERAL_16b_444_RExt_Sony_2/GENERAL_16b_444_RExt_Sony_2.bit")
         val units = AnnexB.split(bit.readBytes())
         fun type(u: ByteArray) = (u[0].toInt() shr 1) and 0x3F
         // The parameter sets before the first picture: a later one may replace an id.
@@ -581,7 +567,6 @@ class HeicOracleTest {
     @Test
     fun theDepthImageAndGainMapOfAnIphonePhoto() {
         val dir = samples()
-        assumeTrue("no HEIC samples; run tools/heic_data.py", dir != null)
         assumeTrue("dec265 or heif-convert not installed", Tools.hasAll("dec265", "heif-convert"))
         val file = File(dir, "pug.heic")
         val data = file.readBytes()
@@ -637,7 +622,6 @@ class HeicOracleTest {
     @Test
     fun thumbnailsOfASonyPhoto() {
         val dir = samples()
-        assumeTrue("no HEIC samples; run tools/heic_data.py", dir != null)
         val data = File(dir, "cat.hif").readBytes()
         val info = ImageKodec.probe(data)
         assertEquals(1616 to 1080, info.thumbnailWidth to info.thumbnailHeight)
@@ -652,7 +636,6 @@ class HeicOracleTest {
     @Test
     fun decodeTimeOfThePhotos() {
         val dir = samples()
-        assumeTrue("no HEIC samples; run tools/heic_data.py", dir != null)
         for (name in listOf("pug.heic", "cat.hif")) {
             val data = File(dir, name).readBytes()
             repeat(2) { ImageKodec.decode(data) }

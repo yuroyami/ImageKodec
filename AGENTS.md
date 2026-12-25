@@ -13,6 +13,9 @@ being true.
   suites skip themselves when their binary is missing, and a skipped test reports as a pass,
   so read the skip count and not only the green run. CI sets
   `IMAGEKODEC_REQUIRE_ORACLES=1` to fail instead; set it locally to check the same (#14).
+  Only the checks in `Tools` read it, so `tools/check_skips.py` holds the skips of a run to
+  `tools/expected_skips.txt` (#323).
+- icc-profiles-free 2.4, in Ubuntu 26.04, has no `Gray.icc`. `Gray-CIE_L.icc` is in 24.04 as well (#110, #323).
 - Ubuntu 24.04's ImageMagick is version 6, which has no `magick` command, only
   `convert`. `Tools.find("magick")` falls back to it; before it did, the TIFF
   oracle suite skipped on every Ubuntu machine, CI included (#14).

@@ -54,18 +54,7 @@ class Av1OracleTest {
     }
 
     /** ffmpeg with dav1d and the three encoders; with the oracles required, a missing library fails. */
-    private fun tools(): Boolean {
-        if (!Tools.hasAll("ffmpeg")) return false
-        val ffmpeg = Tools.require("ffmpeg").path
-        val encoders = run(ffmpeg, "-hide_banner", "-encoders").second.decodeToString()
-        val decoders = run(ffmpeg, "-hide_banner", "-decoders").second.decodeToString()
-        val missing = listOf("libaom-av1", "libsvtav1", "librav1e").filter { it !in encoders } +
-            listOf("libdav1d").filter { it !in decoders }
-        if (missing.isNotEmpty() && System.getenv(Tools.REQUIRE_ENV) == "1") {
-            error("ffmpeg lacks ${missing.joinToString()}, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-        }
-        return missing.isEmpty()
-    }
+    private fun tools(): Boolean = Tools.ffmpegHas("libdav1d", "libaom-av1", "libsvtav1", "librav1e")
 
     private fun temp(ext: String) = File.createTempFile("kite-av1", ext).apply { deleteOnExit() }
 

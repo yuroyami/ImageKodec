@@ -46,12 +46,7 @@ class PngEncoderOracleTest {
         return proc.exitValue() to out.toByteArray()
     }
 
-    private fun tools(): Boolean {
-        if (!Tools.hasAll("pngcheck", "python3", "magick")) return false
-        val pillow = run(Tools.require("python3").path, "-c", "import PIL").first == 0
-        if (!pillow && System.getenv(Tools.REQUIRE_ENV) == "1") error("python3 has no Pillow, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-        return pillow
-    }
+    private fun tools(): Boolean = Tools.hasAll("pngcheck", "magick") && Tools.pythonHas("PIL")
 
     /** One file to check: its name, its bytes, and the samples it holds as 16-bit RGBA. */
     private class Case(val name: String, val png: ByteArray, val rgba16: IntArray) {

@@ -309,7 +309,7 @@ class Jp2EncodeOracleTest {
         val exif = tiffWithMake("KiteCam")
         val xmp = """<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">""" +
             """<rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title><rdf:Alt><rdf:li xml:lang="x-default">Kite title</rdf:li></rdf:Alt></dc:title></rdf:Description></rdf:RDF></x:xmpmeta>"""
-        val icc = File("/usr/share/color/icc/sRGB.icc").takeIf { it.isFile }?.readBytes()
+        val icc = Tools.profile("sRGB.icc")?.readBytes()
         val metadata = ImageMetadata(exif = exif, xmp = xmp, icc = icc)
         val file = temp(".jp2").apply { writeBytes(ImageKodec.encodeJp2(narrow(picture(31, 17, 3)), Jp2EncodeOptions(), metadata)) }
         val (code, out) = run(Tools.require("exiftool").path, "-s", "-G1", file.path)

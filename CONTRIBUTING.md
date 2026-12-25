@@ -210,8 +210,15 @@ sudo install -m 755 ljt3/build/cjpeg-static /usr/local/bin/cjpeg3
 sudo install -m 755 ljt3/build/djpeg-static /usr/local/bin/djpeg3
 ```
 
-CI sets `IMAGEKODEC_REQUIRE_ORACLES=1`, which makes a missing tool fail the test
-instead of skipping it. Set it yourself to check that every oracle suite ran.
+CI sets `IMAGEKODEC_REQUIRE_ORACLES=1`, which makes a missing tool, profile or data
+file fail the test instead of skipping it. Set it yourself to check that every oracle
+suite ran. A new test takes its check from `Tools` in the test kit (`hasAll`, `ffmpegHas`,
+`pythonHas`, `profile`, `heicData`, `build`, or `assume` for anything else), because these
+read the variable.
+
+After the JVM tests, CI runs `tools/check_skips.py`. It fails when a test skipped itself
+that `tools/expected_skips.txt` does not name, so add a new benchmark that is off by
+default to that file.
 
 New format work needs a vector in the module's `test/` folder, so that every target
 runs it. It also needs an oracle test in `test@jvm/` wherever a reference tool exists.

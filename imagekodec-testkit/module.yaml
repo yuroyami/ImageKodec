@@ -30,6 +30,10 @@ product:
 aliases:
   - jvmAndAndroid: [ jvm, android ]
 
+# Tools skips a test with JUnit's Assume.
+dependencies@jvm:
+  - junit:junit:4.13.2
+
 apply:
   - //library.module-template.yaml
 

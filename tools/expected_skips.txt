@@ -1,0 +1,16 @@
+# The JVM tests that may skip themselves in CI, one Class.test a line. tools/check_skips.py reads it.
+
+# Benchmarks, each behind an environment variable of its own.
+Av1DecodeTimingTest.decodeTimes
+Av1EncoderBenchmarkTest.againstAvifenc
+Av1ToolGainTest.eachToolPays
+AvifSequenceBenchmarkTest.againstLibaom
+HeicEncodeBenchmarkTest.twelveMegapixels
+HeicQualityTest.qualityFollowsHeifEnc
+HevcInterBenchmarkTest.sizeAtEqualScoreAgainstX265
+
+# Files that no script fetches (reference/REFERENCES.md).
+JxlOracleTest.theConformanceFilesReadAsDjxlReadsThem
+
+# libtiff before 4.7.2 reads the file of this case wrong (#104).
+TiffOracleTest.fourByFourYcbcrTilesMatchLibtiff

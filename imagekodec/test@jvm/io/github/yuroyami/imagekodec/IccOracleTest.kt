@@ -34,18 +34,7 @@ class IccOracleTest {
     }
 
     /** The lcms2 oracle, built once from `tools/icc_lcms.c`. */
-    private val oracle: File? by lazy {
-        val source = listOf(File("../tools/icc_lcms.c"), File("tools/icc_lcms.c")).firstOrNull { it.isFile } ?: return@lazy null
-        val out = File.createTempFile("icc_lcms", ".bin").apply { deleteOnExit() }
-        val process = ProcessBuilder(Tools.require("cc").path, "-O2", "-o", out.path, source.path, "-llcms2", "-lm")
-            .redirectErrorStream(true).start()
-        val log = process.inputStream.readBytes().decodeToString()
-        if (process.waitFor() != 0) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("could not build tools/icc_lcms.c against lcms2: $log")
-            return@lazy null
-        }
-        out
-    }
+    private val oracle: File? by lazy { Tools.build("icc_lcms.c", "-llcms2", "-lm") }
 
     /** Samples that reach every level of each channel, the corners of the cube, and random colours. */
     private fun samples(channels: Int): ByteArray {
@@ -149,7 +138,7 @@ class IccOracleTest {
 
     @Test
     fun lutProfilesMatchLcms2() {
-        assumeTrue("cc or lcms2 is not installed", Tools.hasAll("cc") && oracle != null)
+        assumeTrue("cc or lcms2 is not installed", oracle != null)
         val dir = kotlin.io.path.createTempDirectory("imagekodec-icc").toFile()
         try {
             for (kind in listOf("rgb-lut8-v2", "rgb-xyz-v2", "rgb-mab-v4", "cmyk-v2", "cmyk-v4", "cmyk-tiny-v2", "cmyk-tiny-v4")) {
@@ -173,7 +162,7 @@ class IccOracleTest {
 
     @Test
     fun cmykTiffsConvertThroughTheirProfile() {
-        assumeTrue("cc or lcms2 is not installed", Tools.hasAll("cc") && oracle != null)
+        assumeTrue("cc or lcms2 is not installed", oracle != null)
         val random = Random(51)
         val w = 37
         val h = 23
@@ -222,7 +211,7 @@ class IccOracleTest {
      */
     @Test
     fun cmykJxrConvertsThroughItsProfile() {
-        assumeTrue("cc or lcms2 is not installed", Tools.hasAll("cc") && oracle != null)
+        assumeTrue("cc or lcms2 is not installed", oracle != null)
         val random = Random(189)
         val w = 37
         val h = 23
@@ -263,7 +252,7 @@ class IccOracleTest {
      */
     @Test
     fun cmykJxlConvertsThroughItsProfile() {
-        assumeTrue("cc or lcms2 is not installed", Tools.hasAll("cc") && oracle != null)
+        assumeTrue("cc or lcms2 is not installed", oracle != null)
         val random = Random(1189)
         val w = 37
         val h = 23
@@ -324,7 +313,7 @@ class IccOracleTest {
 
     @Test
     fun cmykJpegsConvertThroughTheirProfile() {
-        assumeTrue("cc or lcms2 is not installed", Tools.hasAll("cc") && oracle != null)
+        assumeTrue("cc or lcms2 is not installed", oracle != null)
         assumeTrue("ImageMagick is not installed", Tools.hasAll("magick"))
         withProfiles("cmyk-v2", "cmyk-v4") { profiles ->
             val dir = profiles.values.first().parentFile
@@ -369,7 +358,7 @@ class IccOracleTest {
      */
     @Test
     fun pngColorChunksConvertAsLcms2ProfilesOfThem() {
-        assumeTrue("cc or lcms2 is not installed", Tools.hasAll("cc") && oracle != null)
+        assumeTrue("cc or lcms2 is not installed", oracle != null)
         val bt709 = doubleArrayOf(0.64, 0.33, 0.30, 0.60, 0.15, 0.06, 0.3127, 0.3290)
         val cases = listOf(
             Declared("gAMA 1/2.2", listOf(PngColorFiles.gama(45455)), bt709, 100_000.0 / 45455),
@@ -488,7 +477,7 @@ class IccOracleTest {
 
     @Test
     fun matrixAndGrayProfilesMatchLcms2() {
-        assumeTrue("cc or lcms2 is not installed", Tools.hasAll("cc") && oracle != null)
+        assumeTrue("cc or lcms2 is not installed", oracle != null)
         val dir = kotlin.io.path.createTempDirectory("imagekodec-icc").toFile()
         try {
             val kinds = listOf(
@@ -506,17 +495,8 @@ class IccOracleTest {
 
     @Test
     fun realProfilesMatchLcms2() {
-        assumeTrue("cc or lcms2 is not installed", Tools.hasAll("cc") && oracle != null)
-        val dir = File("/usr/share/color/icc")
-        // Each profile by the names it has had: icc-profiles-free 2.4, in Ubuntu 26.04, has no
-        // Gray.icc and ships Gray-CIE_L.icc in its place (#110).
-        val names = listOf(
-            listOf("sRGB.icc"), listOf("compatibleWithAdobeRGB1998.icc"), listOf("LStar-RGB.icc"), listOf("Gray.icc", "Gray-CIE_L.icc"),
-        )
-        val present = names.mapNotNull { choices -> choices.map { File(dir, it) }.firstOrNull { it.isFile } }
-        if (System.getenv(Tools.REQUIRE_ENV) == "1") {
-            assertEquals(names.size, present.size, "icc-profiles-free is not installed, or lacks one of $names")
-        }
+        assumeTrue("cc or lcms2 is not installed", oracle != null)
+        val present = listOf("sRGB.icc", "compatibleWithAdobeRGB1998.icc", "LStar-RGB.icc", "Gray-CIE_L.icc").mapNotNull(Tools::profile)
         assumeTrue("icc-profiles-free is not installed", present.isNotEmpty())
         for (file in present) {
             val icc = file.readBytes()
@@ -545,7 +525,7 @@ class IccOracleTest {
 
     @Test
     fun aDecodeAskedForSrgbConvertsThroughTheFilesProfile() {
-        assumeTrue("cc or lcms2 is not installed", Tools.hasAll("cc") && oracle != null)
+        assumeTrue("cc or lcms2 is not installed", oracle != null)
         val icc = run(oracle!!.path, "make", "p3-v4")
         val random = Random(5)
         val source = KiteBitmap(17, 9, IntArray(17 * 9) { (0xFF shl 24) or random.nextInt(0x1000000) })

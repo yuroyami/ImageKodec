@@ -98,12 +98,9 @@ class Jbig2ReaderOracleTest {
 
     @Test
     fun pdfiumDrawsEveryPageAsItWasWritten() {
-        assumeTrue("python3 is not installed", Tools.hasAll("python3"))
+        assumeTrue("python3 with pypdfium2 is not installed", Tools.pythonHas("pypdfium2"))
         inDirectory { dir ->
             val python = Tools.require("python3").path
-            val installed = BilevelOracleSupport.run(dir, python, "-c", "import pypdfium2").exit == 0
-            if (!installed && System.getenv(Tools.REQUIRE_ENV) == "1") error("python3 has no pypdfium2, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-            assumeTrue("python3 has no pypdfium2", installed)
             File(dir, "pages.pdf").writeBytes(pdf())
             val run = BilevelOracleSupport.run(dir, python, "-c", PDFIUM_SCRIPT)
             assertEquals(0, run.exit, run.log)

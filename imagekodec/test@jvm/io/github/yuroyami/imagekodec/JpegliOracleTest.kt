@@ -41,12 +41,7 @@ class JpegliOracleTest {
         return process.exitValue() to out
     }
 
-    private fun assumeOracle() {
-        assumeTrue("python3 or djpeg is not installed", Tools.hasAll("python3", "djpeg"))
-        val (code, _) = run(Tools.require("python3").path, "-c", "import pyjpegli")
-        if (code != 0 && System.getenv(Tools.REQUIRE_ENV) == "1") error("python3 has no pyjpegli, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-        assumeTrue("python3 has no pyjpegli", code == 0)
-    }
+    private fun assumeOracle() = assumeTrue("djpeg or python3 with pyjpegli is not installed", Tools.hasAll("djpeg") && Tools.pythonHas("pyjpegli"))
 
     private val script = """
         import sys, pyjpegli

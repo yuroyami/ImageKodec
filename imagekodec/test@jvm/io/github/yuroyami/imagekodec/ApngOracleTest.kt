@@ -28,12 +28,7 @@ class ApngOracleTest {
         return proc.exitValue() to out.toByteArray()
     }
 
-    private fun tools(): Boolean {
-        if (!Tools.hasAll("python3", "ffmpeg")) return false
-        val pillow = run(Tools.require("python3").path, "-c", "import PIL").first == 0
-        if (!pillow && System.getenv(Tools.REQUIRE_ENV) == "1") error("python3 has no Pillow, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-        return pillow
-    }
+    private fun tools(): Boolean = Tools.hasAll("ffmpeg") && Tools.pythonHas("PIL")
 
     /** Pillow's reading: the loop count, then each frame's duration in milliseconds and its RGBA samples. */
     private val pillowScript = """

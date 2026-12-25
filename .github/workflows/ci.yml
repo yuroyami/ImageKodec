@@ -170,7 +170,9 @@ jobs:
           [ -f /usr/include/avif/avif.h ] || { echo "::error::libavif headers missing"; missing=1; }
           [ -f /usr/include/jpeglib.h ] || { echo "::error::libjpeg headers missing"; missing=1; }
           [ -f /usr/include/lcms2.h ] || { echo "::error::lcms2 headers missing"; missing=1; }
-          [ -f /usr/share/color/icc/sRGB.icc ] || { echo "::error::icc-profiles-free missing"; missing=1; }
+          for p in sRGB compatibleWithAdobeRGB1998 LStar-RGB Gray-CIE_L; do
+            [ -f "/usr/share/color/icc/$p.icc" ] || { echo "::error::$p.icc of icc-profiles-free missing"; missing=1; }
+          done
           python3 -c "import PIL" || { echo "::error::Pillow missing"; missing=1; }
           python3 -c "import numpy" || { echo "::error::NumPy missing"; missing=1; }
           python3 -c "import pyjpegli" || { echo "::error::pyjpegli missing"; missing=1; }
@@ -192,6 +194,12 @@ jobs:
       - name: Core, Compose, Coil and HEIC tests
         if: matrix.java == 21
         run: ./kotlin test -p jvm
+
+      # IMAGEKODEC_REQUIRE_ORACLES covers the checks that read it. This covers a skip for any other
+      # cause (#323). The Java 11 job has the same tools and tests, and JUnit names no skip there.
+      - name: Check that no other test skipped itself
+        if: matrix.java == 21
+        run: tools/check_skips.py
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: matrix.java == 11
@@ -468,6 +476,9 @@ jobs:
         run: >
           ./kotlin test -p jvm -m imagekodec
           --include-classes='*Av1OracleTest*' --include-classes='*Decode16OracleTest*' --include-classes='*JpxDecode16OracleTest*'
+
+      - name: Check that no other test skipped itself
+        run: tools/check_skips.py
 
   # Apple programs link only on a Mac, and Apple targets are the reason this library exists,
   # so its tests run on two of them.

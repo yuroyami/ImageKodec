@@ -19,18 +19,7 @@ import kotlin.test.assertTrue
  */
 class Jp2LabOracleTest {
 
-    private val oracle: File? by lazy {
-        val source = listOf(File("../tools/icc_lcms.c"), File("tools/icc_lcms.c")).firstOrNull { it.isFile } ?: return@lazy null
-        val out = File.createTempFile("icc_lcms", ".bin").apply { deleteOnExit() }
-        val cc = Tools.find("cc") ?: return@lazy null
-        val process = ProcessBuilder(cc.path, "-O2", "-o", out.path, source.path, "-llcms2", "-lm").redirectErrorStream(true).start()
-        val log = process.inputStream.readBytes().decodeToString()
-        if (process.waitFor() != 0) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("could not build tools/icc_lcms.c against lcms2: $log")
-            return@lazy null
-        }
-        out
-    }
+    private val oracle: File? by lazy { Tools.build("icc_lcms.c", "-llcms2", "-lm") }
 
     /** lcms2's sRGB, 0 to 1 and unclipped, for each L*a*b* triple of [lab]. */
     private fun lcms(lab: DoubleArray): FloatArray {

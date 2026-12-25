@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec
 import io.github.yuroyami.imagekodec.codec.jxl.JxlDecoder
 import io.github.yuroyami.imagekodec.codec.jxl.JxlEncoder
 import java.io.ByteArrayOutputStream
+import org.junit.Assume.assumeTrue
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
@@ -39,13 +40,11 @@ class JxlCmykOracleTest {
 
     private val dir by lazy { kotlin.io.path.createTempDirectory("kite-jxl-cmyk").toFile().apply { deleteOnExit() } }
 
+    private val lcms: File? by lazy { Tools.build("icc_lcms.c", "-llcms2", "-lm") }
+
     /** The CMYK profile, made by `tools/icc_lcms.c` against lcms2. */
     private val profile: ByteArray by lazy {
-        val source = listOf(File("../tools/icc_lcms.c"), File("tools/icc_lcms.c")).first { it.isFile }
-        val tool = File(dir, "icc_lcms")
-        val (built, _) = run(Tools.require("cc").path, "-O2", "-o", tool.path, source.path, "-llcms2", "-lm")
-        check(built == 0) { "could not build tools/icc_lcms.c against lcms2" }
-        val (made, icc) = run(tool.path, "make", "cmyk-tiny-v4")
+        val (made, icc) = run(lcms!!.path, "make", "cmyk-tiny-v4")
         check(made == 0)
         icc
     }
@@ -101,7 +100,7 @@ class JxlCmykOracleTest {
 
     @Test
     fun storedSamplesMatchDjxl() {
-        Tools.require("djxl")
+        assumeTrue("djxl, a C compiler or lcms2 is not installed", Tools.hasAll("djxl") && lcms != null)
         var files = 0
         var compared = 0L
         for ((w, h) in listOf(1 to 1, 24 to 16, 67 to 41)) for (bits in listOf(8, 16)) for (withAlpha in listOf(false, true)) {

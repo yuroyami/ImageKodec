@@ -153,7 +153,7 @@ class JxlEncodeOracleTest {
     fun metadataGoesIntoTheContainer() {
         assumeTrue("djxl is not installed", Tools.hasAll("djxl"))
         val b = synthetic(40, 30, alpha = false, gray = false, seed = 9)
-        val icc = File("/usr/share/color/icc/sRGB.icc").takeIf { it.exists() }?.readBytes()
+        val icc = Tools.profile("sRGB.icc")?.readBytes()
         val meta = ImageMetadata(exif = byteArrayOf(0x4D, 0x4D, 0, 0x2A, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0), xmp = "<x:xmpmeta/>", icc = icc)
         val jxl = ImageKodec.encodeJxl(b, JxlEncodeOptions(lossless = true), meta)
         assertEquals(ImageFormat.JXL, ImageKodec.detect(jxl))

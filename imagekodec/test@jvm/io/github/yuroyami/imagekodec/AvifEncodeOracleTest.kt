@@ -32,16 +32,7 @@ class AvifEncodeOracleTest {
     }
 
     /** The libavif reference reader, built once from `tools/avif_rgb.c`. */
-    private val reader: File? by lazy {
-        val source = listOf(File("../tools/avif_rgb.c"), File("tools/avif_rgb.c")).firstOrNull { it.isFile } ?: return@lazy null
-        val out = File(dir, "avif_rgb")
-        val (code, text) = run(Tools.require("cc").path, "-O2", "-o", out.path, source.path, "-lavif")
-        if (code != 0) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("could not build tools/avif_rgb.c against libavif: $text")
-            return@lazy null
-        }
-        out
-    }
+    private val reader: File? by lazy { Tools.build("avif_rgb.c", "-lavif") }
 
     private fun photo(w: Int, h: Int, alpha: Boolean = false, seed: Int = 3): KiteBitmap {
         var s = seed * 2654435761.toInt() + 1
@@ -164,7 +155,7 @@ class AvifEncodeOracleTest {
 
     @Test
     fun libavifReadsTheFiles() {
-        assumeTrue("libavif's avifdec, a C compiler or libavif's headers not installed", Tools.hasAll("avifdec", "cc", "timeout") && reader != null)
+        assumeTrue("libavif's avifdec, a C compiler or libavif's headers not installed", Tools.hasAll("avifdec", "timeout") && reader != null)
         for (case in cases()) {
             val narrow = ImageKodec.decode(case.file, applyOrientation = false)
             val wide = ImageKodec.decode16(case.file, applyOrientation = false)
@@ -253,8 +244,7 @@ class AvifEncodeOracleTest {
     @Test
     fun exiftoolReadsTheMetadata() {
         assumeTrue("exiftool not installed", Tools.hasAll("exiftool", "timeout"))
-        val icc = File("/usr/share/color/icc/sRGB.icc").takeIf { it.isFile }?.readBytes()
-        if (icc == null && System.getenv(Tools.REQUIRE_ENV) == "1") error("/usr/share/color/icc/sRGB.icc (icc-profiles-free) is missing")
+        val icc = Tools.profile("sRGB.icc")?.readBytes()
         val file = ImageKodec.encodeAvif(photo(64, 48), HeifEncodeOptions(quality = 80, orientation = Orientation.Rotate90), ImageMetadata(exif, xmp, icc))
         val input = File(dir, "meta.avif").apply { writeBytes(file) }
         val (code, out) = run(Tools.require("exiftool").path, "-s", "-Orientation", "-XMP-dc:Format", "-ProfileDescription", "-MajorBrand", input.path)

@@ -10,6 +10,7 @@ import io.github.yuroyami.imagekodec.codec.avif.HeifCodecs
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.TimeUnit
+import org.junit.Assume.assumeTrue
 import kotlin.math.log10
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -56,27 +57,10 @@ class AvifSequenceOracleTest {
 
     private fun temp(ext: String) = File.createTempFile("kite-avis", ext).apply { deleteOnExit() }
 
-    private fun tools(): Boolean {
-        if (!Tools.hasAll("ffmpeg", "ffprobe", "cc", "timeout")) return false
-        val decoders = run(Tools.require("ffmpeg").path, "-hide_banner", "-decoders").second.decodeToString()
-        if ("libdav1d" !in decoders) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("ffmpeg lacks libdav1d, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-            return false
-        }
-        return reader != null
-    }
+    private fun tools(): Boolean = Tools.hasAll("ffprobe", "timeout") && Tools.ffmpegHas("libdav1d") && reader != null
 
     /** libavif's reading of a file, built once from `tools/avif_rgb.c`. */
-    private val reader: File? by lazy {
-        val source = listOf(File("../tools/avif_rgb.c"), File("tools/avif_rgb.c")).firstOrNull { it.isFile } ?: return@lazy null
-        val out = temp(".bin")
-        val (code, _) = run(Tools.require("cc").path, "-O2", "-o", out.path, source.path, "-lavif")
-        if (code != 0) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("could not build tools/avif_rgb.c against libavif: $lastError")
-            return@lazy null
-        }
-        out
-    }
+    private val reader: File? by lazy { Tools.build("avif_rgb.c", "-lavif") }
 
     /** One coded frame as the encoder left it: the picture any decoder outputs, and the temporal unit. */
     private class Coded(val picture: Av1Picture, val unit: ByteArray)
@@ -327,7 +311,7 @@ class AvifSequenceOracleTest {
 
     @Test
     fun matrix() {
-        if (!tools()) return
+        assumeTrue("ffmpeg with libdav1d, a C compiler or libavif's headers not installed", tools())
         val cases = listOf(
             Case("64x48 8-bit 4:2:0 effort 2", 64, 48, 6, HeifEncodeOptions(quality = 60), loop = 0, psnr = 26.0, compound = true, noise = true),
             Case("45x37 10-bit 4:4:4 alpha effort 1", 45, 37, 5, HeifEncodeOptions(quality = 50, chroma = HeifChroma.Yuv444, bitDepth = 10, effort = 1), alpha = true, loop = 1, psnr = 31.0),

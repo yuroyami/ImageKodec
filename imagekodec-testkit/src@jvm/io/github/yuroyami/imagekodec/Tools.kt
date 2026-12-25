@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec
 
+import org.junit.Assume.assumeTrue
 import java.io.File
 
 /**
@@ -16,9 +17,12 @@ import java.io.File
  *
  * Searching harder does not stop a suite from skipping when the tool really is
  * absent, and CI must not stay green when that happens. So when the environment
- * variable [REQUIRE_ENV] is `1`, which only the workflow sets, [hasAll] fails the
+ * variable [REQUIRE_ENV] is `1`, which only the workflow sets, [present] fails the
  * test instead of letting `assumeTrue` skip it. Locally the variable is unset, and
  * a contributor without OpenJPEG installed can still run the rest.
+ *
+ * Every lookup here ends in [present], and so should every check a test makes itself:
+ * a skip that reads no variable stayed silent in CI for a month (#323).
  */
 public object Tools {
 
@@ -64,15 +68,80 @@ public object Tools {
     }
 
     /**
-     * True when every one of [names] is installed. When [REQUIRE_ENV] is `1`, a
-     * missing one fails the calling test instead of returning false.
+     * [found], the answer to whether something a reference test needs is here. When
+     * [REQUIRE_ENV] is `1` and it is not, the calling test fails with [missing], which
+     * says what is not there.
      */
+    fun present(found: Boolean, missing: String): Boolean {
+        if (!found && required) error("$missing, and $REQUIRE_ENV=1 forbids skipping")
+        return found
+    }
+
+    /** Skips the calling test with [missing] when [found] is false, or fails it when [REQUIRE_ENV] is `1`. */
+    fun assume(found: Boolean, missing: String) = assumeTrue(missing, present(found, missing))
+
+    /** True when every one of [names] is installed, as [present] has it. */
     fun hasAll(vararg names: String): Boolean {
         val missing = names.filter { find(it) == null }
-        if (missing.isNotEmpty() && required) {
-            error("oracle tool(s) ${missing.joinToString()} not found, and $REQUIRE_ENV=1 forbids skipping")
-        }
-        return missing.isEmpty()
+        return present(missing.isEmpty(), "oracle tool(s) ${missing.joinToString()} not found")
+    }
+
+    /** True when ffmpeg is installed with every one of [codecs], such as `libdav1d`, as [present] has it. */
+    fun ffmpegHas(vararg codecs: String): Boolean {
+        if (!hasAll("ffmpeg")) return false
+        val ffmpeg = require("ffmpeg").path
+        val listed = listOf("-encoders", "-decoders").joinToString("\n") { output(ffmpeg, "-hide_banner", it).second }
+        val missing = codecs.filter { it !in listed }
+        return present(missing.isEmpty(), "ffmpeg lacks ${missing.joinToString()}")
+    }
+
+    /** True when python3 is installed and imports every one of [modules], as [present] has it. */
+    fun pythonHas(vararg modules: String): Boolean {
+        if (!hasAll("python3")) return false
+        val (code, log) = output(require("python3").path, "-c", "import ${modules.joinToString()}")
+        return present(code == 0, "python3 cannot import ${modules.joinToString()}: ${log.trim().lines().last()}")
+    }
+
+    /**
+     * The profile [name] of icc-profiles-free, or null when it is not installed, as [present]
+     * has it. Version 2.4 of the package, in Ubuntu 26.04, has no `Gray.icc` (#110).
+     */
+    fun profile(name: String): File? {
+        val file = File("/usr/share/color/icc", name)
+        return file.takeIf { present(it.isFile, "$file (icc-profiles-free) is missing") }
+    }
+
+    /** The folder [path] of the files `tools/heic_data.py` fetches. Without it the calling test skips, as [assume] has it. */
+    fun heicData(path: String): File {
+        val folder = File(System.getenv("IMAGEKODEC_HEIC_DATA") ?: "../reference/heic", path)
+        assume(folder.isDirectory, "no HEIC data at $folder; run tools/heic_data.py")
+        return folder
+    }
+
+    /**
+     * The file [name] of this repository's `tools/`. It is no dependency that may be missing: a
+     * test that cannot find it was not updated with the file, so this always fails.
+     */
+    fun source(name: String): File =
+        listOf(File("../tools", name), File("tools", name)).firstOrNull { it.isFile } ?: error("tools/$name is not in this repository")
+
+    /**
+     * The program built from the C file [name] of `tools/` with [libraries], such as `-llcms2`,
+     * or null when there is no C compiler or it does not build, as [present] has it.
+     */
+    fun build(name: String, vararg libraries: String): File? {
+        val source = source(name)
+        if (!hasAll("cc")) return null
+        val program = File.createTempFile(source.nameWithoutExtension, ".bin").apply { deleteOnExit() }
+        val (code, log) = output(require("cc").path, "-O2", "-o", program.path, source.path, *libraries)
+        return program.takeIf { present(code == 0, "could not build tools/$name with ${libraries.joinToString(" ")}: $log") }
+    }
+
+    private fun output(vararg command: String): Pair<Int, String> {
+        val process = ProcessBuilder(*command).redirectErrorStream(true).start()
+        process.outputStream.close()
+        val text = process.inputStream.readBytes().decodeToString()
+        return process.waitFor() to text
     }
 
     /**

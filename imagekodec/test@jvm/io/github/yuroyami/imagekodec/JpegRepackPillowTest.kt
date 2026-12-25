@@ -64,10 +64,7 @@ print(a.mode == b.mode and a.size == b.size and a.tobytes() == b.tobytes())
 
     @Test
     fun libjpeg_reads_the_same_samples_from_a_smaller_file() {
-        assumeTrue("python3 is not installed", Tools.hasAll("python3"))
-        val pillow = python("-c", "import PIL") == ""
-        if (!pillow && System.getenv(Tools.REQUIRE_ENV) == "1") error("python3 has no Pillow, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-        assumeTrue("python3 has no Pillow", pillow)
+        assumeTrue("python3 with Pillow is not installed", Tools.pythonHas("PIL"))
 
         val dir = Files.createTempDirectory("repack").toFile().apply { deleteOnExit() }
         assertEquals("", python("-c", makeScript, dir.path))

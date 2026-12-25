@@ -77,12 +77,9 @@ class Ssimulacra2OracleTest {
 
     @Test
     fun the_plain_transcription_gives_the_same_scores() {
-        assumeTrue("python3 is not installed", Tools.hasAll("python3"))
+        assumeTrue("python3 with NumPy and Pillow is not installed", Tools.pythonHas("numpy", "PIL"))
         val python = Tools.require("python3").path
-        val ready = run(python, "-c", "import numpy, PIL") != null
-        if (!ready && System.getenv(Tools.REQUIRE_ENV) == "1") error("python3 has no NumPy or Pillow, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-        assumeTrue("python3 has no NumPy or Pillow", ready)
-        val script = listOf(File("../tools/ssimulacra2_ref.py"), File("tools/ssimulacra2_ref.py")).first { it.isFile }
+        val script = Tools.source("ssimulacra2_ref.py")
         compare(0.05) { a, b -> run(python, script.path, a.path, b.path)!!.toDouble() }
     }
 

@@ -42,18 +42,9 @@ class AvifOracleTest {
     private fun temp(ext: String) = File.createTempFile("kite-avif", ext).apply { deleteOnExit() }
 
     /** The libavif reference reader, built once from `tools/avif_rgb.c`. */
-    private val reader: File? by lazy {
-        val source = listOf(File("../tools/avif_rgb.c"), File("tools/avif_rgb.c")).firstOrNull { it.isFile } ?: return@lazy null
-        val out = temp(".bin")
-        val (code, text) = run(Tools.require("cc").path, "-O2", "-o", out.path, source.path, "-lavif")
-        if (code != 0) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("could not build tools/avif_rgb.c against libavif: $text")
-            return@lazy null
-        }
-        out
-    }
+    private val reader: File? by lazy { Tools.build("avif_rgb.c", "-lavif") }
 
-    private fun tools(): Boolean = Tools.hasAll("avifenc", "heif-convert", "cc") && reader != null
+    private fun tools(): Boolean = Tools.hasAll("avifenc", "heif-convert") && reader != null
 
     /** A source with smooth gradients, hard edges and, for [alpha], a ramp of opacity reaching 0. */
     private fun source(width: Int, height: Int, alpha: Boolean): File {

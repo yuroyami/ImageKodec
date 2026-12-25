@@ -29,15 +29,15 @@ class MetadataExifToolOracleTest {
         dir.deleteRecursively()
     }
 
-    /** A real RGB profile, from icc-profiles-free. */
-    private val profileFile = File("/usr/share/color/icc/compatibleWithAdobeRGB1998.icc")
+    /** A real RGB profile, from icc-profiles-free. Without it the test that asks first skips. */
+    private val profileFile: File by lazy {
+        val file = Tools.profile("compatibleWithAdobeRGB1998.icc")
+        assumeTrue("icc-profiles-free is not installed", file != null)
+        file!!
+    }
 
     private fun ready(vararg tools: String): ByteArray {
         assumeTrue(Tools.hasAll("exiftool", *tools))
-        if (!profileFile.isFile) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("$profileFile (icc-profiles-free) is missing")
-            assumeTrue("no $profileFile", false)
-        }
         return profileFile.readBytes()
     }
 

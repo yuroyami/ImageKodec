@@ -45,11 +45,7 @@ class HeicSequenceOracleTest {
 
     private fun requireTools() {
         assumeTrue("ffmpeg not installed", Tools.hasAll("ffmpeg", "timeout"))
-        val encoders = run(Tools.require("ffmpeg").path, "-hide_banner", "-encoders").second.decodeToString()
-        if ("libx265" !in encoders) {
-            if (System.getenv(Tools.REQUIRE_ENV) == "1") error("ffmpeg lacks libx265, and ${Tools.REQUIRE_ENV}=1 forbids skipping")
-            assumeTrue("ffmpeg lacks libx265", false)
-        }
+        assumeTrue("ffmpeg lacks libx265", Tools.ffmpegHas("libx265"))
     }
 
     /** ffmpeg under a hard kill, as x265 3.5 can hang for good (AGENTS.md). */
