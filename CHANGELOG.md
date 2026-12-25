@@ -313,6 +313,8 @@ reviewable in the diff.
   `ArithmeticException`, outside the promise of `decode` (#255).
 - `readMetadata` unpacked every damaged or useless `brob` box of a JPEG XL file up to 16 MB each, so a file
   of 26 KB could keep it busy for 40 seconds. The boxes of a file now share 16 MB.
+- An AVIF or HEIC that names its items tens of thousands of times in its reference lists is probed in
+  milliseconds. A file of 438 KB took 3.5 seconds.
 
 ## [0.5.0] - 2026-12-14
 

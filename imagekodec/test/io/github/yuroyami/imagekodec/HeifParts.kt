@@ -52,7 +52,10 @@ internal object HeifParts {
     /** The data of an `iovl` item: its [fill] as 16-bit red, green, blue and alpha, its size, and the offset of each input. */
     fun overlay(width: Int, height: Int, fill: List<Int>, vararg offsets: Pair<Int, Int>): ByteArray =
         byteArrayOf(0, 0) + fill.fold(ByteArray(0)) { a, v -> a + be16(v) } + be16(width) + be16(height) +
-            offsets.fold(ByteArray(0)) { a, (x, y) -> a + be16(x) + be16(y) }
+            ByteArray(offsets.size * 4) { i ->
+                val v = offsets[i / 4].let { (x, y) -> if (i % 4 < 2) x else y }
+                (if (i % 2 == 0) v ushr 8 else v).toByte()
+            }
 
     /** The data of a `grid` item. */
     fun grid(rows: Int, columns: Int, width: Int, height: Int): ByteArray =

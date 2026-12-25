@@ -104,15 +104,15 @@ class HeifBuilder(val major: String = "avif", val brands: List<String> = listOf(
                     ipma += if (wide) be16((if (essential) 0x8000 else 0) or index) else byteArrayOf(((if (essential) 0x80 else 0) or index).toByte())
                 }
             }
-            var iref = ByteArray(0)
+            val irefs = ArrayList<ByteArray>()
             for ((type, from, to) in references) {
-                iref += box(type, be16(from.toInt()) + be16(to.size) + to.fold(ByteArray(0)) { a, t -> a + be16(t.toInt()) })
+                irefs += box(type, be16(from.toInt()) + be16(to.size) + ByteArray(to.size * 2) { (to[it / 2] ushr (if (it % 2 == 0) 8 else 0)).toByte() })
             }
             var children = fullBox("hdlr", 0, 0, be32(0) + "pict".encodeToByteArray() + ByteArray(12) + byteArrayOf(0))
             primary?.let { children += fullBox("pitm", 0, 0, be16(it)) }
             children += fullBox("iloc", 1, 0, iloc)
             children += fullBox("iinf", 0, 0, iinf)
-            if (references.isNotEmpty()) children += fullBox("iref", 0, 0, iref)
+            if (references.isNotEmpty()) children += fullBox("iref", 0, 0, irefs.joined())
             children += box("iprp", box("ipco", ipco) + fullBox("ipma", 0, if (wide) 1 else 0, ipma))
             if (idat.isNotEmpty()) children += box("idat", idat)
             if (groups.isNotEmpty()) {
@@ -167,5 +167,16 @@ class HeifBuilder(val major: String = "avif", val brands: List<String> = listOf(
             traks += box("trak", tkhd + (if (tref.isEmpty()) ByteArray(0) else box("tref", tref)) + edts + mdia)
         }
         return box("moov", traks)
+    }
+
+    /** These arrays end to end, copied once. */
+    private fun List<ByteArray>.joined(): ByteArray {
+        val out = ByteArray(sumOf { it.size })
+        var at = 0
+        for (part in this) {
+            part.copyInto(out, at)
+            at += part.size
+        }
+        return out
     }
 }

@@ -174,6 +174,9 @@ internal class AvifContainer(
     /** What each item's codec reads from its headers, by item id: the size, the colour and the frame check all ask (#245). */
     val inspected = HashMap<Long, HeifCodecInfo>()
 
+    /** What each item shows, by item id. */
+    val shown = HashMap<Long, AvifDecoder.Shown>()
+
     private val uses: Map<Long, Int> by lazy {
         val out = HashMap<Long, Int>()
         for (r in references) if (r.type == DIMG) for (id in r.to) out[id] = (out[id] ?: 0) + 1
@@ -183,11 +186,32 @@ internal class AvifContainer(
     /** How many times derived images name item [id] as an input. */
     fun inputUses(id: Long): Int = uses[id] ?: 0
 
-    fun referencesFrom(id: Long, type: Int): List<Long> =
-        references.filter { it.type == type && it.from == id }.flatMap { it.to.toList() }
+    /**
+     * The references by type, then by the item they come from. The decoder asks for those of an item
+     * again and again, and a file can hold lists of tens of thousands.
+     */
+    private val pointingFrom: Map<Int, Map<Long, List<Long>>> by lazy {
+        val out = HashMap<Int, HashMap<Long, ArrayList<Long>>>()
+        for (r in references) {
+            val ids = out.getOrPut(r.type) { HashMap() }.getOrPut(r.from) { ArrayList() }
+            for (id in r.to) ids += id
+        }
+        out
+    }
 
-    fun referencesTo(id: Long, type: Int): List<Long> =
-        references.filter { it.type == type && id in it.to }.map { it.from }
+    /** The references by type, then by the item they point to. A reference that names an item several times counts once. */
+    private val pointingTo: Map<Int, Map<Long, List<Long>>> by lazy {
+        val out = HashMap<Int, HashMap<Long, ArrayList<Long>>>()
+        for (r in references) {
+            val byItem = out.getOrPut(r.type) { HashMap() }
+            for (id in if (r.to.size > 1) r.to.toSet() else r.to.asIterable()) byItem.getOrPut(id) { ArrayList() } += r.from
+        }
+        out
+    }
+
+    fun referencesFrom(id: Long, type: Int): List<Long> = pointingFrom[type]?.get(id).orEmpty()
+
+    fun referencesTo(id: Long, type: Int): List<Long> = pointingTo[type]?.get(id).orEmpty()
 
     /** The bytes of [item], or null when they reach past the end of the data, as in a file not yet read whole. */
     fun itemDataOrNull(item: AvifItem): ByteArray? = itemSpanOrNull(item)?.bytes()

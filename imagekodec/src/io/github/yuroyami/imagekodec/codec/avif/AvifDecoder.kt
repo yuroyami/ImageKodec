@@ -102,7 +102,7 @@ internal object AvifDecoder {
      * [alpha] is the alpha image of the item, or of its base image for a tone-mapped one. It covers the picture after
      * the first [alphaSteps] of the transforms.
      */
-    private class Shown(
+    class Shown(
         val core: AvifItem,
         val steps: List<AvifProperty>,
         val alpha: AvifItem?,
@@ -659,15 +659,10 @@ internal object AvifDecoder {
     private fun passedOn(c: AvifContainer, item: AvifItem): AvifItem? =
         if (item.type != IDEN && item.type != TMAP) null else c.referencesFrom(item.id, DIMG).firstOrNull()?.let { c.items[it] }
 
-    /** The item that holds the samples [item] shows. A chain that is too long or broken ends where it is, for [unsupported] to refuse. */
-    private fun coreOf(c: AvifContainer, item: AvifItem): AvifItem {
-        var at = item
-        repeat(MAX_DEPTH) { at = passedOn(c, at) ?: return at }
-        return at
-    }
+    /** What [item] shows. A chain that is too long or broken ends where it is, for [unsupported] to refuse. */
+    private fun shown(c: AvifContainer, item: AvifItem): Shown = c.shown.getOrPut(item.id) { newlyShown(c, item) }
 
-    /** What [item] shows. */
-    private fun shown(c: AvifContainer, item: AvifItem): Shown {
+    private fun newlyShown(c: AvifContainer, item: AvifItem): Shown {
         val chain = arrayListOf(item)
         while (chain.size <= MAX_DEPTH) chain += passedOn(c, chain.last()) ?: break
         // A tone-mapped image shows its base image as that is, without its own properties.
@@ -719,10 +714,10 @@ internal object AvifDecoder {
                     return c.items[ids[0]]?.let { unsupported(c, it, depth + 1) } ?: "AVIF tone-mapped item without its base image"
                 }
                 if (item.type == SATO) c.itemDataOrNull(item)?.let { d -> AvifSampleTransform.unsupported(d, ids.size)?.let { return it } }
-                for (id in ids) {
+                for (id in ids.toSet()) {
                     val input = c.items[id] ?: return "AVIF derived item ${item.id} refers to a missing item $id"
                     unsupported(c, input, depth + 1)?.let { return it }
-                    if (item.type != IDEN && coreOf(c, input).type == IOVL) return "AVIF derived item ${item.id} made from an overlay"
+                    if (item.type != IDEN && shown(c, input).core.type == IOVL) return "AVIF derived item ${item.id} made from an overlay"
                     if (item.type == IOVL) shown(c, input).alpha?.let { a -> alphaReason(c, a, depth + 1)?.let { return it } }
                 }
                 null
@@ -733,7 +728,7 @@ internal object AvifDecoder {
 
     /** Why alpha image [alpha] cannot be shown, from its description. */
     private fun alphaReason(c: AvifContainer, alpha: AvifItem, depth: Int): String? =
-        unsupported(c, alpha, depth) ?: if (coreOf(c, alpha).type == IOVL) "AVIF alpha image ${alpha.id} made from an overlay" else null
+        unsupported(c, alpha, depth) ?: if (shown(c, alpha).core.type == IOVL) "AVIF alpha image ${alpha.id} made from an overlay" else null
 
     private fun alphaOf(c: AvifContainer, item: AvifItem): AvifItem? =
         c.referencesTo(item.id, AUXL).mapNotNull { c.items[it] }.firstOrNull {
@@ -826,7 +821,7 @@ internal object AvifDecoder {
             return inspect(c, item, codec)?.unsupportedReason
         }
         val ids = c.referencesFrom(item.id, DIMG)
-        val used = if (item.type == TMAP) ids.take(1) else ids
+        val used = if (item.type == TMAP) ids.take(1) else ids.toSet()
         return used.firstNotNullOfOrNull { id -> c.items[id]?.let { frames(c, it, depth + 1) ?: inputReason(c, item, it, depth + 1) } }
     }
 
