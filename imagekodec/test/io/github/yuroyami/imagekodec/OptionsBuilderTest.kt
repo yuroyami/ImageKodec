@@ -30,13 +30,13 @@ class OptionsBuilderTest {
                 "HeifEncodeOptions(quality=7, lossless=true, chroma=Yuv422, bitDepth=10, effort=3, " +
                 "tileSize=128, thumbnailSize=32, orientation=Rotate90, keyFrameInterval=5)",
             Jp2EncodeOptions {
-                quality = 7; lossless = true; ratios = listOf(9.0, 4.0); layers = 2; codestreamOnly = true; tileWidth = 11
+                quality = 7; lossless = true; ratios = listOf(9.5, 4.25); layers = 2; codestreamOnly = true; tileWidth = 11
                 tileHeight = 12; levels = 3; codeBlockWidth = 16; codeBlockHeight = 32; precinctSize = 128
                 progression = Jp2Progression.RPCL; effort = 3; bypass = true; resetContexts = true; terminateEachPass = true
                 verticalCausal = true; segmentationSymbols = true; sopMarkers = true; ephMarkers = true; bitsPerSample = 12
             } to Jp2EncodeOptions(
-                7, true, listOf(9.0, 4.0), 2, true, 11, 12, 3, 16, 32, 128, Jp2Progression.RPCL, 3, true, true, true, true, true, true, true, 12,
-            ) to "Jp2EncodeOptions(quality=7, lossless=true, ratios=[9.0, 4.0], layers=2, codestreamOnly=true, tile=11x12, levels=3, " +
+                7, true, listOf(9.5, 4.25), 2, true, 11, 12, 3, 16, 32, 128, Jp2Progression.RPCL, 3, true, true, true, true, true, true, true, 12,
+            ) to "Jp2EncodeOptions(quality=7, lossless=true, ratios=[9.5, 4.25], layers=2, codestreamOnly=true, tile=11x12, levels=3, " +
                 "codeBlock=16x32, precinctSize=128, progression=RPCL, effort=3, bypass=true, resetContexts=true, terminateEachPass=true, " +
                 "verticalCausal=true, segmentationSymbols=true, sopMarkers=true, ephMarkers=true, bitsPerSample=12, highThroughput=false)",
             JpegEncodeOptions {
