@@ -81,7 +81,7 @@ reviewable in the diff.
   Gradle consumers find them through the module metadata. Only a direct dependency on the old
   artifact ID breaks.
 - `imagekodec-coil` depends on Coil 3.7.0, up from 3.6.3. `imagekodec-compose` and `imagekodec-coil`
-  depend on KiteCanvas 0.2.2, up from 0.1.0.
+  depend on KiteCanvas 0.4.0, up from 0.1.0.
 - **Breaking:** `KiteAnimationImage` is a sealed class, and an animated result of `KiteImageDecoder` is
   a `KiteAnimationImage.Display`, whose `frames` are bitmaps that are ready to draw. The `animation`
   property and the constructor moved to `KiteAnimationImage.Decoded`. Code that read `animation` can
