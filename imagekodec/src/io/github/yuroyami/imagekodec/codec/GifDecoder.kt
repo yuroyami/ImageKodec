@@ -6,9 +6,6 @@ import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.keptPixels
 import io.github.yuroyami.imagekodec.internal.kept
 import io.github.yuroyami.imagekodec.internal.ofCanvas
-import io.github.yuroyami.archivekodec.ArchiveException
-import io.github.yuroyami.archivekodec.codec.lzw.Lzw
-import io.github.yuroyami.archivekodec.codec.lzw.LzwOptions
 import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
@@ -21,9 +18,9 @@ import io.github.yuroyami.imagekodec.internal.ByteReader
  * giflib's `DGifSlurp`, with the GIF89a spec + NETSCAPE2.0 extension note as
  * ground truth. Full container support:
  *
- *  - variable-width LZW through ArchiveKodec's `Lzw`, including mid-stream CLEAR
- *    codes and the "deferred clear" files that keep emitting 12-bit codes on a
- *    full dictionary, and data of the code size 1 that the spec rules out
+ *  - variable-width LZW, including mid-stream CLEAR codes, the "deferred clear" files
+ *    that keep emitting 12-bit codes on a full dictionary, and data of the code size 1 that
+ *    the spec rules out
  *  - global and per-frame local color tables
  *  - 4-pass interlacing
  *  - full animation compositing: frame rects offset into the logical screen,
@@ -46,10 +43,9 @@ internal object GifDecoder {
     /**
      * Decodes at most [maxFrames] frames and reads nothing past the last of them.
      *
-     * [cancellationCheck], when given, runs after each frame is composited and
-     * may throw (e.g. `CoroutineContext.ensureActive`) to abandon a decode whose
-     * result no longer matters: a fast-scrolled-away Coil request stops burning
-     * CPU after at most one more frame instead of finishing the whole file.
+     * [cancellationCheck], when given, runs every few thousand LZW codes and after each
+     * frame is composited, and may throw (e.g. `CoroutineContext.ensureActive`) to abandon a
+     * decode whose result no longer matters, such as a fast-scrolled-away Coil request.
      */
     fun decode(
         data: ByteArray,
@@ -129,7 +125,7 @@ internal object GifDecoder {
 
                     val minCodeSize = r.u8()
                     val compressed = r.subBlocks()
-                    var indices = lzwDecode(compressed, minCodeSize, fw * fh)
+                    var indices = lzwDecode(compressed, minCodeSize, fw * fh, cancellationCheck)
                     if (interlaced) indices = deinterlace(indices, fw, fh)
 
                     // Disposal 3 needs the pre-draw canvas back afterwards.
@@ -257,80 +253,80 @@ internal object GifDecoder {
     }
 
     /**
-     * GIF's LZW, decoded by ArchiveKodec. Decodes exactly [expected] indices. Surplus compressed
-     * data is ignored (real encoders pad), and a shortfall is a decode error.
+     * GIF's LZW (GIF89a appendix F). Decodes exactly [expected] indices. Surplus compressed data is
+     * ignored (real encoders pad), and a shortfall is a decode error. It is not ArchiveKodec's
+     * `Lzw`, which decodes a frame in one call that nothing can stop (#227).
+     *
+     * A code stands for a phrase and the index after it, which are next to each other in the
+     * output, so the table holds places in the output and no strings.
+     *
+     * The specification asks for a code size of 2 even for two colours, but some writers count the bits
+     * of the table and write 1 (#291). The same rules read it: 2 clears, 3 ends and codes start at 2
+     * bits. The first pixel fills the 2 bits, so the code after it has 3, as ffmpeg reads it.
+     * ImageMagick 6 reads that one at 2 bits and fails on such a file.
      */
-    private fun lzwDecode(input: ByteArray, minCodeSize: Int, expected: Int): ByteArray {
-        if (minCodeSize == 1) return lzwDecodeOneBit(input, expected)
-        if (minCodeSize < 2 || minCodeSize > 8) {
+    internal fun lzwDecode(input: ByteArray, minCodeSize: Int, expected: Int, cancel: (() -> Unit)?): ByteArray {
+        if (minCodeSize < 1 || minCodeSize > 8) {
             throw ImageDecodeException("GIF: LZW minimum code size $minCodeSize out of range")
         }
-        val options = LzwOptions.gif(minCodeSize).copy { expectedSize = expected.toLong() }
-        return try {
-            Lzw.decode(input, options).output
-        } catch (e: ArchiveException) {
-            throw ImageDecodeException("GIF: ${e.message}", e)
-        }
-    }
-
-    /**
-     * LZW data of code size 1. The specification asks for 2 even for two colours, and ArchiveKodec
-     * reads no less, but some writers count the bits of the table (#291). The rules are the same: 2
-     * clears, 3 ends, and codes start at 2 bits. The first pixel fills the 2 bits, so the code after
-     * it has 3, as ffmpeg reads it. ImageMagick 6 reads that one at 2 bits and fails on such a file.
-     *
-     * An entry is a phrase and the pixel after it, which stand next to each other in the output, so
-     * the table holds places in the output and no strings.
-     */
-    private fun lzwDecodeOneBit(input: ByteArray, expected: Int): ByteArray {
+        val clear = 1 shl minCodeSize
         val out = ByteArray(expected)
-        val start = IntArray(4096)
-        val length = IntArray(4096)
-        var next = 4
-        var width = 2
+        val start = IntArray(MAX_CODES)
+        val length = IntArray(MAX_CODES)
+        var next = clear + 2
+        var width = minCodeSize + 1
         var lastStart = 0
-        var lastLength = 0                          // 0 after a clear, when no phrase came before
+        var lastLength = 0                       // 0 after a clear, when no phrase came before
         var at = 0
         var pos = 0
-        var held = 0
+        var buffer = 0
         var bits = 0
+        var untilCheck = 0
         while (at < expected) {
-            while (held < width) {
+            if (untilCheck-- == 0) {
+                cancel?.invoke()
+                untilCheck = CHECK_CODES
+            }
+            while (bits < width) {
                 if (pos == input.size) throw ImageDecodeException("GIF: LZW data ends after $at of $expected pixels")
-                bits = bits or ((input[pos++].toInt() and 0xFF) shl held)
-                held += 8
+                buffer = buffer or ((input[pos++].toInt() and 0xFF) shl bits)
+                bits += 8
             }
-            val code = bits and ((1 shl width) - 1)
-            bits = bits ushr width
-            held -= width
-            when (code) {
-                2 -> {
-                    next = 4
-                    width = 2
-                    lastLength = 0
-                    continue
-                }
-                3 -> throw ImageDecodeException("GIF: LZW data ends after $at of $expected pixels")
+            val code = buffer and ((1 shl width) - 1)
+            buffer = buffer ushr width
+            bits -= width
+            if (code == clear) {
+                next = clear + 2
+                width = minCodeSize + 1
+                lastLength = 0
+                continue
             }
-            // Added before the code is read, as the code may name this entry.
-            if (lastLength > 0 && next < 4096) {
+            if (code == clear + 1) throw ImageDecodeException("GIF: LZW data ends after $at of $expected pixels")
+            // Added before the code is looked up, since the code may be this very entry.
+            if (lastLength > 0 && next < MAX_CODES) {
                 start[next] = lastStart
                 length[next++] = lastLength + 1
             }
             if (code >= next) throw ImageDecodeException("GIF: LZW code $code is not defined yet")
-            val from = at
-            if (code < 2) {
+            lastStart = at
+            if (code < clear) {
                 out[at++] = code.toByte()
             } else {
-                // Byte by byte, since an entry can reach into the pixels it is about to write.
-                for (i in 0 until minOf(length[code], expected - at)) out[at++] = out[start[code] + i]
+                // Byte by byte, since an entry can reach into the indices it is about to write.
+                var from = start[code]
+                val end = minOf(at + length[code], expected)
+                while (at < end) out[at++] = out[from++]
             }
-            lastStart = from
-            lastLength = at - from
+            lastLength = at - lastStart
             if (next == 1 shl width && width < 12) width++
         }
         return out
     }
+
+    private const val MAX_CODES = 4096
+
+    /** LZW codes between two cancellation checks. */
+    private const val CHECK_CODES = 4096
 
     /** Undo the 4-pass interlace: storage order → natural row order. */
     private fun deinterlace(src: ByteArray, w: Int, h: Int): ByteArray {

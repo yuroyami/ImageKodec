@@ -31,13 +31,13 @@ internal object WebpDecoder {
 
     private fun err(msg: String): Nothing = throw ImageDecodeException("WebP: $msg")
 
-    fun decode(data: ByteArray): KiteBitmap {
+    fun decode(data: ByteArray, cancel: (() -> Unit)? = null): KiteBitmap {
         val file = parse(data)
         val frame = file.frames.firstOrNull() ?: err("no image data")
-        return renderStill(data, file, frame)
+        return renderStill(data, file, frame, cancel)
     }
 
-    /** Decodes the first [maxFrames] frames, calling [cancellationCheck] after each. */
+    /** Decodes the first [maxFrames] frames, calling [cancellationCheck] after each and, as [decode] does, within each. */
     fun decodeAnimation(
         data: ByteArray,
         maxFrames: Int = Int.MAX_VALUE,
@@ -46,7 +46,7 @@ internal object WebpDecoder {
     ): KiteAnimation {
         val file = parse(data)
         if (!file.animated) {
-            val still = decode(data)
+            val still = decode(data, cancellationCheck)
             return KiteAnimation(
                 width = still.width,
                 height = still.height,
@@ -75,7 +75,7 @@ internal object WebpDecoder {
             ) {
                 err("frame ${frame.width}x${frame.height} at (${frame.x}, ${frame.y}) leaves the ${w}x$h canvas")
             }
-            val pixels = decodeFrameImage(data, frame)
+            val pixels = decodeFrameImage(data, frame, cancellationCheck)
             if (frame.width != pixels.width || frame.height != pixels.height) {
                 err("frame declares ${frame.width}x${frame.height} but decodes ${pixels.width}x${pixels.height}")
             }
@@ -289,8 +289,8 @@ internal object WebpDecoder {
 
     // --- pixels -------------------------------------------------------------------
 
-    private fun renderStill(data: ByteArray, file: File, frame: Frame): KiteBitmap {
-        val pixels = decodeFrameImage(data, frame)
+    private fun renderStill(data: ByteArray, file: File, frame: Frame, cancel: (() -> Unit)?): KiteBitmap {
+        val pixels = decodeFrameImage(data, frame, cancel)
         if (file.animated) {
             // Still decode presents the first frame before its disposal, using
             // the same transparent canvas and blending as animation playback.
@@ -322,11 +322,11 @@ internal object WebpDecoder {
         }
     }
 
-    private fun decodeFrameImage(data: ByteArray, frame: Frame): Vp8lDecoder.Pixels {
-        if (frame.lossless) return Vp8lDecoder.decode(data, frame.payloadAt, frame.payloadLength)
-        val yuv = Vp8Decoder.decode(data, frame.payloadAt, frame.payloadLength)
-        val alpha = if (frame.alphaAt >= 0) decodeAlpha(data, frame.alphaAt, frame.alphaLength, yuv.width, yuv.height) else null
-        return Vp8lDecoder.Pixels(yuv.width, yuv.height, Vp8Decoder.toArgb(yuv, alpha))
+    private fun decodeFrameImage(data: ByteArray, frame: Frame, cancel: (() -> Unit)?): Vp8lDecoder.Pixels {
+        if (frame.lossless) return Vp8lDecoder.decode(data, frame.payloadAt, frame.payloadLength, cancel)
+        val yuv = Vp8Decoder.decode(data, frame.payloadAt, frame.payloadLength, cancel)
+        val alpha = if (frame.alphaAt >= 0) decodeAlpha(data, frame.alphaAt, frame.alphaLength, yuv.width, yuv.height, cancel) else null
+        return Vp8lDecoder.Pixels(yuv.width, yuv.height, Vp8Decoder.toArgb(yuv, alpha, cancel))
     }
 
     /**
@@ -334,7 +334,7 @@ internal object WebpDecoder {
      * alpha_dec.c reads it: one header byte, then the levels raw or as the green channel of a
      * header-less VP8L image, then undone from the prediction filter the header names.
      */
-    private fun decodeAlpha(data: ByteArray, at: Int, length: Int, width: Int, height: Int): ByteArray {
+    private fun decodeAlpha(data: ByteArray, at: Int, length: Int, width: Int, height: Int, cancel: (() -> Unit)?): ByteArray {
         if (length <= 1) err("ALPH chunk is empty")
         val header = data[at].toInt() and 0xFF
         val method = header and 3
@@ -346,13 +346,14 @@ internal object WebpDecoder {
             if (length - 1 < size) err("ALPH holds ${length - 1} levels for $size pixels")
             data.copyOfRange(at + 1, at + 1 + size)
         } else {
-            val argb = Vp8lDecoder.decodeImageStream(data, at + 1, length - 1, width, height)
+            val argb = Vp8lDecoder.decodeImageStream(data, at + 1, length - 1, width, height, cancel)
             ByteArray(size) { (argb[it] ushr 8).toByte() }
         }
         if (filter == 0) return deltas
         // WebPUnfilters: each row from the one above it, the first from nothing.
         val out = ByteArray(size)
         for (y in 0 until height) {
+            if (y and 63 == 0) cancel?.invoke()
             val row = y * width
             val prev = row - width
             if (y == 0 || filter == 1) {

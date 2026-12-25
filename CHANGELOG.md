@@ -131,6 +131,9 @@ reviewable in the diff.
   a table (#312).
 - On JavaScript a lossless WebP decodes four to five times as fast, and a JPEG encodes in half the time.
   Bit buffers that fit 32 bits are no longer held in a `Long` (#313).
+- `cancellationCheck` now runs inside the decode of a WebP, a GIF frame and a BMP, and inside each frame of
+  an animated PNG and of an AVIF or HEIC sequence, so a cancelled decode stops within milliseconds. Every decode also runs it once
+  before it starts, `decodeAnimation` of a still included (#227).
 
 ### Fixed
 

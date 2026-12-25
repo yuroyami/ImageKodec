@@ -2,6 +2,7 @@ package io.github.yuroyami.imagekodec
 
 import io.github.yuroyami.imagekodec.codec.Jbig2Decoder
 import io.github.yuroyami.imagekodec.codec.JpxDecoder
+import io.github.yuroyami.imagekodec.internal.flate.Zlib
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -72,6 +73,96 @@ class CancellationTest {
     }
 
     @Test
+    fun webpGifAndBmpStopInsideTheDecode() {
+        // They ran the check once and then decoded to the end (#227).
+        val alpha = KiteBitmap(256, 256, IntArray(65536) { (picture.argb[it] and 0xFFFFFF) or ((it and 0xFF) shl 24) })
+        val palette = KiteBitmap(256, 256, IntArray(65536) { argb(255, (it shr 3) and 0xF0, (it shr 9) and 0xF0, 0) })
+        val sources = listOf(
+            Triple("lossy WebP", ImageKodec.encodeWebp(picture, 75), 32),
+            Triple("lossy WebP with alpha", ImageKodec.encodeWebp(alpha, 75), 36),
+            Triple("lossless WebP", ImageKodec.encodeWebp(picture), 8),
+            Triple("palette WebP", ImageKodec.encodeWebp(palette), 4),
+            Triple("GIF", ImageKodec.encodeGif(picture), 4),
+            Triple("BMP", ImageKodec.encodeBmp(picture), 5),
+            Triple("RLE BMP", ImageKodec.encodeBmp(palette, BmpEncodeOptions(8, rle = true)), 2),
+        )
+        for ((name, data, least) in sources) {
+            var calls = 0
+            val checked = ImageKodec.decode(data, cancellationCheck = { calls++ })
+            assertContentEquals(ImageKodec.decode(data).argb, checked.argb, "$name: a check that never throws changed the pixels")
+            assertTrue(calls >= least, "$name: $calls checks")
+            stops(name) { check -> ImageKodec.decode(data, cancellationCheck = check) }
+            stops("$name as an animation") { check -> ImageKodec.decodeAnimation(data, cancellationCheck = check) }
+        }
+    }
+
+    @Test
+    fun anAnimationStopsInsideAFrame() {
+        val animation = KiteAnimation(
+            256, 256,
+            List(2) { f -> KiteFrame(KiteBitmap(256, 256, IntArray(65536) { picture.argb[(it + f * 7) and 0xFFFF] }), 100, 10) }, 0,
+        )
+        val files = listOf(
+            "GIF" to ImageKodec.encodeGif(animation), "APNG" to ImageKodec.encodePng(animation),
+            "WebP" to ImageKodec.encodeWebp(animation, WebpEncodeOptions(effort = 1)),
+            "AVIF" to ImageKodec.encodeAvif(animation, HeifEncodeOptions(effort = 1)),
+            "16-bit APNG" to deepApng(), "10-bit AVIF" to deepAvif(),
+        )
+        for ((name, data) in files) for (color in listOf(ColorTarget.Source, ColorTarget.Srgb())) {
+            stops(name) { check -> ImageKodec.decodeAnimation(data, colorTarget = color, cancellationCheck = check) }
+            // The third check comes before the first frame is whole, however the frames are converted.
+            var calls = 0
+            var frames = 0
+            assertFailsWith<Stop>(name) {
+                ImageKodec.decodeAnimationFrames(data, colorTarget = color, cancellationCheck = { if (++calls == 3) throw Stop() }) { frames++ }
+            }
+            assertEquals(0, frames, name)
+        }
+    }
+
+    /** Two 16-bit frames in BT.2100 PQ, which convert to sRGB before they narrow to 8 bits (#326). */
+    private fun deepApng(): ByteArray {
+        val w = picture.width
+        val h = picture.height
+        val rows = ByteArray(h * (1 + w * 8))
+        for (y in 0 until h) for (x in 0 until w) for (k in 0 until 4) {
+            rows[y * (1 + w * 8) + 1 + x * 8 + k * 2] = (if (k == 3) 255 else picture.argb[y * w + x] ushr (16 - 8 * k)).toByte()
+        }
+        val frame = Zlib.compress(rows)
+        fun control(sequence: Int) = pngChunk("fcTL", beBytes(sequence) + beBytes(w) + beBytes(h) + ByteArray(8) + byteArrayOf(0, 1, 0, 10, 0, 0))
+        return byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) +
+            pngChunk("IHDR", beBytes(w) + beBytes(h) + byteArrayOf(16, 6, 0, 0, 0)) + PngColorFiles.cicp(9, 16) + pngChunk("acTL", beBytes(2) + beBytes(0)) +
+            control(0) + pngChunk("IDAT", frame) + control(1) + pngChunk("fdAT", beBytes(2) + frame) + pngChunk("IEND", ByteArray(0))
+    }
+
+    /** The same for a 10-bit AVIF sequence. */
+    private fun deepAvif(): ByteArray {
+        val wide = KiteBitmap16(256, 256, 3, ShortArray(3 * 65536) { i -> (((picture.argb[i / 3] ushr (16 - 8 * (i % 3))) and 0xFF) * 257).toShort() })
+        val coded = HeifParts.coded(ImageKodec.encodeAvif16(wide, HeifEncodeOptions(effort = 1, bitDepth = 10)))
+        return HeifBuilder("avis", listOf("avis", "msf1", "miaf")).apply {
+            primary = null
+            addTrack(1, "av01", 256, 256, coded.properties[0].first + HeifParts.nclx(9, 16, 9, true).first, listOf(coded.data, coded.data))
+        }.build()
+    }
+
+    @Test
+    fun noEntryPointStartsForACallerThatHasGone() {
+        val small = KiteBitmap(8, 8, IntArray(64) { argb(255, it, 0, 0) })
+        val files = listOf(
+            ImageKodec.encodePng(small), ImageKodec.encodeJpeg(small), ImageKodec.encodeGif(small), ImageKodec.encodeBmp(small),
+            ImageKodec.encodeTiff(small), ImageKodec.encodeJp2(small), ImageKodec.encodeWebp(small), ImageKodec.encodeWebp(small, 75),
+            ImageKodec.encodeAvif(small), ImageKodec.encodeJxl(small), ImageKodec.encodeJxr(small),
+        )
+        for (data in files) for ((name, decode) in decodeEntryPoints(4, 4)) {
+            val stop = Stop()
+            var calls = 0
+            val thrown = assertFailsWith<Stop>("${ImageKodec.detect(data)} $name") { decode(data) { calls++; throw stop } }
+            assertSame(stop, thrown)
+            assertEquals(1, calls)
+        }
+    }
+
+    @Test
     fun everyStillEntryPointTakesTheCheck() {
         val jpeg = ImageKodec.encodeJpeg(picture)
         val png = ImageKodec.encodePng(picture)
@@ -113,3 +204,18 @@ class CancellationTest {
         stops("Jbig2Decoder") { Jbig2Decoder.decode(generic, null, Jbig2Page.WIDTH, Jbig2Page.HEIGHT, cancellationCheck = it) }
     }
 }
+
+/** Every way to decode an image of any format, scaled ones to [width] by [height]. */
+internal fun decodeEntryPoints(width: Int, height: Int): List<Pair<String, (data: ByteArray, check: () -> Unit) -> Unit>> = listOf(
+    "decode" to { d, c -> ImageKodec.decode(d, cancellationCheck = c) },
+    "decode to sRGB" to { d, c -> ImageKodec.decode(d, colorTarget = ColorTarget.Srgb(), cancellationCheck = c) },
+    "decodePage" to { d, c -> ImageKodec.decodePage(d, 0, cancellationCheck = c) },
+    "decode16" to { d, c -> ImageKodec.decode16(d, cancellationCheck = c) },
+    "decodeReduced" to { d, c -> ImageKodec.decodeReduced(d, 2, cancellationCheck = c) },
+    "decodeScaled" to { d, c -> ImageKodec.decodeScaled(d, width, height, cancellationCheck = c) },
+    "decodeDownscaledTo" to { d, c -> ImageKodec.decodeDownscaledTo(d, width, height, cancellationCheck = c) },
+    "decodeAnimation" to { d, c -> ImageKodec.decodeAnimation(d, cancellationCheck = c) },
+    "decodeAnimationDownscaledTo" to { d, c -> ImageKodec.decodeAnimationDownscaledTo(d, width, height, cancellationCheck = c) },
+    "decodeAnimationFrames" to { d, c -> ImageKodec.decodeAnimationFrames(d, cancellationCheck = c) {} },
+    "decodeAnimationFrames scaled" to { d, c -> ImageKodec.decodeAnimationFrames(d, width, height, cancellationCheck = c) {} },
+)

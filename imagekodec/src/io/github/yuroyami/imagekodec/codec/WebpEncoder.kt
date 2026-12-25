@@ -230,7 +230,7 @@ internal object WebpEncoder {
             val shown = if (options.lossless) {
                 if (blend) IntArray(fw * fh) { i -> val at = (y0 + i / fw) * w + x0 + i % fw; if (changed(target[at], canvas[at], 0)) target[at] else 0 } else replace
             } else {
-                WebpDecoder.decode(still(fw, fh, chunks)).argb
+                WebpDecoder.decode(still(fw, fh, chunks), cancel).argb
             }
             for (j in 0 until fh) for (i in 0 until fw) {
                 val at = (y0 + j) * w + x0 + i

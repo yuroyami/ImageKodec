@@ -80,7 +80,8 @@ class AvifDecoderTest {
         assertEquals(AvifFixtures.movingFrames.take(3), three.frames.map { fnv(it.bitmap) })
         var checks = 0
         ImageKodec.decodeAnimation(data, cancellationCheck = { checks++ })
-        assertEquals(7, checks, "the check runs between frames")
+        // Once before the decode, 7 times between frames, and for the one row of superblocks of each frame (#227).
+        assertEquals(1 + 7 + 8, checks)
     }
 
     @Test

@@ -189,7 +189,6 @@ class GifDecoderTest {
     fun cancellationCheckRunsBetweenFramesAndAborts() {
         class Abort : RuntimeException()
 
-        // Invoked after each composited frame; count how far decode got.
         var calls = 0
         assertFailsWith<Abort> {
             ImageKodec.decodeAnimation(hex(ANIM_KEEP_2F)) {
@@ -203,7 +202,8 @@ class GifDecoderTest {
         calls = 0
         val anim = ImageKodec.decodeAnimation(hex(ANIM_KEEP_2F)) { calls++ }
         assertEquals(2, anim.frames.size)
-        assertEquals(2, calls)
+        // Once before the decode, then in the LZW data of each frame and after it (#227).
+        assertEquals(5, calls)
     }
 
     @Test

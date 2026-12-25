@@ -126,9 +126,9 @@ internal object PngDecoder {
      * A fault in the animation ends it, as the APNG specification recommends: the frames
      * before the fault are the result, or the default image when there are none (#284).
      *
-     * Only the first [maxFrames] frames decode. [cancellationCheck] runs after
-     * each composited frame and may throw to abandon a decode whose result no
-     * longer matters.
+     * Only the first [maxFrames] frames decode. [cancellationCheck] runs within each
+     * frame, as [decode] runs it, and after it is composited, and may throw to abandon a
+     * decode whose result no longer matters.
      */
     fun decodeAnimation(
         data: ByteArray,
@@ -138,7 +138,7 @@ internal object PngDecoder {
     ): KiteAnimation {
         val png = parse(data, wantAnimation = true, maxFrames = maxFrames)
 
-        if (png.frames.isEmpty()) return defaultImageAlone(png, frameHook)
+        if (png.frames.isEmpty()) return defaultImageAlone(png, frameHook, cancellationCheck)
 
         val frames = if (png.frames.size > maxFrames) png.frames.subList(0, maxFrames) else png.frames
         // Every frame composites onto the whole canvas, so both checks run before the canvas exists.
@@ -154,9 +154,9 @@ internal object PngDecoder {
         for (frame in frames) {
             if (frame.disposeOp == DISPOSE_PREVIOUS) canvas.save()
             try {
-                canvas.draw(frame)
+                canvas.draw(frame, cancellationCheck)
             } catch (_: ImageDecodeException) {
-                if (out.isEmpty()) return defaultImageAlone(png, frameHook)
+                if (out.isEmpty()) return defaultImageAlone(png, frameHook, cancellationCheck)
                 break
             }
             out.add(
@@ -180,13 +180,13 @@ internal object PngDecoder {
         return KiteAnimation(png.width, png.height, out, png.loopCount)
     }
 
-    private fun defaultImageAlone(png: Png, frameHook: FrameHook?): KiteAnimation {
+    private fun defaultImageAlone(png: Png, frameHook: FrameHook?, cancel: (() -> Unit)?): KiteAnimation {
         val mapWide = frameHook?.mapWide?.takeIf { png.bitDepth == 16 }
         val still = if (mapWide == null) {
-            frameHook.ofFresh(KiteBitmap(png.width, png.height, renderSubImage(png, png.width, png.height, png.idat)))
+            frameHook.ofFresh(KiteBitmap(png.width, png.height, renderSubImage(png, png.width, png.height, png.idat, cancel)))
         } else {
             val channels = channels16(png)
-            mapWide(KiteBitmap16(png.width, png.height, channels, renderSubImage16(png, png.width, png.height, png.idat, channels)))
+            mapWide(KiteBitmap16(png.width, png.height, channels, renderSubImage16(png, png.width, png.height, png.idat, channels, cancel)))
         }
         return KiteAnimation(
             width = png.width,
@@ -510,7 +510,7 @@ internal object PngDecoder {
     /** The canvas of an APNG, which starts fully transparent. */
     private interface Canvas {
         /** Draws [frame], honouring its blend op. */
-        fun draw(frame: Frame)
+        fun draw(frame: Frame, cancel: (() -> Unit)?)
 
         /** The picture as it stands, never the live canvas. */
         fun shown(): KiteBitmap
@@ -525,8 +525,8 @@ internal object PngDecoder {
         private val pixels = IntArray(png.width * png.height)
         private var saved: IntArray? = null
 
-        override fun draw(frame: Frame) {
-            val src = renderSubImage(png, frame.width, frame.height, frame.data)
+        override fun draw(frame: Frame, cancel: (() -> Unit)?) {
+            val src = renderSubImage(png, frame.width, frame.height, frame.data, cancel)
             for (y in 0 until frame.height) {
                 var s = y * frame.width
                 var d = (frame.yOffset + y) * png.width + frame.xOffset
@@ -561,9 +561,9 @@ internal object PngDecoder {
         private val samples = ShortArray(png.width * png.height * 4)
         private var saved: ShortArray? = null
 
-        override fun draw(frame: Frame) {
+        override fun draw(frame: Frame, cancel: (() -> Unit)?) {
             val channels = channels16(png)
-            val src = renderSubImage16(png, frame.width, frame.height, frame.data, channels)
+            val src = renderSubImage16(png, frame.width, frame.height, frame.data, channels, cancel)
             val pixel = ShortArray(4)
             for (y in 0 until frame.height) for (x in 0 until frame.width) {
                 val s = (y * frame.width + x) * channels
@@ -599,10 +599,10 @@ internal object PngDecoder {
      * single APNG frame. Every frame shares the file's bit depth, colour type,
      * palette and interlace method; only the dimensions and the data differ.
      */
-    private fun renderSubImage(png: Png, width: Int, height: Int, parts: List<ByteArray>, cancel: (() -> Unit)? = null): IntArray {
+    private fun renderSubImage(png: Png, width: Int, height: Int, parts: List<ByteArray>, cancel: (() -> Unit)?): IntArray {
         val argb = IntArray(width * height)
         unpack(png, width, height, parts, cancel) { d, base, w, h, rowBytes, first, step, rowStep ->
-            expand(png, d, base, w, h, rowBytes, argb, first, step, rowStep)
+            expand(png, d, base, w, h, rowBytes, argb, first, step, rowStep, cancel)
         }
         return argb
     }
@@ -617,10 +617,10 @@ internal object PngDecoder {
     }
 
     /** [renderSubImage] at 16 bits, in [channels] samples a pixel. */
-    private fun renderSubImage16(png: Png, width: Int, height: Int, parts: List<ByteArray>, channels: Int, cancel: (() -> Unit)? = null): ShortArray {
+    private fun renderSubImage16(png: Png, width: Int, height: Int, parts: List<ByteArray>, channels: Int, cancel: (() -> Unit)?): ShortArray {
         val samples = ShortArray(width * height * channels)
         unpack(png, width, height, parts, cancel) { d, base, w, h, rowBytes, first, step, rowStep ->
-            expand16(png, d, base, w, h, rowBytes, samples, channels, first, step, rowStep)
+            expand16(png, d, base, w, h, rowBytes, samples, channels, first, step, rowStep, cancel)
         }
         return samples
     }
@@ -629,8 +629,8 @@ internal object PngDecoder {
      * Inflates and unfilters [parts], handing [region] each unfiltered region with the
      * final index of its first pixel and the steps to the next pixel and the next row: the
      * whole image once, or each Adam7 pass with its scatter. The steps are numbers and not a
-     * function of x and y, which would box three objects a pixel (#280). [cancel] runs before each inflate block and every 64
-     * unfiltered rows (#123).
+     * function of x and y, which would box three objects a pixel (#280). [cancel] runs before each inflate block, every 64
+     * unfiltered rows (#123) and every 64 expanded ones (#227).
      */
     private fun unpack(
         png: Png,
@@ -875,8 +875,10 @@ internal object PngDecoder {
         d: ByteArray, base: Int, width: Int, height: Int, rowBytes: Int,
         argb: IntArray,
         first: Int, step: Int, rowStep: Int,
+        cancel: (() -> Unit)?,
     ) {
         for (y in 0 until height) {
+            if (y and 63 == 0) cancel?.invoke()
             val rowStart = base + y * (1 + rowBytes) + 1
             val at = first + y * rowStep
             if (png.bitDepth == 8) expandRow8(png, d, rowStart, width, argb, at, step) else expandRow(png, d, rowStart, width, argb, at, step)
@@ -999,6 +1001,7 @@ internal object PngDecoder {
         out: ShortArray,
         channels: Int,
         first: Int, step: Int, rowStep: Int,
+        cancel: (() -> Unit)?,
     ) {
         val stride = 1 + rowBytes
         val bitDepth = png.bitDepth
@@ -1012,6 +1015,7 @@ internal object PngDecoder {
         }
 
         for (y in 0 until height) {
+            if (y and 63 == 0) cancel?.invoke()
             val rowStart = base + y * stride + 1
             var at = (first + y * rowStep) * channels
             for (x in 0 until width) {

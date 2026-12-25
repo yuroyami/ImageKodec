@@ -75,10 +75,12 @@ class HeicSequenceTest {
     }
 
     @Test
-    fun cancellationRunsOnceAFrame() {
+    fun cancellationRunsBetweenAndWithinFrames() {
         ImageKodecHeic.install()
         var checks = 0
         ImageKodec.decodeAnimation(HeicSequenceVector.file(), cancellationCheck = { checks++ })
-        assertEquals(3, checks)
+        // Before the decode (#227), before each of the 3 frames after the first, and in each of the 4 frames
+        // at its start and for its 2 rows of coding blocks.
+        assertEquals(1 + 3 + 4 * 3, checks)
     }
 }

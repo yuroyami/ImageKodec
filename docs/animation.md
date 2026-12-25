@@ -33,7 +33,7 @@ frame while it decodes, so only the scaled frames stay in memory. The result has
 val small = ImageKodec.decodeAnimationDownscaledTo(bytes, width = 64, height = 64, applyOrientation = true)
 ```
 
-From a coroutine, pass a check that stops the decode between frames once the result no longer
+From a coroutine, pass a check that stops the decode, within a frame too, once the result no longer
 matters. The check is not a suspend function, so read the context first:
 
 ```kotlin

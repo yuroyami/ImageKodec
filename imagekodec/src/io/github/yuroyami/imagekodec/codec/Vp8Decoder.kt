@@ -193,9 +193,10 @@ internal object Vp8Decoder {
 
     /**
      * Decode the VP8 key frame at [offset], [length] bytes long, as the payload of a WebP `VP8 `
-     * chunk holds it.
+     * chunk holds it. [cancel] runs before each row of macroblocks, and again before the loop
+     * filter takes that row.
      */
-    fun decode(data: ByteArray, offset: Int, length: Int): Yuv {
+    fun decode(data: ByteArray, offset: Int, length: Int, cancel: (() -> Unit)? = null): Yuv {
         if (length < 10) err("frame header is truncated")
         fun u8(i: Int) = data[offset + i].toInt() and 0xFF
         val tag = u8(0) or (u8(1) shl 8) or (u8(2) shl 16)
@@ -229,7 +230,7 @@ internal object Vp8Decoder {
         parseQuant(br, h)
         br.get()  // update_proba is ignored for a key frame
         parseProba(br, h)
-        return decodeFrame(br, h)
+        return decodeFrame(br, h, cancel)
     }
 
     private fun parseSegmentHeader(br: BoolReader, h: Headers) {
@@ -579,7 +580,7 @@ internal object Vp8Decoder {
         return mode
     }
 
-    private fun decodeFrame(br: BoolReader, h: Headers): Yuv {
+    private fun decodeFrame(br: BoolReader, h: Headers, cancel: (() -> Unit)?): Yuv {
         val mbW = h.mbW
         val mbH = h.mbH
         val yStride = mbW * 16
@@ -596,6 +597,7 @@ internal object Vp8Decoder {
         val mb = Mb(mbW)
 
         for (mbY in 0 until mbH) {
+            cancel?.invoke()
             val tokens = h.parts[mbY and (h.parts.size - 1)]
             parseIntraModeRow(br, h, mb)
             // ReconstructRow's left border, reset for each row.
@@ -650,8 +652,11 @@ internal object Vp8Decoder {
         }
 
         if (filters != null) {
-            for (mbY in 0 until mbH) for (mbX in 0 until mbW) {
-                filterMacroblock(h.filterType, filters[mbY * mbW + mbX]!!, yPlane, uPlane, vPlane, yStride, uvStride, mbX, mbY)
+            for (mbY in 0 until mbH) {
+                cancel?.invoke()
+                for (mbX in 0 until mbW) {
+                    filterMacroblock(h.filterType, filters[mbY * mbW + mbX]!!, yPlane, uPlane, vPlane, yStride, uvStride, mbX, mbY)
+                }
             }
         }
         return Yuv(h.width, h.height, yPlane, uPlane, vPlane, yStride, uvStride)
@@ -1150,7 +1155,7 @@ internal object Vp8Decoder {
      * The frame as ARGB, with [alpha] as its opacity or opaque without it: chroma upsampled as
      * libwebp's fancy upsampler does, which is what dwebp writes by default.
      */
-    fun toArgb(f: Yuv, alpha: ByteArray?): IntArray {
+    fun toArgb(f: Yuv, alpha: ByteArray?, cancel: (() -> Unit)?): IntArray {
         val w = f.width
         val h = f.height
         val out = IntArray(w * h)
@@ -1160,6 +1165,7 @@ internal object Vp8Decoder {
         pair(0, -1, 0, 0)
         var y = 1
         while (y + 1 < h) {
+            if (y and 63 == 1) cancel?.invoke()
             pair(y, y + 1, (y - 1) shr 1, (y + 1) shr 1)
             y += 2
         }

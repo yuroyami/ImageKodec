@@ -135,11 +135,11 @@ class HeifSequenceTest {
         assertEquals(4, info.frameCount)
         assertEquals(6 to 4, info.width to info.height)
         assertEquals(ImageFormat.HEIC, info.format)
-        // A shorter decode stops early, and the check runs once a sample after the first.
+        // A shorter decode stops early, and the check runs before the decode (#227) and once a sample after the first.
         assertEquals(listOf(10, 20).map { gray(it) }, ImageKodec.decodeAnimation(reordered(), maxFrames = 2).frames.map { it.bitmap[0, 0] })
         var checks = 0
         ImageKodec.decodeAnimation(reordered(), cancellationCheck = { checks++ })
-        assertEquals(3, checks)
+        assertEquals(1 + 3, checks)
     }
 
     /**

@@ -157,12 +157,13 @@ public object ImageKodec {
      * With [colorTarget] [ColorTarget.Srgb] the colours are converted to sRGB through the
      * file's embedded profile, as a browser draws them; by default they come back as stored.
      *
-     * [cancellationCheck], when given, runs at a coarse step of the decode and may throw to stop a
-     * decode whose result no longer matters; what it throws comes out of this call as it is. It
-     * runs once a row of MCUs of a JPEG, every 64 rows and every DEFLATE block of a PNG, before
-     * each strip or tile of a TIFF, each tile and code block of a JPEG 2000 image, each row of
-     * superblocks of an AVIF, each group of a JPEG XL frame and each row of macroblocks of a JPEG XR
-     * image; the other formats check it once before they start.
+     * [cancellationCheck], when given, runs before the decode and at a coarse step of it, and may
+     * throw to stop a decode whose result no longer matters; what it throws comes out of this call
+     * as it is. It runs once a row of MCUs of a JPEG, every 64 rows and every DEFLATE block of a
+     * PNG, before each strip or tile of a TIFF, each tile and code block of a JPEG 2000 image, each
+     * row of superblocks of an AVIF, each group of a JPEG XL frame, each row of macroblocks of a
+     * JPEG XR image or a lossy WebP, every 64 rows of a lossless WebP or a BMP, and every 4096
+     * codes of a GIF.
      *
      * A damaged or incomplete JPEG shows what its data holds, as in a browser: a file whose first
      * scan header is whole gives a picture. The blocks that are not in the file are mid-gray in a
@@ -869,20 +870,11 @@ public object ImageKodec {
 
     private fun decodeRaw(data: ByteArray, cancel: (() -> Unit)?): KiteBitmap = when (detect(data)) {
         ImageFormat.PNG -> PngDecoder.decode(data, cancel)
-        ImageFormat.BMP -> {
-            cancel?.invoke()
-            BmpDecoder.decode(data)
-        }
-        ImageFormat.GIF -> {
-            cancel?.invoke()
-            GifDecoder.decode(data, maxFrames = 1).frames.first().bitmap
-        }
+        ImageFormat.BMP -> BmpDecoder.decode(data, cancel)
+        ImageFormat.GIF -> GifDecoder.decode(data, maxFrames = 1, cancel).frames.first().bitmap
         ImageFormat.JPEG -> JpegDecoder.decode(data, cancel = cancel)
         ImageFormat.JP2 -> jp2ToBitmap(data, cancel = cancel)
-        ImageFormat.WEBP -> {
-            cancel?.invoke()
-            WebpDecoder.decode(data)
-        }
+        ImageFormat.WEBP -> WebpDecoder.decode(data, cancel)
         ImageFormat.TIFF -> TiffDecoder.decode(data, cancel = cancel)
         ImageFormat.AVIF, ImageFormat.HEIC -> AvifDecoder.decode(data, cancel)
         ImageFormat.JXL -> JxlDecoder.decode(data, cancel)
@@ -2019,11 +2011,10 @@ public object ImageKodec {
      * frames before the fault, or the still image when there are none, as the APNG
      * specification asks, so it can hold fewer frames than [probe] counts (#284).
      *
-     * [cancellationCheck], when given, runs between frames of a multi-frame
-     * decode and may throw to abandon work whose result no longer matters
-     * (pass `{ coroutineContext.ensureActive() }` from a coroutine). A still in a
-     * format that cannot animate, and an AVIF or HEIC still, run it as
-     * [decode] does.
+     * [cancellationCheck], when given, runs before the decode, within each frame as
+     * [decode] runs it, and between frames, and may throw to abandon work whose
+     * result no longer matters (pass `{ coroutineContext.ensureActive() }` from a
+     * coroutine).
      *
      * [applyOrientation] honours the EXIF orientation tag on every frame, the
      * same way [decode] does for a still.
@@ -2084,7 +2075,7 @@ public object ImageKodec {
                 (converter?.let { applied(it, frame) } ?: frame).oriented(orientation)
             }
         }
-        val decoded = frames(format!!, data, maxFrames, cancellationCheck, hook)
+        val decoded = cancellable(cancellationCheck) { cancel -> frames(format!!, data, maxFrames, cancel, hook) }
         if (!orientation.swapsAxes) return decoded
         return KiteAnimation(decoded.height, decoded.width, decoded.frames, decoded.loopCount)
     }
@@ -2230,7 +2221,7 @@ public object ImageKodec {
             scaled(converter?.let { applied(it, frame) } ?: frame)
         }
         val decoded = try {
-            frames(format!!, data, maxFrames, cancellationCheck, hook)
+            cancellable(cancellationCheck) { cancel -> frames(format!!, data, maxFrames, cancel, hook) }
         } catch (_: CanvasMismatch) {
             return inFull()
         }

@@ -81,8 +81,8 @@ internal object Vp8lDecoder {
 
     private fun err(msg: String): Nothing = throw ImageDecodeException("WebP lossless: $msg")
 
-    /** Decode the VP8L chunk at [offset] (length [length]) into packed ARGB. */
-    fun decode(data: ByteArray, offset: Int, length: Int): Pixels {
+    /** Decode the VP8L chunk at [offset] (length [length]) into packed ARGB. [cancel] runs every 64 rows of each stage. */
+    fun decode(data: ByteArray, offset: Int, length: Int, cancel: (() -> Unit)? = null): Pixels {
         val br = BitReader(data, offset, length)
         if (br.read(8) != 0x2F) err("bad signature byte")
         val width = br.read(14) + 1
@@ -91,7 +91,7 @@ internal object Vp8lDecoder {
         if (br.read(3) != 0) err("unknown version")
         if (width > MAX_DIMENSION || height > MAX_DIMENSION) err("${width}x$height too large")
         if (width.toLong() * height > MAX_PIXELS) err("${width}x$height exceeds safety limits")
-        return Pixels(width, height, decodeImage(br, width, height, isTopLevel = true))
+        return Pixels(width, height, decodeImage(br, width, height, isTopLevel = true, cancel))
     }
 
     class Pixels(val width: Int, val height: Int, val argb: IntArray)
@@ -100,8 +100,8 @@ internal object Vp8lDecoder {
      * A VP8L image stream with no header, [width] by [height], as an `ALPH` chunk compresses a lossy
      * image's opacity with it: its green channel holds the levels.
      */
-    fun decodeImageStream(data: ByteArray, offset: Int, length: Int, width: Int, height: Int): IntArray =
-        decodeImage(BitReader(data, offset, length), width, height, isTopLevel = true)
+    fun decodeImageStream(data: ByteArray, offset: Int, length: Int, width: Int, height: Int, cancel: (() -> Unit)?): IntArray =
+        decodeImage(BitReader(data, offset, length), width, height, isTopLevel = true, cancel)
 
     // --- image stream ------------------------------------------------------------
 
@@ -113,7 +113,7 @@ internal object Vp8lDecoder {
         val data: IntArray,
     )
 
-    private fun decodeImage(br: BitReader, width: Int, height: Int, isTopLevel: Boolean): IntArray {
+    private fun decodeImage(br: BitReader, width: Int, height: Int, isTopLevel: Boolean, cancel: (() -> Unit)?): IntArray {
         var w = width
         val transforms = ArrayList<Transform>(4)
 
@@ -129,7 +129,7 @@ internal object Vp8lDecoder {
                         val bits = br.read(3) + 2
                         val tw = subSampleSize(w, bits)
                         val th = subSampleSize(height, bits)
-                        transforms.add(Transform(type, bits, tw, th, decodeImage(br, tw, th, isTopLevel = false)))
+                        transforms.add(Transform(type, bits, tw, th, decodeImage(br, tw, th, isTopLevel = false, cancel)))
                     }
                     SUBTRACT_GREEN -> transforms.add(Transform(type, 0, 0, 0, IntArray(0)))
                     COLOR_INDEXING_TRANSFORM -> {
@@ -141,7 +141,7 @@ internal object Vp8lDecoder {
                             size <= 16 -> 1
                             else -> 0
                         }
-                        val table = decodeImage(br, size, 1, isTopLevel = false)
+                        val table = decodeImage(br, size, 1, isTopLevel = false, cancel)
                         // Palette entries are stored as deltas along the row.
                         for (i in 1 until size) table[i] = addPixels(table[i], table[i - 1])
                         transforms.add(Transform(type, bits, size, 1, table))
@@ -152,15 +152,16 @@ internal object Vp8lDecoder {
             }
         }
 
-        var pixels = decodeEntropyCoded(br, w, height, isTopLevel)
+        var pixels = decodeEntropyCoded(br, w, height, isTopLevel, cancel)
 
         for (i in transforms.indices.reversed()) {
             val t = transforms[i]
+            cancel?.invoke()
             pixels = when (t.type) {
                 SUBTRACT_GREEN -> { addGreenToBlueAndRed(pixels); pixels }
-                PREDICTOR_TRANSFORM -> { inversePredictor(pixels, w, height, t); pixels }
-                CROSS_COLOR_TRANSFORM -> { inverseCrossColor(pixels, w, height, t); pixels }
-                COLOR_INDEXING_TRANSFORM -> inverseColorIndexing(pixels, w, width, height, t)
+                PREDICTOR_TRANSFORM -> { inversePredictor(pixels, w, height, t, cancel); pixels }
+                CROSS_COLOR_TRANSFORM -> { inverseCrossColor(pixels, w, height, t, cancel); pixels }
+                COLOR_INDEXING_TRANSFORM -> inverseColorIndexing(pixels, w, width, height, t, cancel)
                 else -> pixels
             }
             if (t.type == COLOR_INDEXING_TRANSFORM) w = width
@@ -185,6 +186,7 @@ internal object Vp8lDecoder {
         width: Int,
         height: Int,
         isTopLevel: Boolean,
+        cancel: (() -> Unit)?,
     ): IntArray {
         // Optional colour cache, present at every level.
         var cacheBits = 0
@@ -205,7 +207,7 @@ internal object Vp8lDecoder {
             metaBits = br.read(3) + 2
             metaWidth = subSampleSize(width, metaBits)
             val metaHeight = subSampleSize(height, metaBits)
-            val meta = decodeImage(br, metaWidth, metaHeight, isTopLevel = false)
+            val meta = decodeImage(br, metaWidth, metaHeight, isTopLevel = false, cancel)
             var max = 0
             for (i in meta.indices) {
                 // The group index lives in the red and green channels.
@@ -255,6 +257,7 @@ internal object Vp8lDecoder {
         // The group changes where a pixel starts a tile or a row, and anywhere a copy ends.
         val tileMask = if (metaImage != null) (1 shl metaBits) - 1 else -1
         var jumped = false
+        var nextCheck = 0
 
         fun groupAt(px: Int, py: Int): Group {
             val meta = metaImage ?: return groups[0]
@@ -268,6 +271,10 @@ internal object Vp8lDecoder {
             if (jumped || x and tileMask == 0) {
                 group = groupAt(x, y)
                 jumped = false
+                if (y >= nextCheck) {
+                    cancel?.invoke()
+                    nextCheck = y + 64
+                }
             }
 
             val code = group.green.decode(br)
@@ -504,10 +511,11 @@ internal object Vp8lDecoder {
         }
     }
 
-    private fun inversePredictor(pixels: IntArray, width: Int, height: Int, t: Transform) {
+    private fun inversePredictor(pixels: IntArray, width: Int, height: Int, t: Transform, cancel: (() -> Unit)?) {
         val bits = t.bits
         val tilesPerRow = t.width
         for (y in 0 until height) {
+            if (y and 63 == 0) cancel?.invoke()
             for (x in 0 until width) {
                 val i = y * width + x
                 if (x == 0 && y == 0) {
@@ -595,10 +603,11 @@ internal object Vp8lDecoder {
         return out
     }
 
-    private fun inverseCrossColor(pixels: IntArray, width: Int, height: Int, t: Transform) {
+    private fun inverseCrossColor(pixels: IntArray, width: Int, height: Int, t: Transform, cancel: (() -> Unit)?) {
         val bits = t.bits
         val tilesPerRow = t.width
         for (y in 0 until height) {
+            if (y and 63 == 0) cancel?.invoke()
             for (x in 0 until width) {
                 val i = y * width + x
                 val m = t.data[(y shr bits) * tilesPerRow + (x shr bits)]
@@ -626,6 +635,7 @@ internal object Vp8lDecoder {
         width: Int,
         height: Int,
         t: Transform,
+        cancel: (() -> Unit)?,
     ): IntArray {
         val table = t.data
         val bits = t.bits
@@ -643,6 +653,7 @@ internal object Vp8lDecoder {
         val mask = (1 shl (8 shr bits)) - 1
         val out = IntArray(width * height)
         for (y in 0 until height) {
+            if (y and 63 == 0) cancel?.invoke()
             var packedAt = y * packedWidth
             var x = 0
             while (x < width) {

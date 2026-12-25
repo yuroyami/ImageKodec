@@ -187,8 +187,9 @@ class FrameLimitsTest {
         val data = ImageKodec.encodeAvif(moving(16, 16, frames, alpha = true), HeifEncodeOptions(quality = 60, effort = 1))
         var calls = 0
         ImageKodec.decodeAnimation(data, cancellationCheck = { calls++ })
-        // The colour track and the alpha track each check before every sample after the first.
-        assertEquals(2 * (frames - 1), calls)
+        // One before the decode (#227). Then each of the two tracks checks before every sample after the
+        // first, and for the one row of superblocks of each sample.
+        assertEquals(1 + 2 * (frames - 1) + 2 * frames, calls)
     }
 
     /**

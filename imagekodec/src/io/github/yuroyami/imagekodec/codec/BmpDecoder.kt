@@ -39,6 +39,9 @@ import io.github.yuroyami.imagekodec.internal.ByteReader
  */
 internal object BmpDecoder {
 
+    /** Bytes of an RLE stream between two cancellation checks. */
+    private const val CHECK_BYTES = 8192
+
     private const val MAX_DIMENSION = 1 shl 24       // 16M px per side
     private const val MAX_PIXELS = 1L shl 28         // 268M px ≈ 1 GiB of ARGB; decompression-bomb guard
 
@@ -94,7 +97,8 @@ internal object BmpDecoder {
         else -> "BMP compression $compression"
     }
 
-    fun decode(data: ByteArray): KiteBitmap {
+    /** The picture in [data]. [cancel] runs every 64 rows. */
+    fun decode(data: ByteArray, cancel: (() -> Unit)? = null): KiteBitmap {
         val r = ByteReader(data)
 
         // BITMAPFILEHEADER: "BM", file size (unreliable, ignored), 2×u16 reserved,
@@ -103,7 +107,7 @@ internal object BmpDecoder {
             throw ImageDecodeException("not a BMP: missing 'BM' magic")
         }
         embedded(data)?.let { file ->
-            return if (ImageFormat.sniff(file) == ImageFormat.JPEG) JpegDecoder.decode(file) else PngDecoder.decode(file)
+            return if (ImageFormat.sniff(file) == ImageFormat.JPEG) JpegDecoder.decode(file, cancel = cancel) else PngDecoder.decode(file, cancel)
         }
         r.skip(8)
         val pixelOffset = r.u32le()
@@ -246,10 +250,10 @@ internal object BmpDecoder {
 
         val argb = IntArray(width * height)
         return when (compression) {
-            BI_RLE8 -> { decodeRle(r, argb, width, height, palette!!, fourBit = false); KiteBitmap(width, height, argb) }
-            BI_RLE4 -> { decodeRle(r, argb, width, height, palette!!, fourBit = true); KiteBitmap(width, height, argb) }
+            BI_RLE8 -> { decodeRle(r, argb, width, height, palette!!, fourBit = false, cancel); KiteBitmap(width, height, argb) }
+            BI_RLE4 -> { decodeRle(r, argb, width, height, palette!!, fourBit = true, cancel); KiteBitmap(width, height, argb) }
             else -> {
-                decodeUncompressed(r, argb, width, height, topDown, bpp, palette, maskR, maskG, maskB, maskA, inferredAlpha)
+                decodeUncompressed(r, argb, width, height, topDown, bpp, palette, maskR, maskG, maskB, maskA, inferredAlpha, cancel)
                 KiteBitmap(width, height, argb)
             }
         }
@@ -267,6 +271,7 @@ internal object BmpDecoder {
         palette: IntArray?,
         maskR: Int, maskG: Int, maskB: Int, maskA: Int,
         inferredAlpha: Boolean,
+        cancel: (() -> Unit)?,
     ) {
         // Rows are padded to a 4-byte boundary; the padding is part of the stride.
         val rowBits = width * bpp
@@ -281,6 +286,7 @@ internal object BmpDecoder {
         var alphaSeen = 0
 
         for (y0 in 0 until height) {
+            if (y0 and 63 == 0) cancel?.invoke()
             val y = if (topDown) y0 else height - 1 - y0
             var i = y * width
             val row = r.bytes(rowBytes)
@@ -379,9 +385,11 @@ internal object BmpDecoder {
         height: Int,
         palette: IntArray,
         fourBit: Boolean,
+        cancel: (() -> Unit)?,
     ) {
         var x = 0
         var y = height - 1                     // bottom-up
+        var nextCheck = r.pos
 
         fun put(index: Int) {
             if (x >= width || y < 0) return    // runs that overshoot are clipped, not fatal
@@ -394,6 +402,11 @@ internal object BmpDecoder {
 
         while (true) {
             if (r.remaining < 2) return        // truncated stream: keep what decoded
+            // By bytes and not rows, since a stream may go on past the last pixel of a row.
+            if (r.pos >= nextCheck) {
+                cancel?.invoke()
+                nextCheck = r.pos + CHECK_BYTES
+            }
             val count = r.u8()
             val value = r.u8()
 

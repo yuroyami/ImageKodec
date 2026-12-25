@@ -320,7 +320,7 @@ internal object AvifDecoder {
     /**
      * The pictures of [track] in output order: it hands the codec one sample at a time in decoding
      * order, and the codec's pictures wait in a queue, which holds no more than the codec's reorder
-     * delay. [cancel] runs before each sample after the first, so once a frame.
+     * delay. [cancel] runs before each sample after the first, and as the codec decodes one (#227).
      */
     private class TrackReader(
         private val c: AvifContainer,
@@ -341,7 +341,7 @@ internal object AvifDecoder {
             while (queue.isEmpty()) {
                 if (nextSample < track.sizes.size) {
                     if (nextSample > 0) cancel?.invoke()
-                    queue.addAll(session.decodeInOutputOrder(c.sampleData(track, nextSample), null))
+                    queue.addAll(session.decodeInOutputOrder(c.sampleData(track, nextSample), cancel))
                     nextSample++
                 } else if (!flushed) {
                     flushed = true

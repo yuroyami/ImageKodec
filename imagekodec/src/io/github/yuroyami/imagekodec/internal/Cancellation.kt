@@ -23,12 +23,15 @@ internal fun cancellation(check: (() -> Unit)?): (() -> Unit)? =
 
 /**
  * Runs [block] with the decoders' form of [check], and gives back what the check threw as itself,
- * so a caller sees its own exception whatever the decoder does around it.
+ * so a caller sees its own exception whatever the decoder does around it. The check runs once
+ * before [block], so no call starts work for a caller that has gone (#227).
  */
 internal inline fun <T> cancellable(noinline check: (() -> Unit)?, block: (cancel: (() -> Unit)?) -> T): T {
     if (check == null) return block(null)
     try {
-        return block(cancellation(check))
+        val cancel = cancellation(check)!!
+        cancel()
+        return block(cancel)
     } catch (e: DecodeCancelled) {
         throw e.reason
     }
