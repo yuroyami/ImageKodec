@@ -314,7 +314,10 @@ reviewable in the diff.
 - `readMetadata` unpacked every damaged or useless `brob` box of a JPEG XL file up to 16 MB each, so a file
   of 26 KB could keep it busy for 40 seconds. The boxes of a file now share 16 MB.
 - An AVIF or HEIC that names its items tens of thousands of times in its reference lists is probed in
-  milliseconds. A file of 438 KB took 3.5 seconds.
+  milliseconds. A file of 438 KB took 3.5 seconds, and its decode 5.9.
+- An AVIF or HEIC overlay converts only the part of each input that lies on its canvas, and a derived
+  image that takes the work of more than 2^30 pixels is refused, by `probe` too. A file of 400 KB could
+  draw one large flat picture 65,535 times. A sample transform takes at most 32 inputs.
 
 ## [0.5.0] - 2026-12-14
 

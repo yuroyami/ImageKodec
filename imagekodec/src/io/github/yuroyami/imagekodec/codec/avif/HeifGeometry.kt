@@ -34,6 +34,23 @@ internal object HeifGeometry {
         return intArrayOf(at[0], at[1], right[0] - at[0], right[1] - at[1], down[0] - at[0], down[1] - at[1])
     }
 
+    /**
+     * The part of a [w] by [h] picture turned by [o] that lies on a canvas of [canvasWidth] by [canvasHeight] when
+     * the picture's shown top left corner is at ([x], [y]): left, top, width and height in samples before the
+     * turn, or null when none does. [undo] is [inverse] of [o].
+     */
+    fun visible(o: Orientation, undo: Orientation, w: Int, h: Int, x: Long, y: Long, canvasWidth: Int, canvasHeight: Int): IntArray? {
+        val (dw, dh) = if (o.swapsAxes) h to w else w to h
+        val left = maxOf(0, -x)
+        val top = maxOf(0, -y)
+        val right = minOf(dw.toLong(), canvasWidth - x)
+        val bottom = minOf(dh.toLong(), canvasHeight - y)
+        if (left >= right || top >= bottom) return null
+        val a = map(undo, left.toInt(), top.toInt(), dw, dh)
+        val b = map(undo, right.toInt() - 1, bottom.toInt() - 1, dw, dh)
+        return intArrayOf(minOf(a[0], b[0]), minOf(a[1], b[1]), kotlin.math.abs(a[0] - b[0]) + 1, kotlin.math.abs(a[1] - b[1]) + 1)
+    }
+
     /** [first], then [then]: found as the one orientation that moves every sample of a 3 by 2 picture alike. */
     fun compose(first: Orientation, then: Orientation): Orientation {
         val w = 3

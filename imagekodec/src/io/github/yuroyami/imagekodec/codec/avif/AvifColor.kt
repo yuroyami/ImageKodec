@@ -198,7 +198,8 @@ internal object AvifColor {
      * grid can convert one band of rows at a time (#151). The planes of [image] may then hold a
      * window of the picture: their row 0 is luma row [planeTop] (chroma row `planeTop shr subY`),
      * and row 0 of [alpha]'s plane is row [alphaTop]. The edges of the upsampling stay those of the
-     * whole picture, [image]'s width and height.
+     * whole picture, [image]'s width and height. Of each row only the columns [left] to [right]
+     * convert, and a row of the output holds just those.
      */
     fun convert(
         image: AvifPlanes,
@@ -211,6 +212,8 @@ internal object AvifColor {
         bottom: Int = image.height,
         planeTop: Int = 0,
         alphaTop: Int = 0,
+        left: Int = 0,
+        right: Int = image.width,
     ) {
         unsupported(cicp.matrix, cicp.transfer)?.let { throw UnsupportedImageException(it) }
         val camera = if (cicp.matrix == 10 || cicp.matrix == 13 || cicp.matrix == 14) Camera.of(cicp.transfer) else null
@@ -253,7 +256,7 @@ internal object AvifColor {
                 j % 2 != 0 -> uvJ + 1
                 else -> uvJ - 1
             }
-            for (i in 0 until w) {
+            for (i in left until right) {
                 val yy = tableY[minOf(y0[(j - planeTop) * sy + i].toInt() and 0xFFFF, max)]
                 var r: Double
                 var g: Double
@@ -328,7 +331,7 @@ internal object AvifColor {
                 val g16 = (0.5 + g * 65535).toInt()
                 val b16 = (0.5 + b * 65535).toInt()
                 val a16 = (0.5 + a * 65535).toInt()
-                val at = (j - top) * w + i
+                val at = (j - top) * (right - left) + i - left
                 if (out8 != null) out8[at] = (KiteBitmap16.rounded8(a16) shl 24) or (KiteBitmap16.rounded8(r16) shl 16) or
                     (KiteBitmap16.rounded8(g16) shl 8) or KiteBitmap16.rounded8(b16)
                 if (out16 != null) {

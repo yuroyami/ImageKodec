@@ -183,8 +183,15 @@ internal class AvifContainer(
         out
     }
 
-    /** How many times derived images name item [id] as an input. */
-    fun inputUses(id: Long): Int = uses[id] ?: 0
+    /** How many items each auxiliary image is tied to. */
+    private val auxiliaryUses: Map<Long, Int> by lazy {
+        val out = HashMap<Long, Int>()
+        for ((owner, images) in pointingTo[AUXL].orEmpty()) for (id in images) if (id != owner) out[id] = (out[id] ?: 0) + 1
+        out
+    }
+
+    /** Whether several images are made from item [id], or one names it twice, so that its planes are worth keeping. */
+    fun isShared(id: Long): Boolean = (uses[id] ?: 0) > 1 || (auxiliaryUses[id] ?: 0) > 1
 
     /**
      * The references by type, then by the item they come from. The decoder asks for those of an item

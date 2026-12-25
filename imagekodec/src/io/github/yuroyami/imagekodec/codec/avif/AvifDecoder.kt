@@ -568,7 +568,7 @@ internal object AvifDecoder {
         val items = auxiliaryItems(c)
         require(index in items.indices) { "auxiliary image $index asked of a file with ${items.size}" }
         val item = items[index]
-        (unsupported(c, item, 0) ?: frames(c, item, 0))?.let { throw UnsupportedImageException(it) }
+        (unsupported(c, item, 0) ?: frames(c, item, 0) ?: tooMuchWork(c, item, null))?.let { throw UnsupportedImageException(it) }
         widened(planes(c, item, 0, cancel))
     }
 
@@ -618,7 +618,7 @@ internal object AvifDecoder {
 
     /** The samples of gain map image [item], converted as [decode16] converts a picture: one channel for a monochrome image. */
     private fun gainMapBitmap(c: AvifContainer, item: AvifItem, cancel: (() -> Unit)?): KiteBitmap16 {
-        (unsupported(c, item, 0) ?: frames(c, item, 0))?.let { throw UnsupportedImageException(it) }
+        (unsupported(c, item, 0) ?: frames(c, item, 0) ?: tooMuchWork(c, item, null))?.let { throw UnsupportedImageException(it) }
         val p = planes(c, item, 0, cancel)
         val out16 = ShortArray(p.width * p.height * 3)
         AvifColor.convert(p, itemCicp(c, item, 0) ?: AvifCicp(2, 2, 2, p.fullRange), null, false, null, out16)
@@ -746,6 +746,7 @@ internal object AvifDecoder {
         if (reason == null) reason = cicp?.let { AvifColor.unsupported(it.matrix, it.transfer) }
         if (reason == null) reason = frames(c, item, 0)
         if (reason == null && alpha != null) reason = frames(c, alpha, 0)
+        if (reason == null) reason = tooMuchWork(c, shown.core, alpha)
         val (crop, orientation) = geometry(size.first, size.second, shown.steps)
         return Plan(
             c, item, null, alpha, null, shown.premultiplied, size.first, size.second, itemDepth(c, item, 0), crop,
@@ -839,6 +840,100 @@ internal object AvifDecoder {
             else "AVIF derived item ${item.id} from item ${at.id}, which is cropped or turned across a chroma sample"
         }
         else -> null
+    }
+
+    /**
+     * Why making the picture of [item] and its [alpha] image takes too long, or null. A few bytes of a derived image
+     * name a whole input again, so its size alone does not bound the work: a small file can draw one large flat
+     * picture tens of thousands of times.
+     */
+    private fun tooMuchWork(c: AvifContainer, item: AvifItem, alpha: AvifItem?): String? {
+        val seen = HashSet<Long>()
+        val work = work(c, item, 0, seen) + (alpha?.let { work(c, it, 0, seen) } ?: 0)
+        val limit = Budget.limits.maxWork
+        return if (work > limit) "AVIF derived item ${item.id} whose inputs come to $work pixels of work, more than $limit" else null
+    }
+
+    /**
+     * The work of making [item], in pixels: those of each coded picture under it, which decodes once, and those of each
+     * use of an input. An item in [seen] is made already. One that is damaged counts nothing, since it fails first.
+     */
+    private fun work(c: AvifContainer, item: AvifItem, depth: Int, seen: HashSet<Long>): Long {
+        if (depth > MAX_DEPTH || !seen.add(item.id)) return 0
+        var total = 0L
+        try {
+            if (item.type == IOVL) {
+                val data = c.itemDataOrNull(item) ?: return 0
+                val sources = HashSet<Long>()
+                for (layer in layers(c, item, data)) {
+                    // Each use converts what shows, through tables of one entry for each sample value.
+                    total += layer.part[2].toLong() * layer.part[3] + (1L shl itemDepth(c, layer.shown.core, 0))
+                    if (!sources.add(layer.source.id)) continue
+                    total += work(c, layer.shown.core, depth + 1, seen)
+                    val alpha = layer.shown.alpha ?: continue
+                    total += layer.width.toLong() * layer.height + work(c, alpha, depth + 1, seen)
+                }
+                return total
+            }
+            if (item.type !in DERIVED_TYPES) return itemSize(c, item, depth).let { it.first.toLong() * it.second }
+            val ids = c.referencesFrom(item.id, DIMG).let { if (item.type == TMAP) it.take(1) else it }
+            val sizes = HashMap<Long, Long>()
+            for (id in ids) {
+                val input = c.items[id] ?: continue
+                val made = work(c, input, depth + 1, seen)
+                val used = sizes.getOrPut(id) {
+                    try {
+                        outputSize(c, input, depth + 1).let { it.first.toLong() * it.second }
+                    } catch (_: ImageDecodeException) {
+                        0
+                    }
+                }
+                // The first use of a coded picture is no work beside its decode, or the largest grid with alpha would be refused.
+                total += if (input.type in DERIVED_TYPES) made + used else maxOf(made, used)
+            }
+            if (item.type == SATO) {
+                val tokens = c.itemDataOrNull(item)?.let { AvifSampleTransform.work(it, ids.size) } ?: 0
+                total += (sizes[ids[0]] ?: 0) * tokens / TOKENS_PER_PIXEL
+            }
+        } catch (_: ImageDecodeException) {
+            return total
+        }
+        return total
+    }
+
+    /** The tokens of a sample transform that take about as long as converting one pixel. */
+    private const val TOKENS_PER_PIXEL = 8
+
+    /**
+     * One use of an input of an overlay: [source] shows as [shown], whose stored picture of [width] by [height] is cut
+     * to [crop] and turned by [orientation]. [part] of the cut picture (left, top, width and height) lies on the canvas,
+     * whose place for the shown top left corner is ([x], [y]).
+     */
+    private class Layer(
+        val source: AvifItem, val shown: Shown, val width: Int, val height: Int, val crop: IntArray, val orientation: Orientation,
+        val part: IntArray, val x: Long, val y: Long,
+    )
+
+    /** The inputs of overlay [item], whose own data is [data], that lie on its canvas at least in part, in drawing order. */
+    private fun layers(c: AvifContainer, item: AvifItem, data: ByteArray): List<Layer> {
+        class Input(val shown: Shown, val width: Int, val height: Int, val crop: IntArray, val orientation: Orientation, val undo: Orientation)
+
+        val sources = inputs(c, item)
+        val ov = AvifOverlay.read(data, sources.size)
+        val read = HashMap<Long, Input>()
+        val out = ArrayList<Layer>()
+        for ((index, source) in sources.withIndex()) {
+            val i = read.getOrPut(source.id) {
+                val shown = shown(c, source)
+                val (w, h) = itemSize(c, shown.core, 1)
+                val (crop, orientation) = geometry(w, h, shown.steps)
+                Input(shown, w, h, crop ?: intArrayOf(0, 0, w, h), orientation, HeifGeometry.inverse(orientation))
+            }
+            val (x, y) = ov.offsets[index]
+            val part = HeifGeometry.visible(i.orientation, i.undo, i.crop[2], i.crop[3], x, y, ov.width, ov.height) ?: continue
+            out += Layer(source, i.shown, i.width, i.height, i.crop, i.orientation, part, x, y)
+        }
+        return out
     }
 
     /** The chroma subsampling of the planes of [item], as far as its headers can be read: none for gray and 4:4:4. */
@@ -1238,12 +1333,11 @@ internal object AvifDecoder {
      * derived tile would hand its own inputs to the runner from inside a job.
      */
     private fun parallelTiles(c: AvifContainer, tiles: List<AvifItem>): Boolean =
-        tiles.all { it.type !in DERIVED_TYPES && c.inputUses(it.id) < 2 }
+        tiles.all { it.type !in DERIVED_TYPES && !c.isShared(it.id) }
 
     /** The YUV or gray planes of [item], before conversion to RGB. */
     private fun planes(c: AvifContainer, item: AvifItem, depth: Int, cancel: (() -> Unit)? = null): AvifPlanes {
-        // An item that several derived images name, or one names twice, decodes once.
-        if (c.inputUses(item.id) < 2) return uncachedPlanes(c, item, depth, cancel)
+        if (!c.isShared(item.id)) return uncachedPlanes(c, item, depth, cancel)
         return c.decoded.getOrPut(item.id) { uncachedPlanes(c, item, depth, cancel) }
     }
 
@@ -1309,34 +1403,31 @@ internal object AvifDecoder {
     /**
      * An overlay: its canvas filled with its colour, then each input drawn at its offset, in
      * order, over what is under it. The inputs are converted to RGB with their own colour
-     * properties first, so this works in 16 bits and narrows once. They convert and draw a band
-     * of rows at a time, so that no input exists in RGB at its full size (#328). The overlay's own [alpha] image
+     * properties first, so this works in 16 bits and narrows once. Only the part of
+     * each that lies on the canvas converts, a band of rows at a time, so that no input exists in RGB at its full size
+     * (#328) and one that hardly shows costs little. The overlay's own [alpha] image
      * then multiplies the canvas's opacity (#248), and divides its colour when that is [premultiplied].
      * The result has an alpha channel when the file declares one, [hasAlpha].
      */
     private fun overlay(c: AvifContainer, item: AvifItem, alpha: AvifPlanes?, premultiplied: Boolean, hasAlpha: Boolean, wide: Boolean, cancel: (() -> Unit)?): Rendered {
-        val sources = inputs(c, item)
-        val ov = AvifOverlay.read(c.itemData(item), sources.size)
+        val data = c.itemData(item)
+        val ov = AvifOverlay.read(data, 0)
+        val layers = layers(c, item, data)
         val w = ov.width
         val h = ov.height
         val canvas = ShortArray(w * h * 4)
         for (i in 0 until w * h) for (k in 0 until 4) canvas[i * 4 + k] = ov.fill[k].toShort()
-        for ((index, source) in sources.withIndex()) {
-            val shown = shown(c, source)
-            val color = planes(c, shown.core, 1, cancel)
-            val inputAlpha = alphaPlanes(c, shown, color.width, color.height, 1, cancel)?.let { fullRangeAlpha(it) }
-            if (inputAlpha != null) checkAlpha(inputAlpha, color.width, color.height)
-            val cicp = itemCicp(c, source, 0) ?: AvifCicp(2, 2, 2, color.fullRange)
-            val (cut, orientation) = geometry(color.width, color.height, shown.steps)
-            val crop = cut ?: intArrayOf(0, 0, color.width, color.height)
-            val channels = if (inputAlpha != null) 4 else 3
-            val rows = maxOf(1, BAND_PIXELS / color.width)
-            val band = ShortArray(minOf(rows, crop[3]) * color.width * channels)
-            for (from in crop[1] until crop[1] + crop[3] step rows) {
-                val to = minOf(from + rows, crop[1] + crop[3])
-                AvifColor.convert(color, cicp, inputAlpha, shown.premultiplied, null, band, from, to)
-                draw(band, channels, color.width, from, to, crop, orientation, canvas, w, h, ov.offsets[index])
-            }
+        val uses = HashMap<Long, Int>()
+        for (layer in layers) uses[layer.source.id] = (uses[layer.source.id] ?: 0) + 1
+        val kept = HashMap<Long, Pair<AvifPlanes, AvifPlanes?>>()
+        for (layer in layers) {
+            cancel?.invoke()
+            val id = layer.source.id
+            val (color, inputAlpha) = kept[id] ?: layerPlanes(c, layer, cancel)
+            val left = uses.getValue(id) - 1
+            uses[id] = left
+            if (left > 0) kept[id] = color to inputAlpha else kept -= id
+            drawLayer(layer, color, itemCicp(c, layer.source, 0) ?: AvifCicp(2, 2, 2, color.fullRange), inputAlpha, canvas, w)
         }
         if (alpha != null) mask(canvas, w, h, alpha, premultiplied)
         val whole = wideBitmap(w, h, 4, canvas)
@@ -1361,23 +1452,41 @@ internal object AvifDecoder {
         }
     }
 
-    /**
-     * Draws rows [from] to [to] of what [crop] leaves of a picture of [width] pixels a row, turned by [orientation], on
-     * [canvas] of [w] by [h] RGBA pixels, the shown top left corner of the picture at [offset]. [band] holds those rows,
-     * [channels] samples a pixel. What falls outside the canvas is left out.
-     */
-    private fun draw(
-        band: ShortArray, channels: Int, width: Int, from: Int, to: Int,
-        crop: IntArray, orientation: Orientation, canvas: ShortArray, w: Int, h: Int, offset: Pair<Long, Long>,
-    ) {
-        val (left, top, cw, ch) = crop.toList()
-        val step = HeifGeometry.steps(orientation, cw, ch)
-        for (y in from - top until to - top) {
-            for (x in 0 until cw) {
-                val cx = offset.first + step[0] + step[2] * x + step[4] * y
-                val cy = offset.second + step[1] + step[3] * x + step[5] * y
-                if (cx < 0 || cx >= w || cy < 0 || cy >= h) continue
-                val s = ((top + y - from) * width + left + x) * channels
+    /** The colour and the alpha samples that [layer] draws. */
+    private fun layerPlanes(c: AvifContainer, layer: Layer, cancel: (() -> Unit)?): Pair<AvifPlanes, AvifPlanes?> {
+        val color = planes(c, layer.shown.core, 1, cancel)
+        if (color.width != layer.width || color.height != layer.height) {
+            throw ImageDecodeException("AVIF: item ${layer.source.id} decodes to ${color.width} by ${color.height}, not ${layer.width} by ${layer.height}")
+        }
+        val alpha = alphaPlanes(c, layer.shown, color.width, color.height, 1, cancel)?.let { fullRangeAlpha(it) }
+        if (alpha != null) checkAlpha(alpha, color.width, color.height)
+        return color to alpha
+    }
+
+    /** Converts the part of [layer] that lies on [canvas], of [w] RGBA pixels a row, and draws it, a band of rows at a time. */
+    private fun drawLayer(layer: Layer, color: AvifPlanes, cicp: AvifCicp, alpha: AvifPlanes?, canvas: ShortArray, w: Int) {
+        val (px, py, pw, ph) = layer.part.toList()
+        val left = layer.crop[0] + px
+        val top = layer.crop[1]
+        val channels = if (alpha != null) 4 else 3
+        val rows = maxOf(1, BAND_PIXELS / pw)
+        val band = ShortArray(minOf(rows, ph) * pw * channels)
+        for (from in py until py + ph step rows) {
+            val to = minOf(from + rows, py + ph)
+            AvifColor.convert(color, cicp, alpha, layer.shown.premultiplied, null, band, top + from, top + to, left = left, right = left + pw)
+            draw(band, channels, layer, from, to, canvas, w)
+        }
+    }
+
+    /** Draws rows [from] to [to] of the cut picture of [layer] on [canvas]. [band] holds its part of them, [channels] samples a pixel. */
+    private fun draw(band: ShortArray, channels: Int, layer: Layer, from: Int, to: Int, canvas: ShortArray, w: Int) {
+        val (px, _, pw, _) = layer.part.toList()
+        val step = HeifGeometry.steps(layer.orientation, layer.crop[2], layer.crop[3])
+        for (y in from until to) {
+            for (x in px until px + pw) {
+                val cx = layer.x + step[0] + step[2] * x + step[4] * y
+                val cy = layer.y + step[1] + step[3] * x + step[5] * y
+                val s = ((y - from) * pw + x - px) * channels
                 val d = ((cy * w + cx) * 4).toInt()
                 val sa = if (channels == 4) band[s + 3].toInt() and 0xFFFF else 65535
                 if (sa == 65535) {

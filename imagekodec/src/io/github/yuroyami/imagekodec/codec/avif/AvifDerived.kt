@@ -235,7 +235,13 @@ internal object AvifSampleTransform {
 
     private class Expression(val bits: Int, val tokens: IntArray, val constants: LongArray)
 
+    /** The inputs that tokens can name. */
+    private const val MAX_INPUTS = 32
+
+    private const val POWER = 135
+
     private fun read(data: ByteArray, inputs: Int): Expression {
+        if (inputs > MAX_INPUTS) throw UnsupportedImageException("AVIF sample transform of $inputs inputs, more than $MAX_INPUTS")
         val r = IsoReader(data, 0, data.size, "sato")
         val head = r.u8()
         val version = head ushr 6
@@ -282,6 +288,9 @@ internal object AvifSampleTransform {
     } catch (e: ImageDecodeException) {
         e.message
     }
+
+    /** The work of the sample transform in [data] on each sample, in tokens. A power multiplies up to 64 times. */
+    fun work(data: ByteArray, inputs: Int): Int = read(data, inputs).tokens.sumOf { if (it == POWER) 64 else 1 }
 
     fun apply(data: ByteArray, inputs: List<AvifPlanes>, depth: Int, fullRange: Boolean): AvifPlanes {
         if (depth !in 1..16) throw UnsupportedImageException("AVIF sample transform to $depth bits")
@@ -351,7 +360,7 @@ internal object AvifSampleTransform {
         132 -> l and r
         133 -> l or r
         134 -> l xor r
-        135 -> pow(l, r, min, max)
+        POWER -> pow(l, r, min, max)
         136 -> if (l <= r) l else r
         else -> if (l <= r) r else l
     }

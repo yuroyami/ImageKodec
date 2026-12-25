@@ -207,6 +207,13 @@ and fail during the decode.
   refuses it as unsupported, and no tool here writes it, so no file could be checked.
 - A sample transform token outside the set the AVIF specification defines (0 to 32, 64 to 67 and 128 to 137)
   throws `UnsupportedImageException`: the others are reserved.
+- A derived image (`grid`, `iovl`, `sato`, `iden`, `tmap`) may take the work of 1,073,741,824 (2^30) pixels, alpha
+  included, in AVIF and in HEIC: four times the largest picture that decodes. Past that `isDecodable` is false and
+  a decode throws `UnsupportedImageException`, because a file of a few hundred kilobytes can name one large flat
+  picture tens of thousands of times. Each coded picture counts its pixels once. Each use of an input by an overlay
+  counts the pixels that lie on the canvas and 2 to the power of its bit depth more; each use by another derived
+  image counts all the input's pixels, except the first use of a coded picture. A sample transform counts one pixel more for every 8 tokens a sample, a power
+  as 64 tokens. A sample transform takes at most 32 inputs, all that its tokens can name.
 - An ICC profile or a transfer function is reported, and applied only with a `colorTarget`.
 - An image sequence without an edit list loops forever, as browsers play it.
 - A file with both a track and a primary item shows the primary item when its major brand is `avif`
