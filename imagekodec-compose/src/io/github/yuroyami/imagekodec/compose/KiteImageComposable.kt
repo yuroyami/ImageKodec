@@ -193,7 +193,8 @@ internal fun displayDecoder(
     // Orientation is applied here, unlike the raw `ImageKodec.decode` default:
     // this composable draws for a human, and a phone photo whose EXIF tag says
     // "rotate me" is simply sideways without it.
-    val info = ImageKodec.probeOrNull(data)
+    // A damaged header can give a side of 0 or below. The decode without a target size then reports the fault.
+    val info = ImageKodec.probeOrNull(data)?.takeIf { it.displayWidth > 0 && it.displayHeight > 0 }
     if (info != null && info.frameCount == 1 && info.format != ImageFormat.PNG) {
         // A still decodes at the size it draws at. A JPEG, JPEG 2000, JPEG XR and a HEIC or AVIF grid
         // reduce while they decode, so the full-size pixels never exist; the other formats decode in

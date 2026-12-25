@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec.compose
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.ContentScale
+import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.ImageMetadata
 import io.github.yuroyami.imagekodec.KiteAnimation
@@ -12,6 +13,7 @@ import io.github.yuroyami.imagekodec.Orientation
 import io.github.yuroyami.imagekodec.oriented
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -49,6 +51,26 @@ class DisplayDecoderTest {
         assertTrue(shown.reduced)
         assertEquals(1, shown.frames.frameCount)
         assertEquals(32, shown.frames[0]?.width)
+    }
+
+    /** The probe gives the size of a damaged header as it stands, which is no size to decode at. */
+    @OptIn(ExperimentalStdlibApi::class)
+    @Test
+    fun aSideOfZeroOrBelowIsADecodeError() {
+        val files = mapOf(
+            "JPEG of width 0" to "ffd8ffc0000b08001e000001011100ffd9".hexToByteArray(),
+            "BMP of width -20" to ("424d3a000000000000003600000028000000ecffffff0f000000010018000000000004000000" + "00".repeat(20)).hexToByteArray(),
+        )
+        for ((name, data) in files) for (scale in listOf(ContentScale.Fit, ContentScale.Crop, ContentScale.None)) {
+            for (box in listOf(1, 50)) {
+                val e = assertFails(name) { decodeForDisplay(data, Int.MAX_VALUE, DrawBounds(box, box, scale)) {} }
+                assertTrue(e is ImageDecodeException, "$name: $e")
+            }
+        }
+        // A GIF with a screen of width 0 takes the width of its first frame, as the core decode does.
+        val screenless = gif.copyOf().also { it[6] = 0; it[7] = 0 }
+        val shown = decodeForDisplay(screenless, Int.MAX_VALUE, DrawBounds(50, 50, ContentScale.None)) {}
+        assertEquals(ImageKodec.decode(screenless).width, shown.frames[0]?.width)
     }
 
     /** An EXIF block that holds only the orientation [value] (#213). */
