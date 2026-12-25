@@ -142,6 +142,10 @@ reviewable in the diff.
 - A small TIFF whose many strips or tiles all claim the same large part of the file is refused. Before,
   20,000 strips in a file of 4.25 MB took 23 seconds to decode, and old-style JPEG strips of this kind
   were joined to one stream in memory. Blocks that share their own data, as in blank pages, decode.
+- `probe` and `decode` refuse a TIFF with subsampled YCbCr in separate planes that is not JPEG, by name.
+  Readers do not agree on the size of its chroma planes. Before, `probe` called it decodable, and
+  `decode` gave wrong colours or an error about the data, except for uncompressed pages in one strip whose
+  chroma planes have the reduced size, which it read right.
 - A JPEG 2000 file whose header gives the coding style of a component (COC) before the default one (COD)
   decodes. T.800 allows any order. Before, `probe` called it decodable and `decode` refused it (#317).
 - `encodeJp2` with `highThroughput = true` marks an ICC profile with lookup tables as one of any kind

@@ -559,6 +559,8 @@ internal object ImageProbe {
                 else -> null
             }
             ?: when {
+                compression != 7 && compression != 6 && planar == 2 && spp == 3 && photometric == 6 && subsampled ->
+                    "TIFF YCbCr in separate planes with subsampled chroma (JPEG only)"
                 compression != 6 -> null
                 jpegProc == 14 -> "TIFF old-style lossless JPEG"
                 spp != 1 && spp != 3 -> "TIFF old-style JPEG with $spp samples per pixel (1 or 3)"

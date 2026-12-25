@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.internal.flate.Zlib
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -370,6 +371,45 @@ class TiffExtendedTest {
     }
 
     // --- planar configuration --------------------------------------------------------
+
+    /**
+     * TIFF 6.0 stores the chroma planes of such a page at their reduced size, and ImageMagick reads
+     * them at full size, so neither layout is guessed at, whatever the size of the file.
+     */
+    @Test
+    fun subsampledYcbcrInSeparatePlanesIsRefusedByName() {
+        fun page(sampling: Field?, chroma: Int, compression: Int, tiled: Boolean): ByteArray {
+            val planes = listOf(ByteArray(256) { it.toByte() }, ByteArray(chroma) { 90 }, ByteArray(chroma) { 100 })
+                .map { if (compression == 8) Zlib.compress(it) else it }
+            val offsets = planes.runningFold(0) { at, plane -> at + plane.size }.take(3).toIntArray()
+            val counts = planes.map { it.size }.toIntArray()
+            val fields = listOfNotNull(
+                long(256, 16), long(257, 16), short(258, 8, 8, 8), short(259, compression), short(262, 6), short(277, 3),
+                short(284, 2), sampling,
+            ) + if (tiled) listOf(long(322, 16), long(323, 16), long(324, *offsets), long(325, *counts))
+                else listOf(long(278, 16), long(273, *offsets), long(279, *counts))
+            return tiff(fields, planes.reduce { a, b -> a + b } + ByteArray(512), stripOffsetTag = if (tiled) 324 else 273)
+        }
+        for (compression in listOf(1, 8)) for (tiled in listOf(false, true)) {
+            // No YCbCrSubSampling field means 2 by 2.
+            for ((h, v) in listOf(0 to 0, 2 to 1, 1 to 2, 2 to 2, 4 to 4)) for (full in listOf(false, true)) {
+                val chroma = if (full) 256 else 256 / (if (h == 0) 4 else h * v)
+                val bytes = page(if (h == 0) null else short(530, h, v), chroma, compression, tiled)
+                val name = "$h x $v, compression $compression, tiled $tiled, full $full"
+                val info = ImageKodec.probe(bytes)
+                assertFalse(info.isDecodable, name)
+                assertTrue("separate planes with subsampled chroma" in info.unsupportedReason.orEmpty(), name)
+                for (decode in listOf<() -> Any>({ ImageKodec.decode(bytes) }, { ImageKodec.decode16(bytes) })) {
+                    val error = assertFailsWith<UnsupportedImageException>(name) { decode() }
+                    assertTrue("separate planes with subsampled chroma" in error.message.orEmpty(), error.message)
+                }
+            }
+            val plain = page(short(530, 1, 1), 256, compression, tiled)
+            assertTrue(ImageKodec.probe(plain).isDecodable)
+            val (r, g, b) = expectRgb(200, 90, 100)
+            assertEquals(argb(0xFF, r, g, b), ImageKodec.decode(plain)[8, 12])
+        }
+    }
 
     @Test
     fun separatePlanesInterleaveBackCorrectly() {

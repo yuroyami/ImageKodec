@@ -39,8 +39,8 @@ import io.github.yuroyami.imagekodec.internal.flate.Zlib
  *    optional associated or straight alpha via ExtraSamples), 3 (palette, 16-bit
  *    ColorMap entries), 5 (**CMYK** separations, InkSet 1, at 8 or 16 bits, drawn
  *    as libtiff's RGBA interface draws them, or through the page's profile by
- *    [decodeInk]), 6 (**YCbCr**, including chroma subsampling in both the
- *    chunky unit layout and separate planes)
+ *    [decodeInk]), 6 (**YCbCr**, including chroma subsampling in the
+ *    chunky unit layout, and in separate planes when they are JPEG)
  *  - unsigned and signed integer samples of 1 to 32 bits, and IEEE floating-point
  *    samples of 16, 24, 32 and 64 bits ([widen]); [decode] narrows samples deeper
  *    than 8 bits to their high byte, and [decode16] keeps 16 bits of them
@@ -433,6 +433,11 @@ internal object TiffDecoder {
             if (spp < 4) err("CMYK with $spp samples")
         }
         if (photometric == 6) {
+            // TIFF 6.0 section 21 makes the chroma planes smaller, but no reader takes them so:
+            // libtiff sizes every plane alike, and ImageMagick reads full-size ones through it.
+            if (planar == 2 && spp == 3 && !jpegPlanes && (subH != 1 || subV != 1)) {
+                throw UnsupportedImageException("TIFF: YCbCr in separate planes with subsampled chroma is not supported (JPEG only)")
+            }
             if (subH !in intArrayOf(1, 2, 4) || subV !in intArrayOf(1, 2, 4)) {
                 err("YCbCr subsampling ${subH}x$subV is not legal")
             }
@@ -799,7 +804,7 @@ internal object TiffDecoder {
                             cb = plane[base + subH * subV].toInt() and 0xFF
                             cr = plane[base + subH * subV + 1].toInt() and 0xFF
                         } else if (planar == 2) {
-                            // Separate planes: chroma planes are stored at reduced size.
+                            // Separate planes: the chroma planes of a JPEG page are stored at reduced size.
                             yy = blocks[0][y * planeRowBytes + x].toInt() and 0xFF
                             val cw = (width + subH - 1) / subH
                             val ci = (y / subV) * cw + (x / subH)

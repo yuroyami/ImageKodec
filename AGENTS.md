@@ -255,3 +255,5 @@ being true.
   code table segment, and fills a black halftone region with the byte 1 (#273).
 - poppler 24.02 draws JBIG2 halftone cells that cross the left edge of their region wrong, and symbols that a
   text region puts together with AND (#273).
+- ExifTool 12.76 reads a BigTIFF but does not write one, and names the tags of its GPS and Interoperability
+  directories by the EXIF table, so `MetadataExifToolOracleTest` leaves those tags out. `tiffcp -8` writes one (#271).

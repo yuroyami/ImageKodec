@@ -131,6 +131,9 @@ and fail during the decode.
 - JPEG YCbCr in separate planes, chroma subsampled, is read as libtiff lays it out: each chroma strip or
   tile a JPEG stream at the subsampled size. libtiff's RGBA interface refuses the subsampled form, and
   ImageIO reads one strip of it; the unsubsampled form matches `tiff2rgba`.
+- YCbCr in separate planes, chroma subsampled, with any compression but JPEG is refused. TIFF 6.0 section 21
+  makes the chroma planes smaller, which no reader here takes: libtiff's RGBA interface, Pillow, ffmpeg and
+  ImageIO cannot read such a file, and ImageMagick reads it only when the planes have the full size.
 - Data behind the rows of a strip or tile is ignored, as libtiff ignores it (#260). A Zstandard or
   LZMA tile, or strip among several, that unpacks to more than twice the size of a full one and 64 bytes is
   refused, and so is an only strip that does so with a window over 128 MiB.
