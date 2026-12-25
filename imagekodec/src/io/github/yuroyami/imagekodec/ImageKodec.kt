@@ -1154,16 +1154,17 @@ public object ImageKodec {
 
     /**
      * Encode [bitmap] as a lossless WebP: decoding the result returns the exact same
-     * pixels, alpha included. It is tried as a palette when it has 256 colours or fewer,
-     * and through the subtract-green, predictor and cross-colour transforms, with LZ77
-     * and a colour cache, and the smallest of the results is kept. [WebpEncodeOptions] writes
-     * lossy WebP.
+     * pixels, alpha included. It is coded as a palette when it has 256 colours or fewer, or
+     * through the subtract-green, predictor and cross-colour transforms, with LZ77 and a
+     * colour cache. A small picture, a drawing or a screenshot is coded in each of these ways
+     * and the smallest is kept; for a photo an estimate picks the ways worth coding. [WebpEncodeOptions]
+     * sets the effort and writes lossy WebP.
      *
      * @throws IllegalArgumentException if a side of [bitmap] is larger than 16384, which a
      *   WebP cannot store
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeWebp(bitmap: KiteBitmap): ByteArray = WebpEncoder.encode(bitmap)
+    public fun encodeWebp(bitmap: KiteBitmap): ByteArray = encodeWebp(bitmap, WebpEncodeOptions(lossless = true))
 
     /**
      * Encode [bitmap] as a lossy WebP at [quality] 0..100, with the meaning of `cwebp -q`, and
@@ -1185,8 +1186,8 @@ public object ImageKodec {
      * `VP8 ` chunk.
      *
      * [cancellationCheck], when given, runs after each row of macroblocks of a lossy image, and
-     * once before a lossless one, and may throw to stop the encode; what it throws comes out of
-     * this call as it is.
+     * between tiles and rows of a lossless one, and may throw to stop the encode; what it throws
+     * comes out of this call as it is.
      *
      * @throws IllegalArgumentException if a side of [bitmap] is larger than a WebP stores: 16384
      *   lossless, 16383 lossy
@@ -1382,7 +1383,8 @@ public object ImageKodec {
      * @throws IllegalArgumentException as [encodeWebp] does
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeWebp(bitmap: KiteBitmap, metadata: ImageMetadata): ByteArray = WebpEncoder.encode(bitmap, metadata)
+    public fun encodeWebp(bitmap: KiteBitmap, metadata: ImageMetadata): ByteArray =
+        encodeWebp(bitmap, WebpEncodeOptions(lossless = true), metadata)
 
     /**
      * Encode [bitmap] as a HEIC file at [quality], 0 to 100 (default 50), with the other settings of

@@ -4,28 +4,36 @@ import io.github.yuroyami.archivekodec.codec.huffman.HuffmanCode
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.internal.flate.ByteArrayBuilder
 import kotlin.math.abs
-import kotlin.math.ln
+import kotlin.math.floor
+import kotlin.math.log2
 
 /**
  * Lossless WebP (VP8L) encoder, written against the WebP Lossless Bitstream Specification
- * (RFC 9649) and shaped like libwebp's own encoder: the image is tried as a palette when it
- * has 256 colours or fewer, and otherwise through the subtract-green, predictor and
- * cross-colour transforms, each predictor and colour transform chosen per tile by the
- * entropy it leaves; then LZ77 with VP8L's two-dimensional distance codes, a colour cache
- * whose size is picked by the cost it saves, and canonical prefix codes no longer than 15
- * bits, one group of them for the whole image or, through the entropy image, one for each
- * cluster of tiles with alike statistics. Every candidate is written and the smallest kept,
- * so a transform that does not pay for itself is left out.
+ * (RFC 9649) and shaped like libwebp's own encoder: the image is coded as a palette or through
+ * the subtract-green, predictor and cross-colour transforms, each predictor and colour transform
+ * chosen per tile by the entropy it leaves; then LZ77 with VP8L's two-dimensional distance codes,
+ * a colour cache whose size is picked by the cost it saves, and canonical prefix codes no longer
+ * than 15 bits, one group of them for the whole image or, through the entropy image, one for each
+ * cluster of tiles with alike statistics. An entropy estimate picks the transforms (#294); the
+ * highest effort writes every candidate and keeps the smallest.
+ *
+ * Costs are whole numbers of 1/4096 bit in a Double, which holds them exactly, so their sums do
+ * not depend on the order of the terms and every target makes the same choices.
  */
 internal object Vp8lEncoder {
     private const val NUM_LITERAL_CODES = 256
     private const val NUM_LENGTH_CODES = 24
     private const val NUM_DISTANCE_CODES = 40
     private const val CODE_LENGTH_CODES = 19
+    private const val FIRST_CACHE_CODE = NUM_LITERAL_CODES + NUM_LENGTH_CODES
     private const val MAX_LENGTH = 4096
     private const val MAX_DISTANCE = (1 shl 20) - 120
+    private const val MAX_CACHE_BITS = 10
     private const val MAX_META_BITS = 9
     private const val ARGB_BLACK = 0xFF000000.toInt()
+
+    /** Pixels between two cancellation checks: some milliseconds of any stage. */
+    private const val CHECK_PIXELS = 1 shl 16
 
     private val CODE_LENGTH_CODE_ORDER = intArrayOf(17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
 
@@ -42,53 +50,230 @@ internal object Vp8lEncoder {
         IntArray(candidates.size) { (candidates[it].y shl 4) or (8 - candidates[it].x) }
     }
 
-    /** The VP8L bitstream of [bitmap], from its signature byte. */
-    fun encode(bitmap: KiteBitmap): ByteArray {
+    /** What one call may spend, and the check that stops it. */
+    private class Run(val effort: Int, private val cancel: (() -> Unit)?) {
+        /** The candidates of each hash chain that LZ77 compares. */
+        val chain = when (effort) { 1 -> 8; 2 -> 32; else -> 128 }
+
+        fun check() {
+            cancel?.invoke()
+        }
+    }
+
+    /** The ways to code an image: the transforms before the entropy-coded pixels. */
+    private enum class Transforms { Palette, PredictedPalette, GreenAndPredictor, Predictor, None }
+
+    /**
+     * The VP8L bitstream of [bitmap], from its signature byte. [effort] 1 to 3 is that of
+     * `WebpEncodeOptions`, and [cancel] runs between tiles and rows.
+     */
+    fun encode(bitmap: KiteBitmap, effort: Int = 2, cancel: (() -> Unit)? = null): ByteArray {
         val w = bitmap.width
         val h = bitmap.height
         require(w <= 16384 && h <= 16384) { "a lossless WebP is at most 16384 pixels a side, not ${w}x$h" }
+        val run = Run(effort, cancel)
+        run.check()
         val argb = bitmap.argb
         val alpha = argb.any { (it ushr 24) != 0xFF }
-        val candidates = ArrayList<ByteArray>()
-        palette(argb)?.let { colors ->
-            candidates += write(w, h, alpha) { out -> paletteImage(out, argb, w, h, colors, predicted = false) }
-            // Past 16 colours an index takes a whole pixel, and the predictor can then smooth
-            // the index image the way it smooths colours, as libwebp's palette-and-spatial mode does.
-            if (colors.size > 16) candidates += write(w, h, alpha) { out -> paletteImage(out, argb, w, h, colors, predicted = true) }
+        val palette = Palette.of(argb)
+        var best: BitWriter? = null
+        for (transforms in candidates(run, argb, w, h, palette)) {
+            val out = BitWriter()
+            out.write(0x2F, 8)
+            out.write(w - 1, 14)
+            out.write(h - 1, 14)
+            out.write(if (alpha) 1 else 0, 1)
+            out.write(0, 3)
+            when (transforms) {
+                Transforms.Palette -> paletteImage(run, out, argb, w, h, palette!!, predicted = false)
+                Transforms.PredictedPalette -> paletteImage(run, out, argb, w, h, palette!!, predicted = true)
+                Transforms.GreenAndPredictor -> transformedImage(run, out, argb, w, h, subtractGreen = true)
+                Transforms.Predictor -> transformedImage(run, out, argb, w, h, subtractGreen = false)
+                Transforms.None -> {
+                    out.write(0, 1)
+                    entropyCoded(run, out, argb, w, h, topLevel = true)
+                }
+            }
+            if (best == null || out.bitCount < best.bitCount) best = out
         }
-        candidates += write(w, h, alpha) { out -> transformedImage(out, argb, w, h, subtractGreen = true) }
-        candidates += write(w, h, alpha) { out -> transformedImage(out, argb, w, h, subtractGreen = false) }
-        candidates += write(w, h, alpha) { out ->
-            out.write(0, 1)
-            entropyCoded(out, argb.copyOf(), w, h, topLevel = true)
-        }
-        return candidates.minByOrNull { it.size }!!
+        return best!!.toByteArray()
     }
 
-    private fun write(w: Int, h: Int, alpha: Boolean, body: (BitWriter) -> Unit): ByteArray {
-        val out = BitWriter()
-        out.write(0x2F, 8)
-        out.write(w - 1, 14)
-        out.write(h - 1, 14)
-        out.write(if (alpha) 1 else 0, 1)
-        out.write(0, 3)
-        body(out)
-        return out.toByteArray()
+    /** The candidates to code: every one at effort 3 and for a small image, else those that look smallest, one at effort 1. */
+    private fun candidates(run: Run, p: IntArray, w: Int, h: Int, palette: Palette?): List<Transforms> {
+        val all = ArrayList<Transforms>()
+        if (palette != null) {
+            all += Transforms.Palette
+            // Past 16 colours an index takes a whole pixel, and the predictor can then smooth
+            // the index image the way it smooths colours, as libwebp's palette-and-spatial mode does.
+            if (palette.colors.size > 16) all += Transforms.PredictedPalette
+        }
+        all += Transforms.GreenAndPredictor
+        all += Transforms.Predictor
+        all += Transforms.None
+        if (run.effort >= 3 || (run.effort == 2 && p.size <= SMALL_IMAGE)) return all
+        if (palette != null && palette.colors.size <= 16) return listOf(Transforms.Palette)
+        val estimates = Estimates(run, p, w, h, palette)
+        // Copies make up most of a drawing or a screenshot, and no estimate here foresees them.
+        if (run.effort == 2 && estimates.counted - estimates.repeated < p.size / 2) return all
+        val least = all.minOf { estimates.bits[it.ordinal] }
+        if (run.effort == 1) return listOf(all.first { estimates.bits[it.ordinal] == least })
+        return all.filter {
+            // Noise in each channel blurs the estimate by a few hundredths. And a predictor picked for
+            // each tile leaves the two copies of a repeat different, so untouched pixels can win where
+            // a good part of the picture repeats.
+            estimates.bits[it.ordinal] * 10 <= least * 11 || (it == Transforms.None && estimates.repeated > estimates.counted / 8)
+        }
+    }
+
+    /**
+     * About how many [bits] each of [Transforms] leaves: the entropy of the pixels, or of what is
+     * left of them after their left neighbour, which stands in for the predictors. A pixel like the
+     * one to its left or above it goes into a copy and is not [counted], as in libwebp's
+     * `AnalyzeEntropy`.
+     */
+    private class Estimates(run: Run, p: IntArray, w: Int, h: Int, palette: Palette?) {
+        val bits = DoubleArray(Transforms.entries.size) { Double.MAX_VALUE }
+        var counted = 0
+            private set
+
+        /** About how many of them repeat a run of pixels that a copy can reach. */
+        var repeated = 0
+            private set
+
+        init {
+            // One run in 16, picked by its first two pixels so that both ends of a repeat pick the same ones.
+            val seen = IntArray(1 shl 16) { -1 }
+            val plain = IntArray(4 * 256)
+            val left = IntArray(4 * 256)
+            val green = IntArray(2 * 256)
+            val index = IntArray(256)
+            val leftIndex = IntArray(256)
+            var lastIndex = 0
+            for (y in 0 until h) {
+                if (y and 63 == 0) run.check()
+                for (x in 0 until w) {
+                    val i = y * w + x
+                    val px = p[i]
+                    val before = if (i > 0) p[i - 1] else ARGB_BLACK
+                    if (px == before || (y > 0 && px == p[i - w])) continue
+                    counted++
+                    if (i + REPEAT <= p.size && (px * 0x1e35a7bd + p[i + 1]) * 0x2545F491 ushr 28 == 0) {
+                        var hash = 0
+                        for (k in 0 until REPEAT) hash = (hash + p[i + k]) * 0x1e35a7bd
+                        val slot = hash ushr 16
+                        val j = seen[slot]
+                        if (j >= 0 && i - j <= MAX_DISTANCE && matchLength(p, i, j, REPEAT) == REPEAT) repeated += 16
+                        seen[slot] = i
+                    }
+                    count(plain, px)
+                    val d = subPixels(px, before)
+                    count(left, d)
+                    val g = d ushr 8
+                    green[((d ushr 16) - g) and 0xFF]++
+                    green[256 + ((d - g) and 0xFF)]++
+                    if (palette != null) {
+                        val k = palette.index(px)
+                        index[k]++
+                        leftIndex[(k - lastIndex) and 0xFF]++
+                        lastIndex = k
+                    }
+                }
+            }
+            val n = counted
+            // The images of the predictors and the colour transform: a mode and three multipliers a tile.
+            val tile = 1 shl tileBits(w, h)
+            val tiles = ((w + tile - 1) / tile).toDouble() * ((h + tile - 1) / tile) * 14 * COST_ONE
+            val predicted = tiles + entropy(left, 0, 256, n) + entropy(left, 512, 768, n)
+            var plainBits = 0.0
+            for (c in 0 until 4) plainBits += entropy(plain, c * 256, c * 256 + 256, n)
+            bits[Transforms.None.ordinal] = plainBits
+            bits[Transforms.Predictor.ordinal] = predicted + entropy(left, 256, 512, n) + entropy(left, 768, 1024, n)
+            bits[Transforms.GreenAndPredictor.ordinal] = predicted + entropy(green, 0, 256, n) + entropy(green, 256, 512, n)
+            if (palette != null) {
+                val table = palette.colors.size * 8.0 * COST_ONE
+                bits[Transforms.Palette.ordinal] = table + entropy(index, 0, 256, n)
+                if (palette.colors.size > 16) bits[Transforms.PredictedPalette.ordinal] = table + tiles + entropy(leftIndex, 0, 256, n)
+            }
+        }
+    }
+
+    /** The pixels of a run that count as repeated: shorter ones are chance in the noise of a dark photo. */
+    private const val REPEAT = 8
+
+    /** Up to this many pixels, effort 2 codes every candidate: the estimates err most where there is least to count. */
+    private const val SMALL_IMAGE = 1 shl 14
+
+    // --- costs ----------------------------------------------------------------------
+
+    /** One bit, in the unit of the costs. */
+    private const val COST_ONE = 4096.0
+
+    private fun rounded(v: Double): Double = floor(v * COST_ONE + 0.5)
+
+    /** c log2 c for the counts most histograms hold, computed once. */
+    private val XLOG2X: DoubleArray by lazy { DoubleArray(1 shl 16) { c -> if (c == 0) 0.0 else rounded(c * log2(c.toDouble())) } }
+
+    private fun xlog2x(c: Int): Double = if (c < XLOG2X.size) XLOG2X[c] else rounded(c * log2(c.toDouble()))
+
+    /** The entropy of the [n] symbols these counts hold. */
+    private fun entropy(histogram: IntArray, from: Int, to: Int, n: Int): Double {
+        var sum = 0.0
+        for (k in from until to) sum += xlog2x(histogram[k])
+        return xlog2x(n) - sum
+    }
+
+    /** Counts the alpha, red, green and blue of [r], 256 bins each. */
+    private fun count(h: IntArray, r: Int) {
+        h[r ushr 24]++
+        h[256 + ((r ushr 16) and 0xFF)]++
+        h[512 + ((r ushr 8) and 0xFF)]++
+        h[768 + (r and 0xFF)]++
     }
 
     // --- palette --------------------------------------------------------------------
 
-    /** The image's colours, sorted, when there are 256 or fewer. */
-    private fun palette(argb: IntArray): IntArray? {
-        val seen = HashSet<Int>()
-        for (p in argb) {
-            if (seen.add(p) && seen.size > 256) return null
+    /** The colours of an image, sorted, with their places in an open hash table. */
+    private class Palette private constructor(val colors: IntArray) {
+        private val slots = IntArray(1024) { -1 }
+
+        init {
+            for (i in colors.indices) slots[slot(slots, colors, colors[i])] = i
         }
-        return seen.toIntArray().also { it.sort() }
+
+        fun index(color: Int): Int = slots[slot(slots, colors, color)]
+
+        companion object {
+            /** The place of [color] in [slots], or the free one it goes to. */
+            private fun slot(slots: IntArray, colors: IntArray, color: Int): Int {
+                var s = (color * 0x1e35a7bd) ushr 22
+                while (slots[s] >= 0 && colors[slots[s]] != color) s = (s + 1) and 1023
+                return s
+            }
+
+            /** The palette of [argb] when it has 256 colours or fewer. */
+            fun of(argb: IntArray): Palette? {
+                val colors = IntArray(256)
+                val slots = IntArray(1024) { -1 }
+                var size = 0
+                var last = argb[0].inv()
+                for (p in argb) {
+                    if (p == last) continue
+                    last = p
+                    val s = slot(slots, colors, p)
+                    if (slots[s] >= 0) continue
+                    if (size == 256) return null
+                    slots[s] = size
+                    colors[size++] = p
+                }
+                return Palette(colors.copyOf(size).also { it.sort() })
+            }
+        }
     }
 
-    private fun paletteImage(out: BitWriter, argb: IntArray, w: Int, h: Int, palette: IntArray, predicted: Boolean) {
-        val size = palette.size
+    private fun paletteImage(run: Run, out: BitWriter, argb: IntArray, w: Int, h: Int, palette: Palette, predicted: Boolean) {
+        val colors = palette.colors
+        val size = colors.size
         val bits = when {
             size <= 2 -> 3
             size <= 4 -> 2
@@ -99,61 +284,26 @@ internal object Vp8lEncoder {
         out.write(3, 2)
         out.write(size - 1, 8)
         // The palette is stored as deltas along its row.
-        val deltas = IntArray(size) { i -> if (i == 0) palette[0] else subPixels(palette[i], palette[i - 1]) }
-        entropyCoded(out, deltas, size, 1, topLevel = false)
-        val index = HashMap<Int, Int>(size * 2)
-        for ((i, c) in palette.withIndex()) index[c] = i
+        val deltas = IntArray(size) { i -> if (i == 0) colors[0] else subPixels(colors[i], colors[i - 1]) }
+        entropyCoded(run, out, deltas, size, 1, topLevel = false)
         val perPixel = 1 shl bits
         val packedWidth = (w + perPixel - 1) shr bits
         val bitsPerIndex = 8 shr bits
         val packed = IntArray(packedWidth * h)
         for (y in 0 until h) for (x in 0 until w) {
-            val idx = index.getValue(argb[y * w + x])
+            val idx = palette.index(argb[y * w + x])
             val at = y * packedWidth + (x shr bits)
             packed[at] = packed[at] or (idx shl (bitsPerIndex * (x and (perPixel - 1))))
         }
         for (i in packed.indices) packed[i] = ARGB_BLACK or (packed[i] shl 8)
-        if (predicted) {
-            out.write(1, 1)
-            out.write(0, 2)
-            predicted(out, packed, packedWidth, h)
-        } else {
-            out.write(0, 1)
-            entropyCoded(out, packed, packedWidth, h, topLevel = true)
-        }
-    }
-
-    /** The predictor transform's tile modes and its residuals after them, then the end of the transforms and the residuals. */
-    private fun predicted(out: BitWriter, pixels: IntArray, w: Int, h: Int) {
-        val bits = tileBits(w, h)
-        val tw = (w + (1 shl bits) - 1) shr bits
-        val th = (h + (1 shl bits) - 1) shr bits
-        val modes = predictorModes(pixels, w, h, bits, tw, th)
-        out.write(bits - 2, 3)
-        entropyCoded(out, IntArray(tw * th) { ARGB_BLACK or (modes[it] shl 8) }, tw, th, topLevel = false)
+        if (predicted) predictor(run, out, packed, packedWidth, h)
         out.write(0, 1)
-        entropyCoded(out, residuals(pixels, w, h, bits, tw, modes), w, h, topLevel = true)
-    }
-
-    private fun residuals(pixels: IntArray, w: Int, h: Int, bits: Int, tw: Int, modes: IntArray): IntArray {
-        val residuals = IntArray(pixels.size)
-        for (y in 0 until h) for (x in 0 until w) {
-            val i = y * w + x
-            val mode = when {
-                x == 0 && y == 0 -> -1
-                y == 0 -> 1
-                x == 0 -> 2
-                else -> modes[(y shr bits) * tw + (x shr bits)]
-            }
-            val prediction = if (mode < 0) ARGB_BLACK else predict(mode, pixels, i, w, x, y)
-            residuals[i] = subPixels(pixels[i], prediction)
-        }
-        return residuals
+        entropyCoded(run, out, packed, packedWidth, h, topLevel = true)
     }
 
     // --- subtract green, predictor and cross colour -----------------------------------
 
-    private fun transformedImage(out: BitWriter, source: IntArray, w: Int, h: Int, subtractGreen: Boolean) {
+    private fun transformedImage(run: Run, out: BitWriter, source: IntArray, w: Int, h: Int, subtractGreen: Boolean) {
         val pixels = source.copyOf()
         if (subtractGreen) {
             for (i in pixels.indices) {
@@ -164,28 +314,10 @@ internal object Vp8lEncoder {
             out.write(1, 1)
             out.write(2, 2)
         }
-
-        val bits = tileBits(w, h)
-        val tw = (w + (1 shl bits) - 1) shr bits
-        val th = (h + (1 shl bits) - 1) shr bits
-        val modes = predictorModes(pixels, w, h, bits, tw, th)
-        val residuals = residuals(pixels, w, h, bits, tw, modes)
-        out.write(1, 1)
-        out.write(0, 2)
-        out.write(bits - 2, 3)
-        entropyCoded(out, IntArray(tw * th) { ARGB_BLACK or (modes[it] shl 8) }, tw, th, topLevel = false)
-
-        val multipliers = crossColor(residuals, w, h, bits, tw, th)
-        out.write(1, 1)
-        out.write(1, 2)
-        out.write(bits - 2, 3)
-        entropyCoded(out, multipliers.copyOf(), tw, th, topLevel = false)
-        for (y in 0 until h) for (x in 0 until w) {
-            val i = y * w + x
-            residuals[i] = forwardCrossColor(residuals[i], multipliers[(y shr bits) * tw + (x shr bits)])
-        }
+        predictor(run, out, pixels, w, h)
+        crossColor(run, out, pixels, w, h)
         out.write(0, 1)
-        entropyCoded(out, residuals, w, h, topLevel = true)
+        entropyCoded(run, out, pixels, w, h, topLevel = true)
     }
 
     private fun tileBits(w: Int, h: Int): Int = when {
@@ -194,134 +326,172 @@ internal object Vp8lEncoder {
         else -> 5
     }
 
+    /** Writes the predictor transform of [pixels] and leaves its residuals in their place. */
+    private fun predictor(run: Run, out: BitWriter, pixels: IntArray, w: Int, h: Int) {
+        val bits = tileBits(w, h)
+        val tw = (w + (1 shl bits) - 1) shr bits
+        val th = (h + (1 shl bits) - 1) shr bits
+        val modes = predictorModes(run, pixels, w, h, bits, tw, th)
+        out.write(1, 1)
+        out.write(0, 2)
+        out.write(bits - 2, 3)
+        entropyCoded(run, out, IntArray(tw * th) { ARGB_BLACK or (modes[it] shl 8) }, tw, th, topLevel = false)
+        // From the last row up, so that a row still finds the pixels it was predicted from.
+        val row = IntArray(w)
+        for (y in h - 1 downTo 0) {
+            if (y and 63 == 0) run.check()
+            val at = y * w
+            if (y == 0) {
+                row[0] = subPixels(pixels[0], ARGB_BLACK)
+                residuals(1, pixels, 1, w - 1, w, row, 1)
+            } else {
+                residuals(2, pixels, at, 1, w, row, 0)
+                var x = 1
+                while (x < w) {
+                    val end = minOf(w, ((x shr bits) + 1) shl bits)
+                    residuals(modes[(y shr bits) * tw + (x shr bits)], pixels, at + x, end - x, w, row, x)
+                    x = end
+                }
+            }
+            row.copyInto(pixels, at)
+        }
+    }
+
     /**
      * The predictor mode of each tile: the one whose residuals add the fewest bits to those of
      * the tiles chosen before it, as libwebp chooses, since one prefix code serves them all.
      */
-    private fun predictorModes(p: IntArray, w: Int, h: Int, bits: Int, tw: Int, th: Int): IntArray {
+    private fun predictorModes(run: Run, p: IntArray, w: Int, h: Int, bits: Int, tw: Int, th: Int): IntArray {
         val modes = IntArray(tw * th)
         val accumulated = IntArray(4 * 256)
-        val tile = IntArray(4 * 256)
-        val touched = IntArray(4 shl (2 * bits))
-        val accumulatedTotal = IntArray(4)
+        val totals = IntArray(4)
+        var tile = TileCounts(bits)
+        var best = TileCounts(bits)
         val residuals = IntArray(1 shl (2 * bits))
-        for (ty in 0 until th) for (tx in 0 until tw) {
-            var best = 0
-            var bestCost = Double.MAX_VALUE
-            var bestCount = 0
-            for (mode in 0..13) {
-                var n = 0
-                for (y in (ty shl bits) until minOf(h, (ty + 1) shl bits)) for (x in (tx shl bits) until minOf(w, (tx + 1) shl bits)) {
-                    if (x == 0 || y == 0) continue
-                    val i = y * w + x
-                    residuals[n++] = subPixels(p[i], predict(mode, p, i, w, x, y))
-                }
-                if (n == 0) break
-                var nTouched = 0
-                for (k in 0 until n) {
-                    val r = residuals[k]
-                    for (c in 0 until 4) {
-                        val bin = c * 256 + ((r ushr (24 - 8 * c)) and 0xFF)
-                        if (tile[bin]++ == 0) touched[nTouched++] = bin
+        // The quick effort looks at one row in four.
+        val step = if (run.effort == 1) 4 else 1
+        for (ty in 0 until th) {
+            run.check()
+            for (tx in 0 until tw) {
+                val x0 = maxOf(1, tx shl bits)
+                val x1 = minOf(w, (tx + 1) shl bits)
+                val y0 = maxOf(1, ty shl bits)
+                val y1 = minOf(h, (ty + 1) shl bits)
+                if (x0 >= x1 || y0 >= y1) continue
+                var bestMode = 0
+                var bestCost = Double.MAX_VALUE
+                for (mode in 0..13) {
+                    var n = 0
+                    for (y in y0 until y1 step step) {
+                        residuals(mode, p, y * w + x0, x1 - x0, w, residuals, n)
+                        n += x1 - x0
                     }
+                    tile.count(residuals, n)
+                    val cost = tile.addedBits(accumulated, totals)
+                    if (cost < bestCost) {
+                        bestCost = cost
+                        bestMode = mode
+                        val t = best
+                        best = tile
+                        tile = t
+                    }
+                    tile.clear()
                 }
-                val cost = addedBits(accumulated, accumulatedTotal, tile, touched, nTouched, n)
-                for (k in 0 until nTouched) tile[touched[k]] = 0
-                if (cost < bestCost) {
-                    bestCost = cost
-                    best = mode
-                    bestCount = n
-                }
-            }
-            modes[ty * tw + tx] = best
-            if (bestCount > 0) {
-                for (y in (ty shl bits) until minOf(h, (ty + 1) shl bits)) for (x in (tx shl bits) until minOf(w, (tx + 1) shl bits)) {
-                    if (x == 0 || y == 0) continue
-                    val i = y * w + x
-                    addToHistogram(accumulated, subPixels(p[i], predict(best, p, i, w, x, y)))
-                }
-                for (c in 0 until 4) accumulatedTotal[c] += bestCount
+                modes[ty * tw + tx] = bestMode
+                best.addTo(accumulated, totals)
+                best.clear()
             }
         }
         return modes
     }
 
-    private fun addToHistogram(h: IntArray, r: Int) {
-        h[r ushr 24]++
-        h[256 + ((r ushr 16) and 0xFF)]++
-        h[512 + ((r ushr 8) and 0xFF)]++
-        h[768 + (r and 0xFF)]++
+    /** The histogram of one tile's residuals, with the bins it uses. */
+    private class TileCounts(bits: Int) {
+        private val bins = IntArray(4 * 256)
+        private val touched = IntArray(minOf(4 * 256, 4 shl (2 * bits)))
+        private var nTouched = 0
+        private var n = 0
+
+        fun count(residuals: IntArray, size: Int) {
+            n = size
+            var t = nTouched
+            for (k in 0 until size) {
+                val r = residuals[k]
+                val a = r ushr 24
+                if (bins[a]++ == 0) touched[t++] = a
+                val red = 256 + ((r ushr 16) and 0xFF)
+                if (bins[red]++ == 0) touched[t++] = red
+                val green = 512 + ((r ushr 8) and 0xFF)
+                if (bins[green]++ == 0) touched[t++] = green
+                val blue = 768 + (r and 0xFF)
+                if (bins[blue]++ == 0) touched[t++] = blue
+            }
+            nTouched = t
+        }
+
+        /** How many more bits, by entropy, [accumulated] takes once this tile joins it: only the bins the tile uses change. */
+        fun addedBits(accumulated: IntArray, totals: IntArray): Double {
+            var bits = 0.0
+            for (c in 0 until 4) bits += xlog2x(totals[c] + n) - xlog2x(totals[c])
+            for (k in 0 until nTouched) {
+                val bin = touched[k]
+                val a = accumulated[bin]
+                bits -= xlog2x(a + bins[bin]) - xlog2x(a)
+            }
+            return bits
+        }
+
+        fun addTo(accumulated: IntArray, totals: IntArray) {
+            for (k in 0 until nTouched) accumulated[touched[k]] += bins[touched[k]]
+            for (c in 0 until 4) totals[c] += n
+        }
+
+        fun clear() {
+            for (k in 0 until nTouched) bins[touched[k]] = 0
+            nTouched = 0
+        }
     }
 
     /**
-     * How many more nats, by entropy, [accumulated] takes once the [n] residuals of [tile]
-     * join each channel: only the bins the tile [touched] change.
+     * What predictor [mode] leaves of the [count] pixels from [from] on, into [out] from [at]: a
+     * run within one row, with a pixel to its left and, but for mode 1, a row above it.
      */
-    private fun addedBits(accumulated: IntArray, totals: IntArray, tile: IntArray, touched: IntArray, nTouched: Int, n: Int): Double {
-        var nats = 0.0
-        for (c in 0 until 4) nats += xlogx(totals[c] + n) - xlogx(totals[c])
-        for (k in 0 until nTouched) {
-            val bin = touched[k]
-            val a = accumulated[bin]
-            nats -= xlogx(a + tile[bin]) - xlogx(a)
-        }
-        return nats
-    }
-
-    /** c ln c for the counts most histograms hold, computed once. */
-    private val XLOGX: DoubleArray by lazy { DoubleArray(1 shl 16) { c -> if (c == 0) 0.0 else c * ln(c.toDouble()) } }
-
-    private fun xlogx(c: Int): Double = if (c < XLOGX.size) XLOGX[c] else c * ln(c.toDouble())
-
-    /** The entropy in nats of the [n] symbols these counts hold. */
-    private fun entropy(histogram: IntArray, from: Int, to: Int, n: Int): Double {
-        var sum = 0.0
-        for (k in from until to) {
-            val c = histogram[k]
-            if (c > 0) sum += xlogx(c)
-        }
-        return xlogx(n) - sum
-    }
-
-    private fun predict(mode: Int, p: IntArray, i: Int, width: Int, x: Int, y: Int): Int {
-        val left = if (x > 0) p[i - 1] else 0
-        val top = if (y > 0) p[i - width] else 0
-        val topLeft = if (x > 0 && y > 0) p[i - width - 1] else 0
-        val topRight = if (y > 0) p[i - width + 1] else 0
-        return when (mode) {
-            0 -> ARGB_BLACK
-            1 -> left
-            2 -> top
-            3 -> topRight
-            4 -> topLeft
-            5 -> average2(average2(left, topRight), top)
-            6 -> average2(left, topLeft)
-            7 -> average2(left, top)
-            8 -> average2(topLeft, top)
-            9 -> average2(top, topRight)
-            10 -> average2(average2(left, topLeft), average2(top, topRight))
-            11 -> select(top, left, topLeft)
-            12 -> clampedAddSubtractFull(left, top, topLeft)
-            else -> clampedAddSubtractHalf(left, top, topLeft)
+    private fun residuals(mode: Int, p: IntArray, from: Int, count: Int, w: Int, out: IntArray, at: Int) {
+        val shift = at - from
+        val end = from + count
+        when (mode) {
+            0 -> for (i in from until end) out[i + shift] = subPixels(p[i], ARGB_BLACK)
+            1 -> for (i in from until end) out[i + shift] = subPixels(p[i], p[i - 1])
+            2 -> for (i in from until end) out[i + shift] = subPixels(p[i], p[i - w])
+            3 -> for (i in from until end) out[i + shift] = subPixels(p[i], p[i - w + 1])
+            4 -> for (i in from until end) out[i + shift] = subPixels(p[i], p[i - w - 1])
+            5 -> for (i in from until end) out[i + shift] = subPixels(p[i], average2(average2(p[i - 1], p[i - w + 1]), p[i - w]))
+            6 -> for (i in from until end) out[i + shift] = subPixels(p[i], average2(p[i - 1], p[i - w - 1]))
+            7 -> for (i in from until end) out[i + shift] = subPixels(p[i], average2(p[i - 1], p[i - w]))
+            8 -> for (i in from until end) out[i + shift] = subPixels(p[i], average2(p[i - w - 1], p[i - w]))
+            9 -> for (i in from until end) out[i + shift] = subPixels(p[i], average2(p[i - w], p[i - w + 1]))
+            10 -> for (i in from until end) {
+                out[i + shift] = subPixels(p[i], average2(average2(p[i - 1], p[i - w - 1]), average2(p[i - w], p[i - w + 1])))
+            }
+            11 -> for (i in from until end) out[i + shift] = subPixels(p[i], select(p[i - w], p[i - 1], p[i - w - 1]))
+            12 -> for (i in from until end) out[i + shift] = subPixels(p[i], clampedAddSubtractFull(p[i - 1], p[i - w], p[i - w - 1]))
+            else -> for (i in from until end) out[i + shift] = subPixels(p[i], clampedAddSubtractHalf(p[i - 1], p[i - w], p[i - w - 1]))
         }
     }
 
     private fun average2(a: Int, b: Int): Int = (((a xor b) and 0xFEFEFEFE.toInt()) ushr 1) + (a and b)
 
     private fun select(top: Int, left: Int, topLeft: Int): Int {
-        var pa = 0
-        var pb = 0
-        var shift = 24
-        while (shift >= 0) {
-            val t = (top ushr shift) and 0xFF
-            val l = (left ushr shift) and 0xFF
-            val tl = (topLeft ushr shift) and 0xFF
-            val predict = l + t - tl
-            pa += abs(predict - t)
-            pb += abs(predict - l)
-            shift -= 8
-        }
-        return if (pa <= pb) top else left
+        // The gradient left + top - topLeft is |left - topLeft| away from top and |top - topLeft| from left.
+        val fromTop = abs((left ushr 24) - (topLeft ushr 24)) +
+            abs(((left ushr 16) and 0xFF) - ((topLeft ushr 16) and 0xFF)) +
+            abs(((left ushr 8) and 0xFF) - ((topLeft ushr 8) and 0xFF)) +
+            abs((left and 0xFF) - (topLeft and 0xFF))
+        val fromLeft = abs((top ushr 24) - (topLeft ushr 24)) +
+            abs(((top ushr 16) and 0xFF) - ((topLeft ushr 16) and 0xFF)) +
+            abs(((top ushr 8) and 0xFF) - ((topLeft ushr 8) and 0xFF)) +
+            abs((top and 0xFF) - (topLeft and 0xFF))
+        return if (fromTop <= fromLeft) top else left
     }
 
     private fun clamp255(v: Int): Int = if (v < 0) 0 else if (v > 255) 255 else v
@@ -349,173 +519,188 @@ internal object Vp8lEncoder {
         return out
     }
 
+    /** [a] less [b] in each channel, two channels at a time: the ones above each keep its borrow. */
     private fun subPixels(a: Int, b: Int): Int {
-        val alpha = ((a ushr 24) - (b ushr 24)) and 0xFF
-        val red = (((a ushr 16) and 0xFF) - ((b ushr 16) and 0xFF)) and 0xFF
-        val green = (((a ushr 8) and 0xFF) - ((b ushr 8) and 0xFF)) and 0xFF
-        val blue = ((a and 0xFF) - (b and 0xFF)) and 0xFF
-        return (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+        val alphaAndGreen = 0x00FF00FF + (a and 0xFF00FF00.toInt()) - (b and 0xFF00FF00.toInt())
+        val redAndBlue = 0xFF00FF00.toInt() + (a and 0x00FF00FF) - (b and 0x00FF00FF)
+        return (alphaAndGreen and 0xFF00FF00.toInt()) or (redAndBlue and 0x00FF00FF)
     }
 
-    private fun delta(t: Int, c: Int): Int = (t * c.toByte().toInt()) shr 5
+    private fun delta(t: Int, c: Int): Int = (t * c.toByte()) shr 5
 
-    /** Pixel [p] with the colour transform [m] (green to red, green to blue, red to blue) taken out. */
-    private fun forwardCrossColor(p: Int, m: Int): Int {
-        val greenToRed = (m and 0xFF).toByte().toInt()
-        val greenToBlue = ((m ushr 8) and 0xFF).toByte().toInt()
-        val redToBlue = ((m ushr 16) and 0xFF).toByte().toInt()
-        val green = (p ushr 8) and 0xFF
-        val red = (p ushr 16) and 0xFF
-        val blue = p and 0xFF
-        val newRed = (red - delta(greenToRed, green)) and 0xFF
-        val newBlue = (blue - delta(greenToBlue, green) - delta(redToBlue, red)) and 0xFF
-        return (p and 0xFF00FF00.toInt()) or (newRed shl 16) or newBlue
-    }
-
-    /**
-     * Each tile's colour transform: the multipliers least squares suggests, then the
-     * neighbours of each that leave the least entropy, one multiplier at a time.
-     */
-    private fun crossColor(p: IntArray, w: Int, h: Int, bits: Int, tw: Int, th: Int): IntArray {
-        val out = IntArray(tw * th)
-        val histogram = IntArray(256)
-        for (ty in 0 until th) for (tx in 0 until tw) {
-            val x0 = tx shl bits
-            val y0 = ty shl bits
-            val x1 = minOf(w, x0 + (1 shl bits))
-            val y1 = minOf(h, y0 + (1 shl bits))
-            fun channelCost(f: (Int) -> Int): Double {
-                histogram.fill(0)
-                var n = 0
-                for (y in y0 until y1) for (x in x0 until x1) {
-                    histogram[f(p[y * w + x]) and 0xFF]++
-                    n++
-                }
-                return entropy(histogram, 0, 256, n)
+    /** Writes the colour transform of [pixels] and leaves the transformed ones in their place. */
+    private fun crossColor(run: Run, out: BitWriter, pixels: IntArray, w: Int, h: Int) {
+        val bits = tileBits(w, h)
+        val tw = (w + (1 shl bits) - 1) shr bits
+        val th = (h + (1 shl bits) - 1) shr bits
+        val multipliers = IntArray(tw * th)
+        val tile = ColorTile(bits)
+        for (ty in 0 until th) {
+            run.check()
+            for (tx in 0 until tw) {
+                multipliers[ty * tw + tx] = tile.transform(
+                    pixels, w, tx shl bits, minOf(w, (tx + 1) shl bits), ty shl bits, minOf(h, (ty + 1) shl bits),
+                )
             }
-            fun leastSquares(source: (Int) -> Int, target: (Int) -> Int): Int {
-                var num = 0.0
-                var den = 0.0
-                for (y in y0 until y1) for (x in x0 until x1) {
-                    val s = source(p[y * w + x]).toByte().toInt()
-                    val t = target(p[y * w + x]).toByte().toInt()
-                    num += s * t
-                    den += s * s
-                }
-                return if (den == 0.0) 0 else (32 * num / den).toInt().coerceIn(-128, 127)
-            }
-            fun refine(start: Int, cost: (Int) -> Double): Int {
-                var best = 0
-                var bestCost = cost(0)
-                for (c in listOf(start - 2, start - 1, start, start + 1, start + 2).filter { it in -128..127 && it != 0 }.distinct()) {
-                    val k = cost(c)
-                    if (k < bestCost) {
-                        bestCost = k
-                        best = c
-                    }
-                }
-                return best
-            }
-            val green = { q: Int -> (q ushr 8) and 0xFF }
-            val red = { q: Int -> (q ushr 16) and 0xFF }
-            val blue = { q: Int -> q and 0xFF }
-            val g2r = refine(leastSquares(green, red)) { c -> channelCost { q -> red(q) - delta(c, green(q)) } }
-            val g2b = refine(leastSquares(green, blue)) { c -> channelCost { q -> blue(q) - delta(c, green(q)) } }
-            val r2b = refine(leastSquares(red, { q -> blue(q) - delta(g2b, green(q)) })) { c ->
-                channelCost { q -> blue(q) - delta(g2b, green(q)) - delta(c, red(q)) }
-            }
-            out[ty * tw + tx] = ARGB_BLACK or ((r2b and 0xFF) shl 16) or ((g2b and 0xFF) shl 8) or (g2r and 0xFF)
         }
-        return out
+        out.write(1, 1)
+        out.write(1, 2)
+        out.write(bits - 2, 3)
+        entropyCoded(run, out, multipliers, tw, th, topLevel = false)
+    }
+
+    /** The search for one tile's colour transform. */
+    private class ColorTile(bits: Int) {
+        private val red = IntArray(1 shl (2 * bits))
+        private val green = IntArray(1 shl (2 * bits))
+        private val blue = IntArray(1 shl (2 * bits))
+        private val histogram = IntArray(256)
+        private var n = 0
+
+        /**
+         * Applies to the tile the multipliers (green to red, green to blue, red to blue) that least
+         * squares suggests, or the neighbours of each that leave less entropy, one multiplier at a
+         * time, and returns them as the pixel that stores them.
+         */
+        fun transform(p: IntArray, w: Int, x0: Int, x1: Int, y0: Int, y1: Int): Int {
+            n = 0
+            for (y in y0 until y1) for (i in y * w + x0 until y * w + x1) {
+                red[n] = (p[i] ushr 16) and 0xFF
+                green[n] = (p[i] ushr 8) and 0xFF
+                blue[n] = p[i] and 0xFF
+                n++
+            }
+            val g2b = refine(green, blue)
+            subtract(g2b, green, blue)
+            val r2b = refine(red, blue)
+            subtract(r2b, red, blue)
+            val g2r = refine(green, red)
+            subtract(g2r, green, red)
+            var k = 0
+            for (y in y0 until y1) for (i in y * w + x0 until y * w + x1) {
+                p[i] = (p[i] and 0xFF00FF00.toInt()) or (red[k] shl 16) or blue[k]
+                k++
+            }
+            return ARGB_BLACK or ((r2b and 0xFF) shl 16) or ((g2b and 0xFF) shl 8) or (g2r and 0xFF)
+        }
+
+        private fun subtract(m: Int, source: IntArray, target: IntArray) {
+            for (k in 0 until n) target[k] = (target[k] - delta(m, source[k])) and 0xFF
+        }
+
+        private fun refine(source: IntArray, target: IntArray): Int {
+            var num = 0.0
+            var den = 0.0
+            for (k in 0 until n) {
+                val s = source[k].toByte().toInt()
+                num += s * target[k].toByte()
+                den += s * s
+            }
+            val start = if (den == 0.0) 0 else (32 * num / den).toInt().coerceIn(-128, 127)
+            var best = 0
+            var bestCost = cost(0, source, target)
+            for (m in maxOf(-128, start - 2)..minOf(127, start + 2)) {
+                if (m == 0) continue
+                val c = cost(m, source, target)
+                if (c < bestCost) {
+                    bestCost = c
+                    best = m
+                }
+            }
+            return best
+        }
+
+        private fun cost(m: Int, source: IntArray, target: IntArray): Double {
+            histogram.fill(0)
+            for (k in 0 until n) histogram[(target[k] - delta(m, source[k])) and 0xFF]++
+            return entropy(histogram, 0, 256, n)
+        }
     }
 
     // --- LZ77, colour cache and prefix codes --------------------------------------------
 
-    /** A literal (argb), a cache hit (index), or a copy (length, distance). */
+    /**
+     * What to write for each step through the pixels, one int each: [LITERAL], the pixel itself; a
+     * copy, its length less one above its distance; or a colour cache hit, its index plus one above
+     * a distance of 0.
+     */
     private class Tokens(n: Int) {
-        var kind = ByteArray(n)
-        var a = IntArray(n)
-        var b = IntArray(n)
+        val data = IntArray(n)
         var size = 0
-
-        fun add(k: Int, x: Int, y: Int) {
-            if (size == kind.size) {
-                kind = kind.copyOf(size * 2)
-                a = a.copyOf(size * 2)
-                b = b.copyOf(size * 2)
-            }
-            kind[size] = k.toByte()
-            a[size] = x
-            b[size] = y
-            size++
-        }
     }
 
     private const val LITERAL = 0
-    private const val COPY = 1
+    private const val DISTANCE_BITS = 20
+    private const val DISTANCE_MASK = (1 shl DISTANCE_BITS) - 1
 
     /** Greedy LZ77 over pixels with a hash chain, the left and upper neighbours tried first. */
-    private fun lz77(p: IntArray, w: Int): Tokens {
+    private fun lz77(run: Run, p: IntArray, w: Int): Tokens {
         val n = p.size
-        val tokens = Tokens(n / 2 + 16)
-        val hashBits = 16
+        val tokens = Tokens(n)
+        val data = tokens.data
+        val hashBits = (32 - n.countLeadingZeroBits()).coerceIn(8, 18)
         val head = IntArray(1 shl hashBits) { -1 }
-        val prev = IntArray(n)
-        fun hash(i: Int): Int {
-            val v = p[i] * 0x1e35a7bd + (if (i + 1 < n) p[i + 1] else 0) * 0x2545F491
-            return v ushr (32 - hashBits)
-        }
-        fun insert(i: Int) {
-            if (i + 1 >= n) return
-            val k = hash(i)
-            prev[i] = head[k]
-            head[k] = i
-        }
-        fun matchLength(i: Int, j: Int, max: Int): Int {
-            var len = 0
-            while (len < max && p[i + len] == p[j + len]) len++
-            return len
-        }
+        // The chain links of the pixels a copy can still reach, by position modulo a power of two past MAX_DISTANCE.
+        val prev = IntArray(minOf(1 shl DISTANCE_BITS, 1 shl (32 - (n - 1).countLeadingZeroBits())))
+        val mask = prev.size - 1
+        val shift = 32 - hashBits
+        var size = 0
         var i = 0
+        var nextCheck = CHECK_PIXELS
         while (i < n) {
+            if (i >= nextCheck) {
+                run.check()
+                nextCheck = i + CHECK_PIXELS
+            }
             val max = minOf(MAX_LENGTH, n - i)
             var bestLen = 0
             var bestDist = 0
-            for (d in intArrayOf(1, w)) {
-                if (d in 1..i) {
-                    val len = matchLength(i, i - d, max)
-                    if (len > bestLen) {
-                        bestLen = len
-                        bestDist = d
-                    }
+            if (i > 0) {
+                bestLen = matchLength(p, i, i - 1, max)
+                bestDist = 1
+            }
+            if (i >= w && w > 1) {
+                val len = matchLength(p, i, i - w, max)
+                if (len > bestLen) {
+                    bestLen = len
+                    bestDist = w
                 }
             }
             if (i + 1 < n && bestLen < max) {
-                var cand = head[hash(i)]
-                var chain = 32
+                var cand = head[(p[i] * 0x1e35a7bd + p[i + 1] * 0x2545F491) ushr shift]
+                var chain = run.chain
                 while (cand >= 0 && chain-- > 0 && i - cand <= MAX_DISTANCE) {
-                    if (p[cand + bestLen.coerceAtMost(max - 1)] == p[i + bestLen.coerceAtMost(max - 1)]) {
-                        val len = matchLength(i, cand, max)
+                    if (p[cand + bestLen] == p[i + bestLen]) {
+                        val len = matchLength(p, i, cand, max)
                         if (len > bestLen) {
                             bestLen = len
                             bestDist = i - cand
                             if (len == max) break
                         }
                     }
-                    cand = prev[cand]
+                    cand = prev[cand and mask]
                 }
             }
-            if (bestLen >= 3 || (bestLen >= 2 && (bestDist == 1 || bestDist == w))) {
-                tokens.add(COPY, bestLen, bestDist)
-                for (k in i until i + bestLen) insert(k)
-                i += bestLen
-            } else {
-                tokens.add(LITERAL, p[i], 0)
-                insert(i)
+            val copy = bestLen >= 3 || (bestLen == 2 && (bestDist == 1 || bestDist == w))
+            if (copy) data[size++] = ((bestLen - 1) shl DISTANCE_BITS) or bestDist else data[size++] = LITERAL
+            val end = if (copy) i + bestLen else i + 1
+            while (i < end) {
+                if (i + 1 < n) {
+                    val k = (p[i] * 0x1e35a7bd + p[i + 1] * 0x2545F491) ushr shift
+                    prev[i and mask] = head[k]
+                    head[k] = i
+                }
                 i++
             }
         }
+        tokens.size = size
         return tokens
+    }
+
+    private fun matchLength(p: IntArray, i: Int, j: Int, max: Int): Int {
+        var len = 0
+        while (len < max && p[i + len] == p[j + len]) len++
+        return len
     }
 
     private fun cacheHash(argb: Int, bits: Int): Int = (0x1e35a7bd * argb) ushr (32 - bits)
@@ -537,63 +722,137 @@ internal object Vp8lEncoder {
         return out
     }
 
-    /** The prefix code of [value] (at least 1) and its extra bits: (code, extra bit count, extra value). */
-    private fun prefix(value: Int): Triple<Int, Int, Int> {
-        if (value <= 4) return Triple(value - 1, 0, 0)
+    /** The prefix code of [value], at least 1 (RFC 9649 section 4.2.2). */
+    private fun prefixCode(value: Int): Int {
+        if (value <= 4) return value - 1
         val x = value - 1
         val h = 31 - x.countLeadingZeroBits()
-        val second = (x ushr (h - 1)) and 1
-        val extraBits = h - 1
-        return Triple(2 * h + second, extraBits, x and ((1 shl extraBits) - 1))
+        return 2 * h + ((x ushr (h - 1)) and 1)
+    }
+
+    /** How many extra bits follow prefix [code]: the low bits of the value less one. */
+    private fun extraBits(code: Int): Int = if (code < 4) 0 else (code - 2) shr 1
+
+    /** The five alphabets of a group in one histogram: green, lengths and cache, then red, blue, alpha and distance. */
+    private class Alphabets(cacheBits: Int) {
+        val red = FIRST_CACHE_CODE + (if (cacheBits > 0) 1 shl cacheBits else 0)
+        val blue = red + 256
+        val alpha = blue + 256
+        val distance = alpha + 256
+        val size = distance + NUM_DISTANCE_CODES
+        val offsets = intArrayOf(0, red, blue, alpha, distance, size)
+    }
+
+    /** Runs [step] on each token with the pixel it starts at. */
+    private inline fun forEachToken(run: Run, tokens: Tokens, step: (token: Int, at: Int) -> Unit) {
+        var at = 0
+        for (t in 0 until tokens.size) {
+            if (t and (CHECK_PIXELS - 1) == 0) run.check()
+            val token = tokens.data[t]
+            step(token, at)
+            at += if (token and DISTANCE_MASK == 0) 1 else (token ushr DISTANCE_BITS) + 1
+        }
+    }
+
+    private fun countToken(token: Int, pixel: Int, hist: IntArray, a: Alphabets, w: Int, planes: IntArray) {
+        when {
+            token == LITERAL -> {
+                hist[(pixel ushr 8) and 0xFF]++
+                hist[a.red + ((pixel ushr 16) and 0xFF)]++
+                hist[a.blue + (pixel and 0xFF)]++
+                hist[a.alpha + (pixel ushr 24)]++
+            }
+            token and DISTANCE_MASK == 0 -> hist[FIRST_CACHE_CODE - 1 + (token ushr DISTANCE_BITS)]++
+            else -> {
+                hist[NUM_LITERAL_CODES + prefixCode((token ushr DISTANCE_BITS) + 1)]++
+                hist[a.distance + prefixCode(distanceCode(token and DISTANCE_MASK, w, planes))]++
+            }
+        }
     }
 
     /**
-     * An entropy-coded image: the colour cache that pays best, no meta prefix image, the five
-     * prefix codes and the pixels.
+     * An entropy-coded image: the colour cache that pays best, the entropy image if it saves bits,
+     * the prefix codes and the pixels.
      */
-    private fun entropyCoded(out: BitWriter, p: IntArray, w: Int, h: Int, topLevel: Boolean) {
-        val tokens = lz77(p, w)
+    private fun entropyCoded(run: Run, out: BitWriter, p: IntArray, w: Int, h: Int, topLevel: Boolean) {
+        val tokens = lz77(run, p, w)
         val planes = planeCodes(w)
-        val bestBits = cacheBits(tokens, p, w, planes)
-        if (bestBits > 0) {
+        val cacheBits = cacheBits(run, tokens, p, w, planes)
+        if (cacheBits > 0) {
             out.write(1, 1)
-            out.write(bestBits, 4)
+            out.write(cacheBits, 4)
+            useCache(tokens, p, cacheBits)
         } else {
             out.write(0, 1)
         }
-        val symbols = symbols(tokens, p, bestBits, w, planes)
-        val greenSize = NUM_LITERAL_CODES + NUM_LENGTH_CODES + (if (bestBits > 0) 1 shl bestBits else 0)
-        val sizes = intArrayOf(greenSize, 256, 256, 256, NUM_DISTANCE_CODES)
-        val single = BitWriter()
-        if (topLevel) single.write(0, 1)
-        val freq = Array(5) { IntArray(sizes[it]) }
-        countSymbols(symbols, freq)
-        val codes = Array(5) { k -> PrefixCode(freq[k]) }
-        for (c in codes) c.writeHeader(single)
-        writeSymbols(single, symbols, codes, null, null)
-        var best = single
+        val alphabets = Alphabets(cacheBits)
+        val hist = IntArray(alphabets.size)
+        forEachToken(run, tokens) { token, at -> countToken(token, p[at], hist, alphabets, w, planes) }
+        val header = BitWriter()
+        if (topLevel) header.write(0, 1)
+        var best = Groups(header, 0, w, IntArray(0), listOf(hist), alphabets)
         if (topLevel) {
             // The entropy image: regions of the image with prefix codes of their own, written
             // only where it comes out smaller.
-            val starts = tokenStarts(tokens)
             for (metaBits in metaBitsFor(w, h)) {
-                val meta = BitWriter()
-                if (!entropyImage(meta, symbols, starts, w, h, sizes, metaBits)) continue
-                if (meta.bitCount < best.bitCount) best = meta
+                val groups = entropyImage(run, tokens, p, w, h, planes, alphabets, metaBits) ?: continue
+                if (groups.bits < best.bits) best = groups
             }
         }
-        out.append(best)
+        out.append(best.header)
+        forEachToken(run, tokens) { token, at ->
+            val codes = best.codesAt(at)
+            when {
+                token == LITERAL -> {
+                    val px = p[at]
+                    codes[0].write(out, (px ushr 8) and 0xFF)
+                    codes[1].write(out, (px ushr 16) and 0xFF)
+                    codes[2].write(out, px and 0xFF)
+                    codes[3].write(out, px ushr 24)
+                }
+                token and DISTANCE_MASK == 0 -> codes[0].write(out, FIRST_CACHE_CODE - 1 + (token ushr DISTANCE_BITS))
+                else -> {
+                    val length = (token ushr DISTANCE_BITS) + 1
+                    writeValue(out, codes[0], NUM_LITERAL_CODES, length)
+                    writeValue(out, codes[4], 0, distanceCode(token and DISTANCE_MASK, w, planes))
+                }
+            }
+        }
     }
 
-    /** The pixel each token starts at. */
-    private fun tokenStarts(tokens: Tokens): IntArray {
-        val out = IntArray(tokens.size)
-        var pos = 0
-        for (t in 0 until tokens.size) {
-            out[t] = pos
-            pos += if (tokens.kind[t].toInt() == LITERAL) 1 else tokens.a[t]
+    private fun writeValue(out: BitWriter, code: PrefixCode, first: Int, value: Int) {
+        val prefix = prefixCode(value)
+        code.write(out, first + prefix)
+        val extra = extraBits(prefix)
+        out.write((value - 1) and ((1 shl extra) - 1), extra)
+    }
+
+    /**
+     * The prefix codes of an image: one group, or one for each cluster of tiles of 2^[metaBits]
+     * pixels a side. [header] has everything before the codes, which this appends.
+     */
+    private class Groups(
+        val header: BitWriter,
+        private val metaBits: Int,
+        private val w: Int,
+        private val tileGroup: IntArray,
+        histograms: List<IntArray>,
+        a: Alphabets,
+    ) {
+        private val tw = (w + (1 shl metaBits) - 1) shr metaBits
+        private val groups = Array(histograms.size) { g ->
+            Array(5) { k -> PrefixCode(histograms[g].copyOfRange(a.offsets[k], a.offsets[k + 1])) }
         }
-        return out
+
+        init {
+            for (g in groups) for (code in g) code.writeHeader(header)
+        }
+
+        /** The size of the header and of the symbols, without the extra bits, which do not depend on the codes. */
+        val bits: Long = header.bitCount + groups.sumOf { g -> g.sumOf { it.bits } }
+
+        fun codesAt(at: Int): Array<PrefixCode> =
+            if (groups.size == 1) groups[0] else groups[tileGroup[((at / w) shr metaBits) * tw + ((at % w) shr metaBits)]]
     }
 
     /**
@@ -608,59 +867,44 @@ internal object Vp8lEncoder {
     }
 
     /**
-     * Writes the meta prefix image and its groups with tiles of 2^[metaBits]: the tiles'
-     * histograms clustered by k-means under the cost in bits of coding a tile with a cluster's
-     * statistics, then clusters merged while merging saves more than a group's codes cost.
-     * False when one cluster is all that is left, which the single code already covers.
+     * The entropy image with tiles of 2^[metaBits]: the tiles' histograms clustered by k-means
+     * under the cost in bits of coding a tile with a cluster's statistics, then clusters merged
+     * while merging saves more than a group's codes cost. Null when one cluster is all that is
+     * left, which the single code already covers.
      */
-    private fun entropyImage(out: BitWriter, symbols: IntArray, starts: IntArray, w: Int, h: Int, sizes: IntArray, metaBits: Int): Boolean {
+    private fun entropyImage(
+        run: Run, tokens: Tokens, p: IntArray, w: Int, h: Int, planes: IntArray, alphabets: Alphabets, metaBits: Int,
+    ): Groups? {
         val tw = (w + (1 shl metaBits) - 1) shr metaBits
         val th = (h + (1 shl metaBits) - 1) shr metaBits
         val nTiles = tw * th
-        val offsets = IntArray(6)
-        for (k in 0 until 5) offsets[k + 1] = offsets[k] + sizes[k]
-        val total = offsets[5]
-        val tokenCount = starts.size
-        val tileOfToken = IntArray(tokenCount) { t -> ((starts[t] / w) shr metaBits) * tw + ((starts[t] % w) shr metaBits) }
-        // Each tile's histogram, as its nonzero bins.
-        val dense = Array(nTiles) { IntArray(0) }
-        run {
-            val counts = HashMap<Int, IntArray>()
-            for (t in 0 until tokenCount) {
-                val h0 = counts.getOrPut(tileOfToken[t]) { IntArray(total) }
-                val o = t * 5
-                h0[symbols[o]]++
-                when (symbols[o + 1]) {
-                    -1 -> {}
-                    -2 -> h0[offsets[4] + symbols[o + 3]]++
-                    else -> {
-                        h0[offsets[1] + symbols[o + 1]]++
-                        h0[offsets[2] + symbols[o + 2]]++
-                        h0[offsets[3] + symbols[o + 3]]++
-                    }
-                }
-            }
-            for ((tile, hist) in counts) dense[tile] = hist
+        val total = alphabets.size
+        val offsets = alphabets.offsets
+        val dense = arrayOfNulls<IntArray>(nTiles)
+        forEachToken(run, tokens) { token, at ->
+            val tile = ((at / w) shr metaBits) * tw + ((at % w) shr metaBits)
+            val hist = dense[tile] ?: IntArray(total).also { dense[tile] = it }
+            countToken(token, p[at], hist, alphabets, w, planes)
         }
-        val bins = Array(nTiles) { tile ->
-            val d = dense[tile]
-            if (d.isEmpty()) IntArray(0) else {
-                val nz = (0 until total).filter { d[it] > 0 }
-                IntArray(nz.size * 2).also { a -> for ((i, b) in nz.withIndex()) { a[2 * i] = b; a[2 * i + 1] = d[b] } }
-            }
-        }
-        val occupied = (0 until nTiles).filter { bins[it].isNotEmpty() }
-        if (occupied.size < 2) return false
+        val occupied = (0 until nTiles).filter { dense[it] != null }
+        if (occupied.size < 2) return null
 
         // k-means, seeded with tiles spread over the range of their own bits per token.
         val k0 = minOf(occupied.size, 32)
-        val byEntropy = occupied.sortedBy { tile -> histogramBits(dense[tile], offsets) / maxOf(1, tokensIn(dense[tile], offsets)) }
-        val clusters = Array(k0) { c -> dense[byEntropy[(c * (byEntropy.size - 1)) / maxOf(1, k0 - 1)]].copyOf() }
+        val byEntropy = occupied
+            .map { tile -> tile to histogramBits(dense[tile]!!, offsets) / maxOf(1, dense[tile]!!.sumOfFirst(offsets[1])) }
+            .sortedBy { it.second }
+            .map { it.first }
+        val clusters = Array(k0) { c -> dense[byEntropy[(c * (byEntropy.size - 1)) / maxOf(1, k0 - 1)]]!!.copyOf() }
+        // Each tile's bins in use, as pairs of bin and count.
+        val bins = Array(nTiles) { tile -> dense[tile]?.let { pairs(it) } ?: IntArray(0) }
+        dense.fill(null)
         val assignment = IntArray(nTiles) { -1 }
         val cost = Array(k0) { DoubleArray(total) }
         repeat(4) {
             for (c in 0 until k0) bitCosts(clusters[c], offsets, cost[c])
-            for (tile in occupied) {
+            for ((n, tile) in occupied.withIndex()) {
+                if (n and 63 == 0) run.check()
                 val b = bins[tile]
                 var bestC = 0
                 var bestCost = Double.MAX_VALUE
@@ -722,156 +966,98 @@ internal object Vp8lEncoder {
             }
         }
         val live = (0 until k0).filter { alive[it] }
-        if (live.size < 2) return false
+        if (live.size < 2) return null
         val groupOf = IntArray(k0) { -1 }
         for ((g, c) in live.withIndex()) groupOf[c] = g
         // A tile with no token start reads no symbols with its group, so group 0 does.
         val tileGroup = IntArray(nTiles) { tile -> if (assignment[tile] >= 0) groupOf[assignment[tile]] else 0 }
 
-        out.write(1, 1)
-        out.write(metaBits - 2, 3)
-        entropyCoded(out, IntArray(nTiles) { t -> ((tileGroup[t] ushr 8) shl 16) or ((tileGroup[t] and 0xFF) shl 8) }, tw, th, topLevel = false)
-        val groups = Array(live.size) { g ->
-            val hist = clusters[live[g]]
-            Array(5) { k -> PrefixCode(hist.copyOfRange(offsets[k], offsets[k + 1])) }
-        }
-        for (g in groups) for (c in g) c.writeHeader(out)
-        writeSymbols(out, symbols, groups[0], groups, IntArray(tokenCount) { tileGroup[tileOfToken[it]] })
-        return true
+        val header = BitWriter()
+        header.write(1, 1)
+        header.write(metaBits - 2, 3)
+        // At most 32 groups, so the index fits the green channel.
+        entropyCoded(run, header, IntArray(nTiles) { t -> tileGroup[t] shl 8 }, tw, th, topLevel = false)
+        return Groups(header, metaBits, w, tileGroup, live.map { clusters[it] }, alphabets)
     }
 
-    private fun tokensIn(hist: IntArray, offsets: IntArray): Int {
+    /** The bins of [hist] in use and their counts, in turn. */
+    private fun pairs(hist: IntArray): IntArray {
+        val out = IntArray(2 * hist.count { it > 0 })
         var n = 0
-        for (i in offsets[0] until offsets[1]) n += hist[i]
-        return n
-    }
-
-    /** The bits the symbols of [hist] take at the entropy of each of its five alphabets. */
-    private fun histogramBits(hist: IntArray, offsets: IntArray): Double {
-        var nats = 0.0
-        for (k in 0 until 5) {
-            var n = 0
-            var sum = 0.0
-            for (i in offsets[k] until offsets[k + 1]) {
-                val c = hist[i]
-                if (c > 0) {
-                    n += c
-                    sum += c * ln(c.toDouble())
-                }
-            }
-            if (n > 0) nats += n * ln(n.toDouble()) - sum
-        }
-        return nats / ln(2.0)
-    }
-
-    /** A rough price of writing [hist]'s five prefix codes. */
-    private fun headerBits(hist: IntArray, offsets: IntArray): Double {
-        var bits = 0.0
-        for (k in 0 until 5) {
-            var used = 0
-            for (i in offsets[k] until offsets[k + 1]) if (hist[i] > 0) used++
-            bits += when {
-                used <= 1 -> 4.0
-                used == 2 -> 20.0
-                else -> 40.0 + 4.0 * used
-            }
-        }
-        return bits
-    }
-
-    /** Each symbol's cost in bits under [hist]'s statistics, smoothed so an unseen symbol is costly but finite. */
-    private fun bitCosts(hist: IntArray, offsets: IntArray, out: DoubleArray) {
-        for (k in 0 until 5) {
-            var n = 0
-            for (i in offsets[k] until offsets[k + 1]) n += hist[i]
-            val size = offsets[k + 1] - offsets[k]
-            val denominator = n + 0.25 * size
-            for (i in offsets[k] until offsets[k + 1]) out[i] = -ln((hist[i] + 0.25) / denominator) / ln(2.0)
-        }
-    }
-
-    /**
-     * The token stream as symbols, five ints a token: the green-code symbol, then red, blue and
-     * alpha for a literal (red -1 for a cache hit), or -2, the length's extra bits, the distance
-     * symbol and its extra bits for a copy, each extra as count shl 24 or value.
-     */
-    private fun symbols(tokens: Tokens, p: IntArray, cacheBits: Int, w: Int, planes: IntArray): IntArray {
-        val out = IntArray(tokens.size * 5)
-        val cache = if (cacheBits > 0) IntArray(1 shl cacheBits) else null
-        var pos = 0
-        for (t in 0 until tokens.size) {
-            val o = t * 5
-            if (tokens.kind[t].toInt() == LITERAL) {
-                val px = tokens.a[t]
-                if (cache != null && cache[cacheHash(px, cacheBits)] == px) {
-                    out[o] = NUM_LITERAL_CODES + NUM_LENGTH_CODES + cacheHash(px, cacheBits)
-                    out[o + 1] = -1
-                } else {
-                    out[o] = (px ushr 8) and 0xFF
-                    out[o + 1] = (px ushr 16) and 0xFF
-                    out[o + 2] = px and 0xFF
-                    out[o + 3] = px ushr 24
-                }
-                if (cache != null) cache[cacheHash(px, cacheBits)] = px
-                pos++
-            } else {
-                val len = tokens.a[t]
-                val (lc, lb, lv) = prefix(len)
-                val (dc, db, dv) = prefix(distanceCode(tokens.b[t], w, planes))
-                out[o] = NUM_LITERAL_CODES + lc
-                out[o + 1] = -2
-                out[o + 2] = (lb shl 24) or lv
-                out[o + 3] = dc
-                out[o + 4] = (db shl 24) or dv
-                if (cache != null) for (k in pos until pos + len) cache[cacheHash(p[k], cacheBits)] = p[k]
-                pos += len
-            }
+        for (bin in hist.indices) if (hist[bin] > 0) {
+            out[n++] = bin
+            out[n++] = hist[bin]
         }
         return out
     }
 
-    private fun countSymbols(symbols: IntArray, freq: Array<IntArray>) {
-        var o = 0
-        while (o < symbols.size) {
-            freq[0][symbols[o]]++
-            when (symbols[o + 1]) {
-                -1 -> {}
-                -2 -> freq[4][symbols[o + 3]]++
-                else -> {
-                    freq[1][symbols[o + 1]]++
-                    freq[2][symbols[o + 2]]++
-                    freq[3][symbols[o + 3]]++
+    private fun IntArray.sumOfFirst(n: Int): Int {
+        var sum = 0
+        for (i in 0 until n) sum += this[i]
+        return sum
+    }
+
+    /** What the symbols of [hist] take at the entropy of each of its five alphabets. */
+    private fun histogramBits(hist: IntArray, offsets: IntArray): Double {
+        var bits = 0.0
+        for (k in 0 until 5) {
+            var n = 0
+            for (i in offsets[k] until offsets[k + 1]) {
+                val c = hist[i]
+                if (c > 0) {
+                    n += c
+                    bits -= xlog2x(c)
                 }
             }
-            o += 5
+            bits += xlog2x(n)
+        }
+        return bits
+    }
+
+    /** A rough price of writing [hist]'s five prefix codes. */
+    private fun headerBits(hist: IntArray, offsets: IntArray): Double {
+        var bits = 0
+        for (k in 0 until 5) {
+            var used = 0
+            for (i in offsets[k] until offsets[k + 1]) if (hist[i] > 0) used++
+            bits += when {
+                used <= 1 -> 4
+                used == 2 -> 20
+                else -> 40 + 4 * used
+            }
+        }
+        return bits * COST_ONE
+    }
+
+    /** Each symbol's cost under [hist]'s statistics, smoothed so an unseen symbol is costly but finite. */
+    private fun bitCosts(hist: IntArray, offsets: IntArray, out: DoubleArray) {
+        for (k in 0 until 5) {
+            var n = 0
+            for (i in offsets[k] until offsets[k + 1]) n += hist[i]
+            // A quarter of a count for every symbol, all of it times 4.
+            val total = log2(4.0 * n + (offsets[k + 1] - offsets[k]))
+            val unseen = rounded(total)
+            for (i in offsets[k] until offsets[k + 1]) out[i] = if (hist[i] == 0) unseen else rounded(total - log2(4.0 * hist[i] + 1))
         }
     }
 
-    /** The symbols, token t with the codes of group [groupOfToken] (t) when there are [groups], else [single]. */
-    private fun writeSymbols(out: BitWriter, symbols: IntArray, single: Array<PrefixCode>, groups: Array<Array<PrefixCode>>?, groupOfToken: IntArray?) {
-        var o = 0
-        var t = 0
-        while (o < symbols.size) {
-            val codes = if (groups != null && groupOfToken != null) groups[groupOfToken[t]] else single
-            t++
-            codes[0].write(out, symbols[o])
-            when (symbols[o + 1]) {
-                -1 -> {}
-                -2 -> {
-                    val lb = symbols[o + 2] ushr 24
-                    if (lb > 0) out.write(symbols[o + 2] and 0xFFFFFF, lb)
-                    codes[4].write(out, symbols[o + 3])
-                    val d = symbols[o + 4]
-                    val db = d ushr 24
-                    if (db > 0) out.write(d and 0xFFFFFF, db)
-                }
-                else -> {
-                    codes[1].write(out, symbols[o + 1])
-                    codes[2].write(out, symbols[o + 2])
-                    codes[3].write(out, symbols[o + 3])
+    /** Turns each literal that a cache of 2^[bits] colours holds into a cache hit. */
+    private fun useCache(tokens: Tokens, p: IntArray, bits: Int) {
+        val cache = IntArray(1 shl bits)
+        val data = tokens.data
+        var at = 0
+        for (t in 0 until tokens.size) {
+            if (data[t] == LITERAL) {
+                val px = p[at++]
+                val key = cacheHash(px, bits)
+                if (cache[key] == px) data[t] = (key + 1) shl DISTANCE_BITS else cache[key] = px
+            } else {
+                val end = at + (data[t] ushr DISTANCE_BITS) + 1
+                while (at < end) {
+                    val px = p[at++]
+                    cache[cacheHash(px, bits)] = px
                 }
             }
-            o += 5
         }
     }
 
@@ -880,56 +1066,63 @@ internal object Vp8lEncoder {
      * code, a few bits a used symbol added for the code itself: every size simulated in one
      * pass, as the tokens do not depend on it.
      */
-    private fun cacheBits(tokens: Tokens, p: IntArray, w: Int, planes: IntArray): Int {
-        val maxBits = (1..10).lastOrNull { (1 shl it) <= p.size * 2 } ?: 0
-        val caches = Array(maxBits + 1) { if (it == 0) IntArray(0) else IntArray(1 shl it) }
-        // Per size: green (literal green, length codes and cache indices), red, blue and alpha.
-        val green = Array(maxBits + 1) { IntArray(NUM_LITERAL_CODES + NUM_LENGTH_CODES + (if (it > 0) 1 shl it else 0)) }
-        val rba = Array(maxBits + 1) { IntArray(3 * 256) }
-        val distance = IntArray(NUM_DISTANCE_CODES)
-        var pos = 0
-        for (t in 0 until tokens.size) {
-            if (tokens.kind[t].toInt() == LITERAL) {
-                val px = tokens.a[t]
-                for (b in 0..maxBits) {
-                    if (b > 0) {
-                        val k = cacheHash(px, b)
-                        if (caches[b][k] == px) {
-                            green[b][NUM_LITERAL_CODES + NUM_LENGTH_CODES + k]++
-                            continue
-                        }
-                        caches[b][k] = px
-                    }
-                    green[b][(px ushr 8) and 0xFF]++
-                    rba[b][(px ushr 16) and 0xFF]++
-                    rba[b][256 + (px and 0xFF)]++
-                    rba[b][512 + (px ushr 24)]++
+    private fun cacheBits(run: Run, tokens: Tokens, p: IntArray, w: Int, planes: IntArray): Int {
+        val maxBits = (1..MAX_CACHE_BITS).lastOrNull { (1 shl it) <= p.size * 2 } ?: 0
+        val none = Alphabets(0)
+        val all = IntArray(none.size)
+        // For each size, its colours, the hits by index, and the literals that became hits.
+        val caches = Array(maxBits + 1) { IntArray(1 shl it) }
+        val hits = Array(maxBits + 1) { IntArray(1 shl it) }
+        val saved = Array(maxBits + 1) { IntArray(4 * 256) }
+        val shift = 32 - maxBits
+        forEachToken(run, tokens) { token, start ->
+            countToken(token, p[start], all, none, w, planes)
+            var at = start
+            val end = start + (token ushr DISTANCE_BITS) + 1
+            while (at < end) {
+                val px = p[at]
+                // The pixel before it left the same colour in every cache.
+                if (token != LITERAL && at > 0 && px == p[at - 1]) {
+                    at++
+                    continue
                 }
-                pos++
-            } else {
-                val len = tokens.a[t]
-                val lc = prefix(len).first
-                for (b in 0..maxBits) green[b][NUM_LITERAL_CODES + lc]++
-                distance[prefix(distanceCode(tokens.b[t], w, planes)).first]++
-                for (b in 1..maxBits) for (k in pos until pos + len) caches[b][cacheHash(p[k], b)] = p[k]
-                pos += len
+                var key = if (maxBits == 0) 0 else (0x1e35a7bd * px) ushr shift
+                for (b in maxBits downTo 1) {
+                    val cache = caches[b]
+                    if (cache[key] != px) {
+                        cache[key] = px
+                    } else if (token == LITERAL) {
+                        hits[b][key]++
+                        count(saved[b], px)
+                    }
+                    key = key ushr 1
+                }
+                at++
             }
         }
         var best = 0
         var bestBits = Double.MAX_VALUE
         for (b in 0..maxBits) {
-            var nats = 0.0
+            var bits = 0.0
             var used = 0
-            fun add(h: IntArray, from: Int, to: Int) {
-                var n = 0
-                for (i in from until to) if (h[i] > 0) { n += h[i]; used++ }
-                if (n > 0) nats += entropy(h, from, to, n)
+            var greens = 0
+            for (i in 0 until FIRST_CACHE_CODE) {
+                val c = all[i] - (if (i < 256) saved[b][512 + i] else 0)
+                if (c > 0) { bits -= xlog2x(c); greens += c; used++ }
             }
-            add(green[b], 0, green[b].size)
-            add(rba[b], 0, 256)
-            add(rba[b], 256, 512)
-            add(rba[b], 512, 768)
-            val bits = nats / ln(2.0) + 4.0 * used
+            if (b > 0) for (c in hits[b]) if (c > 0) { bits -= xlog2x(c); greens += c; used++ }
+            bits += xlog2x(greens)
+            for (channel in 0 until 3) {
+                val from = none.offsets[1 + channel]
+                val savedFrom = when (channel) { 0 -> 256; 1 -> 768; else -> 0 }
+                var n = 0
+                for (i in 0 until 256) {
+                    val c = all[from + i] - saved[b][savedFrom + i]
+                    if (c > 0) { bits -= xlog2x(c); n += c; used++ }
+                }
+                bits += xlog2x(n)
+            }
+            bits += 4 * COST_ONE * used
             if (bits < bestBits) {
                 bestBits = bits
                 best = b
@@ -940,19 +1133,17 @@ internal object Vp8lEncoder {
 
     /** A canonical prefix code over [freq]'s alphabet, at most 15 bits a code, and how VP8L stores it. */
     private class PrefixCode(freq: IntArray) {
-        val lengths: IntArray
-        val codes: IntArray
         private val used = freq.indices.filter { freq[it] > 0 }
+        private val lengths = if (used.size <= 1) IntArray(freq.size) else HuffmanCode.lengths(freq, 15)
 
-        init {
-            lengths = if (used.size <= 1) IntArray(freq.size) else HuffmanCode.lengths(freq, 15)
-            codes = HuffmanCode.canonicalCodes(lengths)
-        }
+        /** The codes with their first bit lowest, as the writer takes them. */
+        private val codes = reversed(HuffmanCode.canonicalCodes(lengths), lengths)
 
-        /** A code with one symbol or none reads no bits, so writes none. */
+        /** What the symbols counted in the frequencies take. A code with one symbol or none reads no bits, so writes none. */
+        val bits: Long = used.sumOf { freq[it].toLong() * lengths[it] }
+
         fun write(out: BitWriter, symbol: Int) {
-            if (used.size <= 1) return
-            out.writeCode(codes[symbol], lengths[symbol])
+            out.write(codes[symbol], lengths[symbol])
         }
 
         fun writeHeader(out: BitWriter) {
@@ -984,7 +1175,7 @@ internal object Vp8lEncoder {
             }
             val clLengths = HuffmanCode.lengths(clFreq, 7)
             if (clFreq.count { it > 0 } == 1) clLengths[clFreq.indexOfFirst { it > 0 }] = 1
-            val clCodes = HuffmanCode.canonicalCodes(clLengths)
+            val clCodes = reversed(HuffmanCode.canonicalCodes(clLengths), clLengths)
             var numCodeLengths = CODE_LENGTH_CODES
             while (numCodeLengths > 4 && clLengths[CODE_LENGTH_CODE_ORDER[numCodeLengths - 1]] == 0) numCodeLengths--
             out.write(numCodeLengths - 4, 4)
@@ -994,7 +1185,7 @@ internal object Vp8lEncoder {
             r = 0
             while (r < runs.size) {
                 val sym = runs[r]
-                if (!singleCl) out.writeCode(clCodes[sym], clLengths[sym])
+                if (!singleCl) out.write(clCodes[sym], clLengths[sym])
                 when (sym) {
                     16 -> out.write(runs[r + 1], 2)
                     17 -> out.write(runs[r + 1], 3)
@@ -1048,7 +1239,14 @@ internal object Vp8lEncoder {
         }
     }
 
-    /** LSB-first bit writer; prefix codes go most significant bit first, as DEFLATE writes them. */
+    /** [codes] with the bits of each in reverse: a prefix code goes most significant bit first, everything else least. */
+    private fun reversed(codes: IntArray, lengths: IntArray): IntArray = IntArray(codes.size) { i ->
+        var code = 0
+        for (k in 0 until lengths[i]) code = code or (((codes[i] ushr k) and 1) shl (lengths[i] - 1 - k))
+        code
+    }
+
+    /** LSB-first bit writer. */
     internal class BitWriter {
         private val out = ByteArrayBuilder(1024)
         private var acc = 0L
@@ -1059,8 +1257,7 @@ internal object Vp8lEncoder {
 
         /** Everything [other] holds, appended bit for bit. */
         fun append(other: BitWriter) {
-            val bytes = other.out.toByteArray()
-            for (b in bytes) write(b.toInt() and 0xFF, 8)
+            for (b in other.out.toByteArray()) write(b.toInt() and 0xFF, 8)
             write(other.acc.toInt(), other.count)
         }
 
@@ -1075,12 +1272,6 @@ internal object Vp8lEncoder {
                 acc = acc ushr 8
                 count -= 8
             }
-        }
-
-        fun writeCode(code: Int, length: Int) {
-            var reversed = 0
-            for (k in 0 until length) reversed = reversed or (((code ushr k) and 1) shl (length - 1 - k))
-            write(reversed, length)
         }
 
         fun toByteArray(): ByteArray {

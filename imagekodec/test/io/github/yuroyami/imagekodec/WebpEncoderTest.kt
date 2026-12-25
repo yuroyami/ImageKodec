@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.archivekodec.checksum.Crc32
 import io.github.yuroyami.imagekodec.codec.Vp8lEncoder
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -95,5 +96,65 @@ class WebpEncoderTest {
         assertFailsWith<IllegalStateException> { out.write(8, 3) }
         assertFailsWith<IllegalStateException> { out.write(1, 0) }
         assertEquals(3L, out.bitCount)
+    }
+
+    /** Bars, a grid and repeated marks: flat areas and long copies, in few colours. */
+    private fun drawing(w: Int, h: Int): KiteBitmap = KiteBitmap(w, h, IntArray(w * h) { i ->
+        val x = i % w
+        val y = i / w
+        when {
+            y % 20 in 4..12 && (x * 7 + y % 20 * 3) % 11 < 4 -> argb(0xFF, 20 + x / 9 % 12 * 9, 30, 60)
+            y > h / 2 && x % 50 in 8..41 -> argb(0xFF, 200, x / 50 * 20, 90)
+            else -> argb(0xFF, 250, 250, 245)
+        }
+    })
+
+    /** The estimate picks among the transforms past 16384 pixels, so each kind of picture has more than that (#294). */
+    private val larger = listOf(
+        "photo" to photo(200, 150, alpha = false),
+        "photo with alpha" to photo(180, 121, alpha = true),
+        "drawing" to drawing(300, 160),
+        "smooth palette" to KiteBitmap(256, 90, IntArray(256 * 90) { i -> argb(0xFF, 0, (i % 256 + i / 256) / 2, 40) }),
+        "two colours" to KiteBitmap(203, 131, IntArray(203 * 131) { i -> argb(0xFF, 0, 0, if (i * 31 % 7 < 3) 255 else 0) }),
+        "noise" to photo(200, 150, alpha = false).let { b -> KiteBitmap(200, 150, IntArray(30000) { b.argb[it] * 0x1e35a7bd or (0xFF shl 24) }) },
+    )
+
+    @Test
+    fun everyEffortReadsBackExactly() {
+        for ((name, b) in larger) {
+            val sizes = (1..3).map { effort ->
+                val data = ImageKodec.encodeWebp(b, WebpEncodeOptions(lossless = true, effort = effort))
+                assertContentEquals(b.argb, ImageKodec.decode(data).argb, "$name at effort $effort")
+                data.size
+            }
+            // Longer hash chains now and then lead the greedy matcher to a slightly larger file.
+            assertTrue(sizes[2] * 100L <= sizes[1] * 102L, "$name: effort 3 is larger than effort 2, $sizes")
+            // Only in the drawing are there copies that the short chains of effort 2 miss.
+            if (name != "drawing") assertTrue(sizes[1] * 100L <= sizes[2] * 105L, "$name: the estimate costs too much, $sizes")
+        }
+    }
+
+    /** The estimates and costs are whole numbers, so no target rounds its way to another choice. */
+    @Test
+    fun theOutputIsTheSameOnEveryTarget() {
+        val hashes = larger.map { (_, b) ->
+            Crc32.of(ImageKodec.encodeWebp(b, WebpEncodeOptions(lossless = true, effort = 1)) + ImageKodec.encodeWebp(b)).toString(16)
+        }
+        assertEquals(listOf("ba7a3169", "95be8129", "4f82de67", "c11788f7", "a15be266", "2d3721ed"), hashes)
+    }
+
+    @Test
+    fun theCheckRunsDuringALosslessEncode() {
+        class Stop : RuntimeException()
+        val b = photo(300, 260, alpha = true)
+        for (options in listOf(WebpEncodeOptions(lossless = true), WebpEncodeOptions(lossless = true, effort = 3))) {
+            var calls = 0
+            ImageKodec.encodeWebp(b, options, cancellationCheck = { calls++ })
+            assertTrue(calls > 30, "$calls checks")
+            val stopAt = calls / 2
+            calls = 0
+            assertFailsWith<Stop> { ImageKodec.encodeWebp(b, options, cancellationCheck = { if (++calls == stopAt) throw Stop() }) }
+            assertEquals(stopAt, calls)
+        }
     }
 }

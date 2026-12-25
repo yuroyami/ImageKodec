@@ -124,6 +124,9 @@ reviewable in the diff.
   an 8-bit copy of each input and a second copy of the canvas (#328).
 - `decodeAnimation` threw for an APNG with one bad frame or a wrong frame count. It now keeps the frames before the
   first fault, or gives the still image when there are none, as the APNG specification asks (#284).
+- `encodeWebp` writes a lossless WebP of a photo in about a quarter of the time, and a photo of 12
+  megapixels fits a heap of 512 MB. `WebpEncodeOptions.effort` now applies to lossless files too, and
+  the cancellation check runs between tiles and rows (#294).
 
 ### Fixed
 

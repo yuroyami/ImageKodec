@@ -17,15 +17,10 @@ import io.github.yuroyami.imagekodec.internal.sourceOver
  */
 internal object WebpEncoder {
 
-    fun encode(bitmap: KiteBitmap, metadata: ImageMetadata? = null): ByteArray {
-        if (metadata != null && !metadata.isEmpty) return extended(bitmap, listOf("VP8L" to Vp8lEncoder.encode(bitmap)), metadata, bitmap.hasTransparency())
-        return simple("VP8L", Vp8lEncoder.encode(bitmap))
-    }
-
     fun encode(bitmap: KiteBitmap, options: WebpEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray {
         if (options.lossless) {
-            cancel?.invoke()
-            return encode(bitmap, metadata)
+            val image = Vp8lEncoder.encode(bitmap, options.effort, cancel)
+            return if (metadata.isEmpty) simple("VP8L", image) else extended(bitmap, listOf("VP8L" to image), metadata, bitmap.hasTransparency())
         }
         val chunks = lossyChunks(bitmap, options, cancel)
         if (metadata.isEmpty && chunks.size == 1) return simple("VP8 ", chunks[0].second)
@@ -40,7 +35,7 @@ internal object WebpEncoder {
         val planes = Vp8Import.planes(bitmap.argb, bitmap.width, bitmap.height, options.sharpYuv)
         val vp8 = Vp8Encoder.encode(planes, options.quality, options.effort, cancel)
         if (!bitmap.hasTransparency()) return listOf("VP8 " to vp8)
-        return listOf("ALPH" to alpha(bitmap, options.alphaQuality, options.alphaFilter), "VP8 " to vp8)
+        return listOf("ALPH" to alpha(bitmap, options, cancel), "VP8 " to vp8)
     }
 
     // --- alpha ----------------------------------------------------------------------------------
@@ -50,13 +45,13 @@ internal object WebpEncoder {
      * levels, predicted by one of the filters and coded as the green channel of a VP8L image
      * without its five header bytes, or raw when that is smaller.
      */
-    fun alpha(bitmap: KiteBitmap, alphaQuality: Int, filter: WebpAlphaFilter): ByteArray {
+    private fun alpha(bitmap: KiteBitmap, options: WebpEncodeOptions, cancel: (() -> Unit)?): ByteArray {
         val w = bitmap.width
         val h = bitmap.height
         val levels = ByteArray(w * h) { (bitmap.argb[it] ushr 24).toByte() }
-        val reduced = alphaQuality < 100
-        if (reduced) reduceLevels(levels, 2 + alphaQuality * 254 / 100)
-        val filters = when (filter) {
+        val reduced = options.alphaQuality < 100
+        if (reduced) reduceLevels(levels, 2 + options.alphaQuality * 254 / 100)
+        val filters = when (options.alphaFilter) {
             WebpAlphaFilter.None -> listOf(0)
             WebpAlphaFilter.Fast -> listOf(cheapestFilter(levels, w, h))
             WebpAlphaFilter.Best -> listOf(0, 1, 2, 3)
@@ -66,7 +61,7 @@ internal object WebpEncoder {
             val deltas = filterLevels(levels, w, h, f)
             val header = (if (reduced) 1 shl 4 else 0) or (f shl 2)
             val image = KiteBitmap(w, h, IntArray(w * h) { 0xFF000000.toInt() or ((deltas[it].toInt() and 0xFF) shl 8) })
-            val stream = Vp8lEncoder.encode(image)
+            val stream = Vp8lEncoder.encode(image, options.effort, cancel)
             // The five bytes of signature, size and flags end on a byte boundary.
             val lossless = ByteArray(stream.size - 4)
             lossless[0] = (header or 1).toByte()
@@ -274,7 +269,7 @@ internal object WebpEncoder {
     private fun hasAlphaBit(vp8l: ByteArray): Boolean = vp8l.size > 4 && (vp8l[4].toInt() and 0x10) != 0
 
     private fun frameChunks(bitmap: KiteBitmap, options: WebpEncodeOptions, cancel: (() -> Unit)?): List<Pair<String, ByteArray>> =
-        if (options.lossless) listOf("VP8L" to Vp8lEncoder.encode(bitmap)) else lossyChunks(bitmap, options, cancel)
+        if (options.lossless) listOf("VP8L" to Vp8lEncoder.encode(bitmap, options.effort, cancel)) else lossyChunks(bitmap, options, cancel)
 
     private fun anmf(x: Int, y: Int, w: Int, h: Int, duration: Int, blend: Boolean, chunks: List<Pair<String, ByteArray>>): ByteArray {
         val body = chunks.sumOf { 8 + it.second.size + (it.second.size and 1) }

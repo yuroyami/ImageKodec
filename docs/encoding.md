@@ -85,6 +85,21 @@ val withMetadata = ImageKodec.encodeJpeg(bitmap, 75, metadata, JpegEncoderKind.J
 - The output is the same on every platform. On the JVM it matches pyjpegli 0.3.2, a build of Jpegli, byte for byte on most images and within 0.1 percent in size on the rest. Jpegli works in float32 with fused multiply-adds, this port in Double, so a coefficient now and then rounds the other way.
 - Jpegli's XYB colour space is not written: it needs a reader that applies the ICC profile.
 
+## Lossless WebP
+
+`encodeWebp(bitmap)` and `WebpEncodeOptions(lossless = true)` write VP8L (RFC 9649), which decodes to the exact pixels.
+
+- `effort` 1, 2 and 3 choose how much is tried (#294). An entropy estimate picks the transforms of a photo. Effort 2, the default, codes every choice that the estimate puts within a tenth of the best one, and keeps the smallest file. It codes a picture of up to 16384 pixels, a drawing or a screenshot in every way the encoder knows. Effort 3 does that for every picture and follows longer chains of earlier runs. Effort 1 codes one choice, looks at a quarter of the pixels to pick the predictors and follows short chains.
+- The cancellation check runs between tiles and rows.
+- A photo of 12 megapixels, which is a bitmap of 46 MB, encodes in a heap of 512 MB.
+
+The six synthetic photos of the tests, on the JVM, against `cwebp -lossless` 1.3.2, whose time includes its process start:
+
+| | cwebp | effort 1 | effort 2 | effort 3 |
+|---|---|---|---|---|
+| Bytes | 641892 | 725282 | 721658 | 720046 |
+| Time | 1491 ms | 480 ms | 577 ms | 1984 ms |
+
 ## Lossy and animated WebP
 
 `encodeWebp(bitmap, quality)` writes a lossy WebP, and `WebpEncodeOptions` sets everything else (#178):
