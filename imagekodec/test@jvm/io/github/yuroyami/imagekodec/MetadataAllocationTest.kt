@@ -16,7 +16,7 @@ class MetadataAllocationTest {
         for ((name, data) in listOf(
             "PNG" to ImageKodec.encodePng(noise),
             "APNG" to ImageKodec.encodePng(animation),
-            "WebP" to ImageKodec.encodeWebp(noise),
+            "WebP" to ImageKodec.encodeWebpLossless(noise),
             "animated WebP" to ImageKodec.encodeWebp(animation, WebpEncodeOptions(lossless = true)),
         )) {
             assertTrue(data.size > 100_000, "$name of ${data.size} bytes")

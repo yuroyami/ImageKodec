@@ -15,7 +15,7 @@ class ExifAllocationTest {
         val bitmap = KiteBitmap(4, 4, IntArray(16) { 0xFF336699.toInt() })
         for ((name, file) in listOf(
             "PNG" to ImageKodec.encodePng(bitmap, ImageMetadata(exif = exif)),
-            "WebP" to ImageKodec.encodeWebp(bitmap, ImageMetadata(exif = exif)),
+            "WebP" to ImageKodec.encodeWebpLossless(bitmap, ImageMetadata(exif = exif)),
         )) {
             assertEquals(Orientation.Rotate90, ImageKodec.probe(file).orientation, name)
             val before = threads.getThreadAllocatedBytes(Thread.currentThread().id)

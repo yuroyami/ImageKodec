@@ -46,7 +46,7 @@ class MetadataProfileTest {
         "colour JPEG" to { b, m -> ImageKodec.encodeJpeg(b, JpegEncodeOptions(quality = 95, grayscale = JpegGrayscale.Never), m) },
         "lossless JPEG" to { b, m -> ImageKodec.encodeJpeg16(wide(b), JpegEncodeOptions(lossless = true, precision = 16), m) },
         "PNG" to { b, m -> ImageKodec.encodePng(b, m) },
-        "WebP" to { b, m -> ImageKodec.encodeWebp(b, m) },
+        "WebP" to { b, m -> ImageKodec.encodeWebpLossless(b, m) },
         "lossy WebP" to { b, m -> ImageKodec.encodeWebp(b, WebpEncodeOptions(quality = 90), m) },
         "animated WebP" to { b, m -> ImageKodec.encodeWebp(moving(b), WebpEncodeOptions(lossless = true), m) },
         "GIF" to { b, m -> ImageKodec.encodeGif(b, m) },

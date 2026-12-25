@@ -63,9 +63,9 @@ class PartialDecodeTest {
         "4-bit BMP" to ImageKodec.encodeBmp(few, BmpEncodeOptions(bitsPerPixel = 4)),
         "run-length BMP" to ImageKodec.encodeBmp(few, BmpEncodeOptions(bitsPerPixel = 8, rle = true)),
         "4-bit run-length BMP" to ImageKodec.encodeBmp(few, BmpEncodeOptions(bitsPerPixel = 4, rle = true)),
-        "WebP" to ImageKodec.encodeWebp(picture),
-        "WebP with alpha" to ImageKodec.encodeWebp(clear),
-        "palette WebP" to ImageKodec.encodeWebp(few),
+        "WebP" to ImageKodec.encodeWebpLossless(picture),
+        "WebP with alpha" to ImageKodec.encodeWebpLossless(clear),
+        "palette WebP" to ImageKodec.encodeWebpLossless(few),
         "lossy WebP" to ImageKodec.encodeWebp(picture, 80),
         "lossy WebP with alpha" to ImageKodec.encodeWebp(clear, 80),
     )

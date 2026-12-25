@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 class WebpEncoderTest {
 
     private fun roundTrip(name: String, b: KiteBitmap): ByteArray {
-        val data = ImageKodec.encodeWebp(b)
+        val data = ImageKodec.encodeWebpLossless(b)
         assertEquals(ImageFormat.WEBP, ImageKodec.detect(data), name)
         assertContentEquals(b.argb, ImageKodec.decode(data).argb, name)
         assertEquals(b.width to b.height, ImageKodec.probe(data).let { it.width to it.height }, name)
@@ -74,7 +74,7 @@ class WebpEncoderTest {
 
     @Test
     fun aSideBeyondWebpsLimitIsRefused() {
-        assertFailsWith<IllegalArgumentException> { ImageKodec.encodeWebp(KiteBitmap(16385, 1, IntArray(16385))) }
+        assertFailsWith<IllegalArgumentException> { ImageKodec.encodeWebpLossless(KiteBitmap(16385, 1, IntArray(16385))) }
     }
 
     /** The file stores the entropy image's tile size less 2 in three bits (#292). */
@@ -138,7 +138,7 @@ class WebpEncoderTest {
     @Test
     fun theOutputIsTheSameOnEveryTarget() {
         val hashes = larger.map { (_, b) ->
-            Crc32.of(ImageKodec.encodeWebp(b, WebpEncodeOptions(lossless = true, effort = 1)) + ImageKodec.encodeWebp(b)).toString(16)
+            Crc32.of(ImageKodec.encodeWebp(b, WebpEncodeOptions(lossless = true, effort = 1)) + ImageKodec.encodeWebpLossless(b)).toString(16)
         }
         assertEquals(listOf("ba7a3169", "95be8129", "4f82de67", "c11788f7", "a15be266", "2d3721ed"), hashes)
     }

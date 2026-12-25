@@ -56,7 +56,7 @@ class MetadataRoundTripTest {
         assertSame(metadata, ImageKodec.readMetadata(png), "PNG")
         assertContentEquals(bitmap.argb, ImageKodec.decode(png).argb)
 
-        val webp = ImageKodec.encodeWebp(bitmap, metadata)
+        val webp = ImageKodec.encodeWebpLossless(bitmap, metadata)
         assertSame(metadata, ImageKodec.readMetadata(webp), "WebP")
         assertContentEquals(bitmap.argb, ImageKodec.decode(webp).argb)
     }

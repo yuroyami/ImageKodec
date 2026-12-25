@@ -171,7 +171,7 @@ class WebpLossyEncoderTest {
     @Test
     fun theLosslessOptionWritesWhatTheLosslessCallWrites() {
         val b = photo(30, 20, alpha = true)
-        assertContentEquals(ImageKodec.encodeWebp(b), ImageKodec.encodeWebp(b, WebpEncodeOptions(lossless = true)))
+        assertContentEquals(ImageKodec.encodeWebpLossless(b), ImageKodec.encodeWebp(b, WebpEncodeOptions(lossless = true)))
     }
 
     /** A square that moves over a gradient, with a translucent corner, a still frame and a frame of its own. */

@@ -251,7 +251,7 @@ class ProbeSizeTest {
             "gif" to ImageKodec.encodeGif(picture),
             "jpeg" to ImageKodec.encodeJpeg(picture),
             "tiff" to ImageKodec.encodeTiff(picture),
-            "webp" to ImageKodec.encodeWebp(picture),
+            "webp" to ImageKodec.encodeWebpLossless(picture),
             "lossy webp" to hex(LOSSY_WEBP),
             "extended webp" to constantExtendedWebp(6, 4, listOf(argb(0x40, 1, 2, 3)), animated = false),
             "jp2" to ImageKodec.encodeJp2(picture),

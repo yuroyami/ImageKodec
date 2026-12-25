@@ -158,9 +158,9 @@ class KiteImageDecoderSizingTest {
         val upright = picture.oriented(Orientation.Rotate90)
         for ((name, bytes) in listOf(
             "PNG" to ImageKodec.encodePng(picture, tagged(6)),
-            "WebP" to ImageKodec.encodeWebp(picture, tagged(6)),
+            "WebP" to ImageKodec.encodeWebpLossless(picture, tagged(6)),
             "upright PNG" to ImageKodec.encodePng(upright, tagged(6).upright()),
-            "upright WebP" to ImageKodec.encodeWebp(upright, tagged(6).upright()),
+            "upright WebP" to ImageKodec.encodeWebpLossless(upright, tagged(6).upright()),
         )) {
             val image = assertIs<coil3.BitmapImage>(load(bytes, Size.ORIGINAL, Scale.FIT, stock = false).image)
             assertEquals(20 to 40, image.width to image.height, name)

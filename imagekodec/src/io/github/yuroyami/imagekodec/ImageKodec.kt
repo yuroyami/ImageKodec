@@ -1192,17 +1192,35 @@ public object ImageKodec {
 
     /**
      * Encode [bitmap] as a lossless WebP: decoding the result returns the exact same
-     * pixels, alpha included. It is coded as a palette when it has 256 colours or fewer, or
+     * pixels, alpha included (#234). It is coded as a palette when it has 256 colours or fewer, or
      * through the subtract-green, predictor and cross-colour transforms, with LZ77 and a
      * colour cache. A small picture, a drawing or a screenshot is coded in each of these ways
-     * and the smallest is kept; for a photo an estimate picks the ways worth coding. [WebpEncodeOptions]
-     * sets the effort and writes lossy WebP.
+     * and the smallest is kept; for a photo an estimate picks the ways worth coding. The bytes are
+     * those of [encodeWebp] with `WebpEncodeOptions { lossless = true }`, which also takes an effort.
+     *
+     * [metadata] goes in the extended format: `VP8X`, `ICCP`, the image, `EXIF` and `XMP ` (#129). A
+     * WebP is in colour, so a profile that is not RGB is left out (#283). Pixels that are upright
+     * already take [ImageMetadata.upright], as for [encodeJpeg]. [cancellationCheck] runs between
+     * tiles and rows, as for [encodeWebp] with options.
      *
      * @throws IllegalArgumentException if a side of [bitmap] is larger than 16384, which a
      *   WebP cannot store
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeWebp(bitmap: KiteBitmap): ByteArray = encodeWebp(bitmap, WebpEncodeOptions { lossless = true })
+    public fun encodeWebpLossless(
+        bitmap: KiteBitmap,
+        metadata: ImageMetadata = ImageMetadata(),
+        cancellationCheck: (() -> Unit)? = null,
+    ): ByteArray = WebpEncoder.encode(bitmap, WebpEncodeOptions { lossless = true }, metadata, cancellationCheck)
+
+    /**
+     * Lossless, where [encodeWebp] with options or a quality is lossy: [encodeWebpLossless] by its old name.
+     *
+     * @throws IllegalArgumentException as [encodeWebpLossless] does
+     */
+    @Deprecated("Use encodeWebpLossless. This writes a lossless file, and the other forms of encodeWebp a lossy one.", ReplaceWith("encodeWebpLossless(bitmap)"))
+    @Throws(IllegalArgumentException::class)
+    public fun encodeWebp(bitmap: KiteBitmap): ByteArray = encodeWebpLossless(bitmap)
 
     /**
      * Encode [bitmap] as a lossy WebP at [quality] 0..100, with the meaning of `cwebp -q`, and
@@ -1217,10 +1235,9 @@ public object ImageKodec {
         WebpEncoder.encode(bitmap, WebpEncodeOptions { this.quality = quality }, ImageMetadata(), null)
 
     /**
-     * Encode [bitmap] as a WebP as [options] say (#178): lossless as [encodeWebp] without options
-     * writes it, or lossy, a `VP8 ` image with its alpha in an `ALPH` chunk. [metadata] goes in the
-     * extended format, as the overload that takes only metadata writes it: `VP8X`, `ICCP`, the
-     * image, `EXIF` and `XMP `. A lossy image without alpha or metadata is the simple format, one
+     * Encode [bitmap] as a WebP as [options] say (#178). It is lossy unless they ask for lossless: a
+     * `VP8 ` image with its alpha in an `ALPH` chunk. A lossless one is what [encodeWebpLossless]
+     * writes. [metadata] goes in the extended format: `VP8X`, `ICCP`, the image, `EXIF` and `XMP `. A lossy image without alpha or metadata is the simple format, one
      * `VP8 ` chunk.
      *
      * [cancellationCheck], when given, runs after each row of macroblocks of a lossy image, and
@@ -1239,8 +1256,8 @@ public object ImageKodec {
     ): ByteArray = WebpEncoder.encode(bitmap, options, metadata, cancellationCheck)
 
     /**
-     * Encode [animation] as an animated WebP (#178): an `ANIM` chunk with the loop count and
-     * [WebpEncodeOptions.background], and an `ANMF` chunk for each frame with its delay to the
+     * Encode [animation] as an animated WebP (#178), lossy unless [options] ask for lossless:
+     * an `ANIM` chunk with the loop count and [WebpEncodeOptions.background], and an `ANMF` chunk for each frame with its delay to the
      * millisecond, every frame lossless or every frame lossy as [options] say. A single
      * frame is written as a still image.
      *
@@ -1417,15 +1434,13 @@ public object ImageKodec {
     public fun encodePng(bitmap: KiteBitmap, metadata: ImageMetadata): ByteArray = PngEncoder.encode(bitmap, metadata)
 
     /**
-     * [encodeWebp] that also writes [metadata], in the extended format: `VP8X`, `ICCP`, the
-     * image, `EXIF` and `XMP ` (#129). A WebP is in colour, so a profile that is not RGB is
-     * left out (#283). Pixels that are upright already take [ImageMetadata.upright], as for [encodeJpeg].
+     * Lossless, where [encodeWebp] with options or a quality is lossy: [encodeWebpLossless] by its old name.
      *
-     * @throws IllegalArgumentException as [encodeWebp] does
+     * @throws IllegalArgumentException as [encodeWebpLossless] does
      */
+    @Deprecated("Use encodeWebpLossless. This writes a lossless file, and the other forms of encodeWebp a lossy one.", ReplaceWith("encodeWebpLossless(bitmap, metadata)"))
     @Throws(IllegalArgumentException::class)
-    public fun encodeWebp(bitmap: KiteBitmap, metadata: ImageMetadata): ByteArray =
-        encodeWebp(bitmap, WebpEncodeOptions { lossless = true }, metadata)
+    public fun encodeWebp(bitmap: KiteBitmap, metadata: ImageMetadata): ByteArray = encodeWebpLossless(bitmap, metadata)
 
     /**
      * Encode [bitmap] as a HEIC file at [quality], 0 to 100 (default 50), with the other settings of

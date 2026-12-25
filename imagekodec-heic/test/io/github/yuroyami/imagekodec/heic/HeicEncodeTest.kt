@@ -58,6 +58,13 @@ class HeicEncodeTest {
 
     private val lossless = HeifEncodeOptions(lossless = true, effort = 1)
 
+    /** The short form writes the same file as default options (#234). */
+    @Test
+    fun defaultOptionsChangeNothing() {
+        val bitmap = photo(48, 40)
+        assertContentEquals(ImageKodec.encodeHeic(bitmap), ImageKodec.encodeHeic(bitmap, HeifEncodeOptions()))
+    }
+
     @Test
     fun losslessFilesReturnTheirInput() {
         val cases = listOf(

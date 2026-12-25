@@ -47,7 +47,7 @@ sys.stdout.buffer.write(struct.pack('>ii', *im.size) + im.tobytes())
         assumeTrue("python3 has no Pillow", pillow)
 
         val picture = KiteBitmap(24, 14, IntArray(24 * 14) { (0xFF shl 24) or (it * 0x050B07 and 0xFFFFFF) })
-        for ((name, bytes) in listOf("picture.png" to ImageKodec.encodePng(picture), "picture.webp" to ImageKodec.encodeWebp(picture))) {
+        for ((name, bytes) in listOf("picture.png" to ImageKodec.encodePng(picture), "picture.webp" to ImageKodec.encodeWebpLossless(picture))) {
             for (o in Orientation.entries) {
                 val file = File(dir, name).apply { writeBytes(bytes) }
                 run(Tools.require("exiftool").path, "-q", "-overwrite_original", "-n", "-EXIF:Orientation=${o.exifValue}", file.path)

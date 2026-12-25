@@ -60,7 +60,8 @@ class ThrowsContractTest {
         val kdoc = Regex("/\\*\\*(.*?)\\*/", RegexOption.DOT_MATCHES_ALL)
         val tag = Regex("@throws\\s+\\[?(\\w+)")
         // The annotations stand before a function, and between the name and the constructor of a class.
-        val annotations = "((?:\\s*@\\w+(?:\\([^)]*\\))?)*)"
+        // An argument may be a string that holds brackets, as the ReplaceWith of a deprecated function does.
+        val annotations = "((?:\\s*@\\w+(?:\\((?:\"[^\"]*\"|[^()\"]|\\((?:\"[^\"]*\"|[^()\"])*\\))*\\))?)*)"
         val declaration = Regex("$annotations\\s*((?:[a-z]+\\s+)*?)(?:class\\s+\\w+$annotations|fun\\s|constructor\\b)")
         var checked = 0
         for (file in sources) {

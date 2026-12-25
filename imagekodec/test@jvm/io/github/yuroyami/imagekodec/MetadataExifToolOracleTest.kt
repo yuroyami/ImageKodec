@@ -163,7 +163,7 @@ class MetadataExifToolOracleTest {
         val fixtures = listOf(
             "jpg" to ImageKodec.encodeJpeg(bitmap, 90),
             "png" to ImageKodec.encodePng(bitmap),
-            "webp" to ImageKodec.encodeWebp(bitmap),
+            "webp" to ImageKodec.encodeWebpLossless(bitmap),
             "jp2" to ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(lossless = true)),
             "avif" to ImageKodec.encodeAvif(bitmap, HeifEncodeOptions(lossless = true, effort = 1)),
             "tif" to ImageKodec.encodeTiff(bitmap),

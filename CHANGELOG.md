@@ -21,6 +21,7 @@ Compile again everything that calls ImageKodec.
   `JpegEncodeOptions.Builder`, its setters and `build()`. Inside the braces a name means the builder's property
   first, so for the property `quality` of your own class `Page` write `quality = this@Page.quality`, not
   `quality = quality`, which sets nothing (#237).
+- `ImageKodec.encodeWebpLossless` writes a lossless WebP, with metadata and a `cancellationCheck` when given (#234).
 - `ImageKodec.decodePartial` gives the readable part of a damaged PNG, GIF, BMP or WebP file. Its result, a
   `PartialImage`, holds the picture with every pixel that could not be read transparent, the first fault,
   and which rows were read whole. `decode` still refuses such a file (#201).
@@ -60,6 +61,9 @@ Compile again everything that calls ImageKodec.
 
 ### Changed
 
+- `encodeWebp(bitmap)` and `encodeWebp(bitmap, metadata)` are deprecated: they write a lossless file, where every other
+  form of `encodeWebp` writes a lossy one unless told otherwise. They write the same file as the new name. Write
+  `encodeWebpLossless(bitmap)` and `encodeWebpLossless(bitmap, metadata)` instead (#234).
 - The constructors that list every option, such as `JpegEncodeOptions(quality = 80)`, are deprecated, and so are those of
   `ImageMetadata` and `ColorProfile`. They work as in 0.5.0 and take no newer option. Write
   `JpegEncodeOptions { quality = 80 }` instead (#237).

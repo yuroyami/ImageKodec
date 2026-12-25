@@ -38,7 +38,7 @@ class WebpEncoderOracleTest {
     }
 
     private fun check(name: String, b: KiteBitmap) {
-        val webp = temp(".webp").apply { writeBytes(ImageKodec.encodeWebp(b)) }
+        val webp = temp(".webp").apply { writeBytes(ImageKodec.encodeWebpLossless(b)) }
         val pam = temp(".pam")
         val (code, _) = run(Tools.require("dwebp").path, "-quiet", webp.path, "-pam", "-o", pam.path)
         assertEquals(0, code, "$name: dwebp could not decode")

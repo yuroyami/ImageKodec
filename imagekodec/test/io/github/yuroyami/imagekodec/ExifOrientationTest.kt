@@ -33,7 +33,7 @@ class ExifOrientationTest {
             "PNG with its eXIf last" to exifLast(ImageKodec.encodePng(picture(0), m)),
             "interlaced PNG" to ImageKodec.encodePng(picture(0), PngEncodeOptions(interlace = true), m),
             "APNG" to ImageKodec.encodePng(moving, PngEncodeOptions(), m),
-            "WebP" to ImageKodec.encodeWebp(picture(0), m),
+            "WebP" to ImageKodec.encodeWebpLossless(picture(0), m),
             "lossy WebP" to ImageKodec.encodeWebp(picture(0), WebpEncodeOptions(quality = 80), m),
             "animated WebP" to ImageKodec.encodeWebp(moving, WebpEncodeOptions(lossless = true), m),
         )
@@ -83,7 +83,7 @@ class ExifOrientationTest {
     @Test
     fun anExifChunkBehindTheRiffIsNotRead() {
         for (odd in listOf(false, true)) {
-            val tagged = ImageKodec.encodeWebp(picture(0), metadata(6))
+            val tagged = ImageKodec.encodeWebpLossless(picture(0), metadata(6))
             var at = 12
             while (tagged.decodeToString(at, at + 4) != "EXIF") {
                 val length = (0 until 4).fold(0) { v, i -> v or ((tagged[at + 4 + i].toInt() and 0xFF) shl (8 * i)) }
@@ -106,7 +106,7 @@ class ExifOrientationTest {
             val kept = ImageKodec.readMetadata(data).upright()
             for ((format, again) in listOf(
                 "PNG" to ImageKodec.encodePng(upright, kept),
-                "WebP" to ImageKodec.encodeWebp(upright, kept),
+                "WebP" to ImageKodec.encodeWebpLossless(upright, kept),
             )) {
                 val label = "$name, $o, written as $format"
                 assertEquals(Orientation.Normal, ImageKodec.probe(again).orientation, label)
@@ -125,7 +125,7 @@ class ExifOrientationTest {
             listOf(0x7FFFFFFF, -1, 0, exif.size).map { at -> "directory at $at" to exif.copyOf().also { d -> for (i in 0 until 4) d[4 + i] = (at ushr (24 - 8 * i)).toByte() } }
         for ((name, block) in blocks) {
             val m = ImageMetadata(exif = block)
-            for ((format, data) in listOf("PNG" to ImageKodec.encodePng(picture(0), m), "WebP" to ImageKodec.encodeWebp(picture(0), m))) {
+            for ((format, data) in listOf("PNG" to ImageKodec.encodePng(picture(0), m), "WebP" to ImageKodec.encodeWebpLossless(picture(0), m))) {
                 val orientation = ImageKodec.probe(data).orientation
                 if (name.startsWith("value")) assertEquals(Orientation.Normal, orientation, "$format, $name")
                 val again = ImageKodec.encodePng(picture(0), ImageKodec.readMetadata(data).upright())

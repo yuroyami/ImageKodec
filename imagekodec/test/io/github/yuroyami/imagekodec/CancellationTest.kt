@@ -80,8 +80,8 @@ class CancellationTest {
         val sources = listOf(
             Triple("lossy WebP", ImageKodec.encodeWebp(picture, 75), 32),
             Triple("lossy WebP with alpha", ImageKodec.encodeWebp(alpha, 75), 36),
-            Triple("lossless WebP", ImageKodec.encodeWebp(picture), 8),
-            Triple("palette WebP", ImageKodec.encodeWebp(palette), 4),
+            Triple("lossless WebP", ImageKodec.encodeWebpLossless(picture), 8),
+            Triple("palette WebP", ImageKodec.encodeWebpLossless(palette), 4),
             Triple("GIF", ImageKodec.encodeGif(picture), 4),
             Triple("BMP", ImageKodec.encodeBmp(picture), 5),
             Triple("RLE BMP", ImageKodec.encodeBmp(palette, BmpEncodeOptions(8, rle = true)), 2),
@@ -150,7 +150,7 @@ class CancellationTest {
         val small = KiteBitmap(8, 8, IntArray(64) { argb(255, it, 0, 0) })
         val files = listOf(
             ImageKodec.encodePng(small), ImageKodec.encodeJpeg(small), ImageKodec.encodeGif(small), ImageKodec.encodeBmp(small),
-            ImageKodec.encodeTiff(small), ImageKodec.encodeJp2(small), ImageKodec.encodeWebp(small), ImageKodec.encodeWebp(small, 75),
+            ImageKodec.encodeTiff(small), ImageKodec.encodeJp2(small), ImageKodec.encodeWebpLossless(small), ImageKodec.encodeWebp(small, 75),
             ImageKodec.encodeAvif(small), ImageKodec.encodeJxl(small), ImageKodec.encodeJxr(small),
         )
         for (data in files) for ((name, decode) in decodeEntryPoints(4, 4)) {

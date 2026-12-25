@@ -62,9 +62,9 @@ class DisplayDecoderTest {
         val upright = picture.oriented(Orientation.Rotate90)
         for ((name, bytes) in listOf(
             "PNG" to ImageKodec.encodePng(picture, tagged(6)),
-            "WebP" to ImageKodec.encodeWebp(picture, tagged(6)),
+            "WebP" to ImageKodec.encodeWebpLossless(picture, tagged(6)),
             "upright PNG" to ImageKodec.encodePng(upright, tagged(6).upright()),
-            "upright WebP" to ImageKodec.encodeWebp(upright, tagged(6).upright()),
+            "upright WebP" to ImageKodec.encodeWebpLossless(upright, tagged(6).upright()),
         )) {
             val shown = decodeForDisplay(bytes, Int.MAX_VALUE, DrawBounds(200, 200, ContentScale.Fit)) {}
             assertEquals(20 to 40, shown.frames.width to shown.frames.height, name)

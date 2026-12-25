@@ -24,7 +24,7 @@ ImageKodec.encodeTiff16(bitmap16)               // the same at 16 bits, read bac
 ImageKodec.encodeTiff(page, TiffEncodeOptions { compression = TiffCompression.CcittG4 }) // a bi-level page in Group 4
 ImageKodec.encodeTiffCmyk(width, height, ink)   // CMYK separations from ink samples
 ImageKodec.encodeBmp(bitmap, BmpEncodeOptions { bitsPerPixel = 8; rle = true }) // a palette of up to 256 colours, RLE8
-ImageKodec.encodeWebp(bitmap)                   // lossless VP8L, smaller than the PNG
+ImageKodec.encodeWebpLossless(bitmap)           // lossless VP8L, smaller than the PNG
 ImageKodec.encodeWebp(bitmap, 75)               // lossy VP8 at cwebp's quality 75, alpha kept exact
 ImageKodec.encodeWebp(anim, WebpEncodeOptions { lossless = true }) // animated, lossless or lossy frames
 ImageKodec.encodeAvif(bitmap, quality = 50)     // AV1 in HEIF, built in
@@ -87,7 +87,7 @@ val withMetadata = ImageKodec.encodeJpeg(bitmap, 75, metadata, JpegEncoderKind.J
 
 ## Lossless WebP
 
-`encodeWebp(bitmap)` and `WebpEncodeOptions { lossless = true }` write VP8L (RFC 9649), which decodes to the exact pixels.
+`encodeWebpLossless(bitmap)` and `WebpEncodeOptions { lossless = true }` write VP8L (RFC 9649), which decodes to the exact pixels.
 
 - `effort` 1, 2 and 3 choose how much is tried (#294). An entropy estimate picks the transforms of a photo. Effort 2, the default, codes every choice that the estimate puts within a tenth of the best one, and keeps the smallest file. It codes a picture of up to 16384 pixels, a drawing or a screenshot in every way the encoder knows. Effort 3 does that for every picture and follows longer chains of earlier runs. Effort 1 codes one choice, looks at a quarter of the pixels to pick the predictors and follows short chains.
 - The cancellation check runs between tiles and rows.

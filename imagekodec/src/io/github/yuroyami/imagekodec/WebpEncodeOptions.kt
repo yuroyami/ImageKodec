@@ -1,7 +1,8 @@
 package io.github.yuroyami.imagekodec
 
 /**
- * How [ImageKodec.encodeWebp] writes a WebP (#178).
+ * How [ImageKodec.encodeWebp] writes a WebP (#178): lossy at quality 75, unless [lossless] is set.
+ * [ImageKodec.encodeWebpLossless] is the short form for a lossless one.
  *
  * With [lossless] the image goes into a `VP8L` chunk and decodes to the exact pixels it came from;
  * [quality], [sharpYuv], [alphaQuality] and [alphaFilter] then do nothing. Otherwise the colour goes
