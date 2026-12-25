@@ -354,6 +354,10 @@ class AvifOracleTest {
             add(3, HeifParts.Coded(alpha.data, alpha.properties + HeifParts.alphaType))
             references += Triple("auxl", 3L, longArrayOf(owner.second))
         }
+        if (heifConvertAbortsOnOverlayAlpha()) {
+            println("iovl with alpha: left out, this libheif aborts on it with its aom decoder")
+            files.removeAll { it.first == "iovl with alpha" }
+        }
         for ((name, data) in files) {
             val input = temp(".avif").apply { writeBytes(data) }
             val out = temp(".png")
@@ -369,6 +373,18 @@ class AvifOracleTest {
             }
             assertTrue(worst <= 2, "$name differs from libheif by $worst")
         }
+    }
+
+    /**
+     * True for libheif 1.21.0 to 1.21.2 without its dav1d plugin. Their aom decoder allocates an image without the
+     * file's security limits, and an overlay's canvas has them, so moving a coded alpha into the canvas fails the
+     * assertion `m_limits_context == limits_context`. An overlay with alpha that libheif 1.21.2 writes itself
+     * aborts it as well, and with the dav1d plugin it reads both files.
+     */
+    private fun heifConvertAbortsOnOverlayAlpha(): Boolean {
+        val tool = Tools.require("heif-convert").path
+        if (!Regex("""^1\.21\.[0-2]$""", RegexOption.MULTILINE).containsMatchIn(run(tool, "--version").second)) return false
+        return !run(tool, "--list-decoders").second.contains("- dav1d")
     }
 
     @Test
@@ -389,7 +405,10 @@ class AvifOracleTest {
             val max = (1 shl depth) - 1
             val side = 1 shl (depth / 2)
             val ramp = ShortArray(max + 1) { ((it * 65535 + max / 2) / max).toShort() }
-            val png = temp(".png").apply { writeBytes(ImageKodec.encodePng16(KiteBitmap16(side, side, 1, ramp))) }
+            // Three equal channels, because avifenc 1.3.0 reads a 16-bit gray PNG wrong: it takes the samples as if
+            // they already had the depth of the AVIF, and 10 bits come out as 17 levels.
+            val rgb = ShortArray(ramp.size * 3) { ramp[it / 3] }
+            val png = temp(".png").apply { writeBytes(ImageKodec.encodePng16(KiteBitmap16(side, side, 3, rgb))) }
             fun levels(data: ByteArray): IntArray {
                 val input = temp(".avif").apply { writeBytes(data) }
                 val out = temp(".png")

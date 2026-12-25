@@ -266,3 +266,7 @@ being true.
   text region puts together with AND (#273).
 - ExifTool 12.76 reads a BigTIFF but does not write one, and names the tags of its GPS and Interoperability
   directories by the EXIF table, so `MetadataExifToolOracleTest` leaves those tags out. `tiffcp -8` writes one (#271).
+- avifenc 1.3.0 takes the samples of a 16-bit gray PNG as if they already had the depth of the AVIF, so a 10-bit
+  ramp keeps 17 levels, whoever wrote the PNG. avifenc 1.0.4 reads it right, and 1.3.0 an RGB one (#252).
+- heif-convert of libheif 1.21.0 to 1.21.2 aborts on an overlay (`iovl`) with a coded AV1 alpha of its own when
+  aom decodes it (`m_limits_context == limits_context`), and reads it with libheif's dav1d plugin (#248).
