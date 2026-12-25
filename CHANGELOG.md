@@ -127,6 +127,9 @@ reviewable in the diff.
 
 ### Fixed
 
+- Files that nest one structure in itself thousands of times no longer end `probe`, `decode` or `readMetadata` in
+  a stack overflow, which stops a whole Wasm or native program: `jp2h` boxes inside the `jp2h` box of a JP2, and
+  HEIF files inside the `jpeg` items of others. A `jpeg` item that holds no JPEG is an `ImageDecodeException`.
 - `encodeJpeg` takes the gain map fields out of an XMP packet in one pass. Before, 64 KB of text made to
   be slow took over a minute. `readMetadata` stops at MPF entries that name more bytes than the file has,
   which could take half a minute.

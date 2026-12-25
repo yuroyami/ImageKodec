@@ -156,7 +156,7 @@ internal object ImageProbe {
     /** The JPEG thumbnail in the EXIF block of the JPEG [data], or null. */
     fun jpegThumbnail(data: ByteArray): ByteArray? = MetadataIo.jpegExif(data)?.let { Exif.thumbnailFromTiff(it) }
 
-    private fun jpeg(data: ByteArray): ImageInfo {
+    internal fun jpeg(data: ByteArray): ImageInfo {
         val r = ByteReader(data, pos = 2)
         // A hierarchical image's DHP segment gives its full size; its first frame may be smaller.
         var hierarchy: ByteArray? = null

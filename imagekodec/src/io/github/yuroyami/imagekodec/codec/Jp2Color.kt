@@ -98,11 +98,13 @@ internal object Jp2Color {
         var mappings: List<Mapping>? = null
         var definitions: List<Definition>? = null
 
-        fun walk(from: Int, to: Int) {
+        fun walk(from: Int, to: Int, inHeader: Boolean) {
             forEachBox(data, from, to) { type, body, boxEnd, _ ->
                 when (type) {
                     0x6A703263L -> if (start < 0) { start = body; end = boxEnd }              // jp2c
-                    0x6A703268L -> walk(body, boxEnd)                                         // jp2h
+                    // jp2h stands at the top level alone (T.800 I.5.3), and one inside another is no
+                    // reason to go deeper: a file can nest them until the stack runs out.
+                    0x6A703268L -> if (!inHeader) walk(body, boxEnd, inHeader = true)
                     0x636F6C72L -> readColor(data, body, boxEnd)?.let { colors.add(it) }      // colr
                     0x70636C72L -> if (palette == null) palette = readPalette(data, body, boxEnd) // pclr
                     0x636D6170L -> if (mappings == null) mappings = readMappings(data, body, boxEnd) // cmap
@@ -111,7 +113,7 @@ internal object Jp2Color {
                 }
             }
         }
-        walk(0, data.size)
+        walk(0, data.size, inHeader = false)
         if (start < 0) return null
         return Boxes(start, end, colors, palette, mappings, definitions)
     }

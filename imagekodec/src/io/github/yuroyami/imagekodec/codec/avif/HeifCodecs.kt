@@ -8,6 +8,9 @@ import io.github.yuroyami.imagekodec.HeifEncoder
 import io.github.yuroyami.imagekodec.HeifPictureCheck
 import io.github.yuroyami.imagekodec.HeifPlanes
 import io.github.yuroyami.imagekodec.ImageDecodeException
+import io.github.yuroyami.imagekodec.ImageFormat
+import io.github.yuroyami.imagekodec.codec.ImageProbe
+import io.github.yuroyami.imagekodec.codec.JpegDecoder
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -155,7 +158,10 @@ internal object JpegItemCodec : HeifCodec {
 
     override fun inspect(configuration: ByteArray?, data: ByteArray?): HeifCodecInfo {
         if (data == null) return HeifCodecInfo(0, 0, 8, 8, chromaFormat = 3)
-        val info = io.github.yuroyami.imagekodec.codec.ImageProbe.probe(stream(configuration, data))
+        val stream = stream(configuration, data)
+        // Only a JPEG is read here: a HEIF file with a 'jpeg' item that holds another could go on until the stack runs out.
+        if (ImageFormat.sniff(stream) != ImageFormat.JPEG) throw ImageDecodeException("AVIF: a 'jpeg' item holds no JPEG")
+        val info = ImageProbe.jpeg(stream)
         return HeifCodecInfo(
             info.width, info.height, 8, 8, chromaFormat = 3,
             colorPrimaries = 2, transferCharacteristics = 13, matrixCoefficients = 0, fullRange = true,
@@ -165,7 +171,7 @@ internal object JpegItemCodec : HeifCodec {
 
     override fun open(configuration: ByteArray?): HeifCodecSession = object : HeifCodecSession {
         override fun decode(sample: ByteArray, cancellationCheck: (() -> Unit)?): HeifPlanes {
-            val bitmap = io.github.yuroyami.imagekodec.codec.JpegDecoder.decode(stream(configuration, sample), cancel = cancellationCheck)
+            val bitmap = JpegDecoder.decode(stream(configuration, sample), cancel = cancellationCheck)
             val n = bitmap.width * bitmap.height
             val g = ShortArray(n)
             val b = ShortArray(n)
