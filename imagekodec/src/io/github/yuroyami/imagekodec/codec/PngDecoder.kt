@@ -409,6 +409,19 @@ internal object PngDecoder {
         // under another name. Only a checksum over all the data can vouch for what follows (#201).
         var gap = false
 
+        // Passes over the chunk. A salvage verifies it, which skipChunk does not: with a damaged type it may be
+        // a tRNS, without which the picture is opaque, or an IDAT. Behind the first IDAT it can only be the
+        // latter, and then the data tells whether something is missing (#201).
+        fun passOver() {
+            if (salvage == null) return skipChunk(r, chunk)
+            try {
+                verifyCrc(r, chunk.type, r.bytes(chunk.length))
+            } catch (e: ImageDecodeException) {
+                if (idat.isEmpty()) salvage.report(e)
+                gap = true
+            }
+        }
+
         // Reads the next chunk, and sets sawEnd when no more are needed.
         fun nextChunk() {
             chunk = readChunkHeader(r)
@@ -441,7 +454,7 @@ internal object PngDecoder {
             }
             when (chunk.type) {
                 // Outside a palette image it only suggests colours for a small display.
-                "PLTE" -> if (colorType != 3) skipChunk(r, chunk) else {
+                "PLTE" -> if (colorType != 3) passOver() else {
                     // A second palette would outgrow the alpha array that tRNS sized for the first.
                     if (palette != null) throw ImageDecodeException("PNG: more than one PLTE chunk")
                     if (chunk.length % 3 != 0 || chunk.length > 256 * 3) {
@@ -456,9 +469,16 @@ internal object PngDecoder {
                         (0xFF shl 24) or (rr shl 16) or (g shl 8) or b
                     }
                 }
-                "tRNS" -> if (!trnsFits(colorType, chunk.length, palette?.size ?: 0)) skipChunk(r, chunk) else {
+                "tRNS" -> if (!trnsFits(colorType, chunk.length, palette?.size ?: 0)) passOver() else {
                     val raw = r.bytes(chunk.length)
-                    verifyCrc(r, "tRNS", raw)
+                    try {
+                        verifyCrc(r, "tRNS", raw)
+                    } catch (e: ImageDecodeException) {
+                        if (salvage == null) throw e
+                        // Without it the picture still has its colours.
+                        salvage.report(e)
+                        return
+                    }
                     val t = ByteReader(raw)
                     when (colorType) {
                         3 -> paletteAlpha = IntArray(palette!!.size) { if (it < raw.size) raw[it].toInt() and 0xFF else 255 }
@@ -492,14 +512,7 @@ internal object PngDecoder {
                     sawEnd = true
                 }
                 // Ancillary chunk we don't consume (tEXt, gAMA, pHYs, …).
-                else -> if (salvage == null) skipChunk(r, chunk) else {
-                    // It may be the first IDAT with a damaged type, which its checksum tells.
-                    try {
-                        verifyCrc(r, chunk.type, r.bytes(chunk.length))
-                    } catch (_: ImageDecodeException) {
-                        gap = true
-                    }
-                }
+                else -> passOver()
             }
         }
         while (!sawEnd) {

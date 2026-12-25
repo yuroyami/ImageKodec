@@ -314,6 +314,52 @@ class PartialDecodeTest {
         assertContentEquals(ImageKodec.decode(file).argb, part.bitmap.argb)
     }
 
+    /** The chunks around a lost one are whole, so nothing tells where it stood. The damage and the rows above it are right. */
+    @Test
+    fun aLostIdatIsADamage() {
+        for ((name, png) in listOf("stored" to ImageKodec.encodePng(picture), "coded" to ImageKodec.encodePng(few))) {
+            val whole = ImageKodec.decode(png)
+            val (at, length) = idat(png)
+            val size = length / 5 + 1
+            val parts = (0 until length step size).map { png.copyOfRange(at + it, at + minOf(it + size, length)) }
+            for (lost in parts.indices) {
+                val chunks = parts.filterIndexed { i, _ -> i != lost }.map { pngChunk("IDAT", it) }.reduce { a, b -> a + b }
+                val part = ImageKodec.decodePartial(png.copyOf(at - 8) + chunks + png.copyOfRange(png.size - 12, png.size))
+                assertNotNull(part.damage, "$name, chunk $lost")
+                val cut = ImageKodec.decodePartial(png.copyOf(at - 8) + pngChunk("IDAT", png.copyOfRange(at, at + lost * size)))
+                for (y in 0 until h) if (cut.isRowReadable(y)) for (x in 0 until w) {
+                    assertEquals(whole[x, y], part.bitmap[x, y], "$name, chunk $lost: $x, $y")
+                }
+            }
+        }
+    }
+
+    /** Without its tRNS the picture is opaque, which looks as good as the real one, so only the damage tells. */
+    @Test
+    fun aDamagedTransparencyIsADamage() {
+        val raw = ByteArray(h * (1 + 3 * w)) { if (it % (1 + 3 * w) == 0) 0 else (it % 7).toByte() }
+        val head = PNG_SIGNATURE + pngHeader(w, h, 8, 2)
+        val rest = pngChunk("IDAT", Zlib.compress(raw)) + pngChunk("IEND", ByteArray(0))
+        val png = head + pngChunk("tRNS", byteArrayOf(0, 1, 0, 2, 0, 3)) + rest
+        val opaque = ImageKodec.decode(head + rest)
+        assertNull(ImageKodec.decodePartial(png).damage)
+        assertTrue(ImageKodec.decode(png).argb.any { it ushr 24 == 0 })
+        // Behind the pixel data no chunk changes the picture.
+        val text = pngChunk("tEXt", ByteArray(5) { 65 }).also { it[9] = 66 }
+        assertNull(ImageKodec.decodePartial(png.copyOf(png.size - 12) + text + pngChunk("IEND", ByteArray(0))).damage)
+        fun flipped(at: Int, bit: Int) = png.copyOf().also { it[at] = (it[at].toInt() xor (1 shl bit)).toByte() }
+        // Bit 0 and bit 5 of the type's letters keep them letters. Behind the type stand 6 bytes and the checksum.
+        for (i in 4 until 18) for (bit in if (i < 8) listOf(0, 5) else (0..7).toList()) {
+            val data = flipped(head.size + i, bit)
+            val part = ImageKodec.decodePartial(data)
+            assertNotNull(part.damage, "byte $i, bit $bit")
+            assertEquals(h, part.readableRows, "byte $i, bit $bit")
+            assertContentEquals(opaque.argb, part.bitmap.argb, "byte $i, bit $bit")
+            // decode passes a chunk of an unknown type over and refuses a wrong checksum, as before.
+            if (i < 8) assertContentEquals(opaque.argb, ImageKodec.decode(data).argb) else assertFailsWith<ImageDecodeException> { ImageKodec.decode(data) }
+        }
+    }
+
     /** The empty block of a flush, and pixels that look like the length of a block, are no pixels of the block after them. */
     @Test
     fun aFlushedStreamCutAnywhereGivesNoHeaderAsPixels() {
