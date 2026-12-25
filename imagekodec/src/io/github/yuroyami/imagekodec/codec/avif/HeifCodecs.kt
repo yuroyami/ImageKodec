@@ -95,8 +95,12 @@ internal object Av1Codec : HeifCodec {
         return HeifCodecInfo(0, 0, depth, depth, chroma)
     }
 
-    override fun inspect(configuration: ByteArray?, data: ByteArray, start: Int, end: Int): HeifCodecInfo {
-        val h = Av1Decoder.inspect(obus(configuration), data, start, end)
+    override fun inspect(configuration: ByteArray?, data: ByteArray, start: Int, end: Int): HeifCodecInfo =
+        inspect(configuration, AvifSpan(data, start, end), 0, 0xFFFF)
+
+    /** What the item data [span] says about the picture that [still] shows with the same [operatingPoint] and [layer]. */
+    fun inspect(configuration: ByteArray?, span: AvifSpan, operatingPoint: Int, layer: Int): HeifCodecInfo {
+        val h = Av1Decoder.inspect(obus(configuration), span.data, span.start, span.end, operatingPoint, layer)
         val seq = h.seq
         return HeifCodecInfo(
             h.width, h.height, seq.bitDepth, seq.bitDepth,
@@ -109,12 +113,13 @@ internal object Av1Codec : HeifCodec {
 
     /**
      * The picture that the item data [span] shows at AV1 operating point [operatingPoint] (`a1op`), of spatial
-     * layer [layer] (`lsel`), read in place.
+     * layer [layer] (`lsel`), read in place. [check] runs before each picture the data codes.
      */
-    fun still(configuration: ByteArray?, span: AvifSpan, operatingPoint: Int, layer: Int, cancel: (() -> Unit)?): HeifPlanes {
-        val decoder = Av1Decoder(operatingPoint)
+    fun still(configuration: ByteArray?, span: AvifSpan, operatingPoint: Int, layer: Int, check: HeifPictureCheck, cancel: (() -> Unit)?): HeifPlanes {
+        val decoder = Av1Decoder(operatingPoint, layer)
+        decoder.pictureCheck = { w, h -> check.beforePicture(w, h) }
         decoder.cancel = cancel
-        return planes(decoder.decodeStill(obus(configuration), span.data, layer, span.start, span.end))
+        return planes(decoder.decodeStill(obus(configuration), span.data, span.start, span.end))
     }
 
     private fun planes(pic: Av1Picture) =

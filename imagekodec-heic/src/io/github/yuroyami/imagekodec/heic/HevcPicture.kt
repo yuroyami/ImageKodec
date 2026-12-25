@@ -84,17 +84,6 @@ internal class HevcDecoder(keepOutput: Boolean = false, private val stats: IntAr
     /** Runs with each picture's coded size before the picture decodes, and may throw to refuse it. */
     var pictureCheck: ((width: Int, height: Int) -> Unit)? = null
 
-    /**
-     * Refuses a picture that the conformance window cuts to a small part, before its planes are allocated: a
-     * window takes away padding, and 500 bytes can code 2^28 pixels of which it shows 120 (#274).
-     */
-    private fun checkWindow(s: Sps) {
-        val coded = s.width.toLong() * s.height
-        if (coded > 1L shl 20 && coded / 4 > s.croppedWidth.toLong() * s.croppedHeight) {
-            hevcError("a picture of ${s.width} by ${s.height} is coded for a window of ${s.croppedWidth} by ${s.croppedHeight}")
-        }
-    }
-
     /** Decodes the NAL unit of [bytes] from [from] to [to]. [cancel] runs once per CTB row. */
     fun decodeNal(bytes: ByteArray, from: Int, to: Int, cancel: (() -> Unit)?) {
         val rbsp = unescapeNal(bytes, from, to)
@@ -107,12 +96,10 @@ internal class HevcDecoder(keepOutput: Boolean = false, private val stats: IntAr
                 if (h.firstSliceSegmentInPic) {
                     finishPicture()
                     HevcSupport.sliceReason(h)?.let { throw UnsupportedImageException(it) }
-                    val pictureOrder = buffer.beginPicture(h)
+                    val pictureOrder = buffer.beginPicture(h) { pictureCheck?.invoke(h.sps.width, h.sps.height) }
                     skipping = pictureOrder == null
                     if (pictureOrder == null) return
                     poc = pictureOrder
-                    checkWindow(h.sps)
-                    pictureCheck?.invoke(h.sps.width, h.sps.height)
                     // 8.1.3: three separate colour planes are three monochrome pictures, each decoded alone.
                     val decoders = Array(if (h.sps.separateColourPlane) 3 else 1) { k -> PictureDecoder(h.sps, h.pps, k).also { it.stats = stats } }
                     picture = decoders
@@ -148,6 +135,11 @@ internal class HevcDecoder(keepOutput: Boolean = false, private val stats: IntAr
     /** The pictures completed since the last call, in decoding order: every picture whose slices have all arrived. */
     fun finish(): List<DecodedPicture> {
         finishPicture()
+        return takeDone()
+    }
+
+    /** The pictures completed since the last call, in decoding order, without ending the one being decoded. */
+    fun takeDone(): List<DecodedPicture> {
         val out = ArrayList(done)
         done.clear()
         return out

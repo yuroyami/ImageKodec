@@ -54,10 +54,11 @@ public interface HeifCodec {
 
     /**
      * A session as [open] gives, which calls [check] before it decodes each picture, and before it
-     * shows a decoded picture again. The core opens the session of an image sequence through this
-     * method, so that it can refuse a picture larger than the first one and count the decode work.
+     * shows a decoded picture again. The core opens every session through this method, so that
+     * it can refuse a picture far larger than the item or the sequence, and count the decode work.
      *
-     * The default ignores [check]. The core then checks each picture the session returns, after its decode.
+     * The default ignores [check]. The core then checks each picture that the session of a sequence returns,
+     * after its decode.
      */
     public fun open(configuration: ByteArray?, check: HeifPictureCheck): HeifCodecSession = open(configuration)
 }

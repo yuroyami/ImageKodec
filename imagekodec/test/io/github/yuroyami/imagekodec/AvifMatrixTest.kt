@@ -27,22 +27,14 @@ class AvifMatrixTest {
         }
     }
 
-    /** A 380-byte item of 12 by 10 whose AV1 header codes 47460 by 1061 once took hundreds of megabytes to refuse (#274). */
+    /** A 380-byte item of 12 by 10 whose AV1 header codes 11865 by 3338 once took hundreds of megabytes to refuse (#274). */
     @Test
     fun aPictureFarPastItsIspeIsRefusedBeforeItDecodes() {
         val file = AvifMatrixFixtures.m14t18.copyOf()
         // The sequence header's frame_width_bits_minus_1 and frame_height_bits_minus_1.
-        file[283] = 0x3E
+        file[283] = 0x36
         val refused = assertFailsWith<ImageDecodeException> { ImageKodec.decode(file) }
-        assertTrue("is 12 by 10 and codes a picture of 47460 by 1061" in refused.message.orEmpty(), refused.message)
-
-        // An item that names a layer may show a small one, so the same file with an 'lsel' for its 'pixi' gets
-        // as far as its damaged tile.
-        val pixi = "pixi".encodeToByteArray().toList()
-        val at = (0..file.size - 4).first { file.asList().subList(it, it + 4) == pixi }
-        "lsel".encodeToByteArray().copyInto(file, at)
-        val damaged = assertFailsWith<ImageDecodeException> { ImageKodec.decode(file) }
-        assertTrue("runs past its tile group" in damaged.message.orEmpty(), damaged.message)
+        assertTrue("a coded picture of 11865 by 3338 for an item of 12 by 10" in refused.message.orEmpty(), refused.message)
     }
 
     /** [file] with its nclx box's matrix and transfer replaced. */

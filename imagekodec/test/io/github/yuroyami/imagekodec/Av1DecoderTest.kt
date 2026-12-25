@@ -317,10 +317,10 @@ class Av1DecoderTest {
         val data = c.itemData(item)
         // The frame rebuilt whole decodes, so the cut alone is what the decoder refuses below.
         val whole = shortenedFrame(data) { it }
-        assertEquals(fnv(Av1Decoder().decodeStill(config.configObus, data, 0xFFFF)), fnv(Av1Decoder().decodeStill(config.configObus, whole, 0xFFFF)))
+        assertEquals(fnv(Av1Decoder().decodeStill(config.configObus, data)), fnv(Av1Decoder().decodeStill(config.configObus, whole)))
         for (percent in listOf(99, 90, 50, 10, 1)) {
             val cut = shortenedFrame(data) { it * percent / 100 }
-            val e = assertFailsWith<ImageDecodeException>("$percent% of the frame") { Av1Decoder().decodeStill(config.configObus, cut, 0xFFFF) }
+            val e = assertFailsWith<ImageDecodeException>("$percent% of the frame") { Av1Decoder().decodeStill(config.configObus, cut) }
             assertTrue("past the end" in e.message!!, e.message)
         }
     }

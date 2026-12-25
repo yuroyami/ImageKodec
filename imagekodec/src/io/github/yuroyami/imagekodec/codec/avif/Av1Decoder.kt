@@ -28,12 +28,12 @@ internal class Av1Inspection(val seq: Av1SequenceHeader, val width: Int, val hei
  * Decodes the OBUs of AV1 data in low overhead format (specification section 7): the
  * configuration OBUs of an `av1C` box, then an AVIF item's or a sample's.
  *
- * It decodes the frames of [operatingPoint] and keeps every shown one with the spatial layer it
- * belongs to, so an AVIF item can show its last frame or the layer its `lsel` property names.
+ * It decodes the frames of [operatingPoint] and keeps the shown ones, so an AVIF item can show its last
+ * frame or that of the layer its `lsel` property names. A spatial layer over [topLayer] is not decoded: no layer at or under it refers to one, as `a1lx` lets a reader leave those bytes out.
  * Frames refresh the reference slots as the reference frame update process says, so a later
  * frame shown from a slot (`show_existing_frame`) is the one stored there.
  */
-internal class Av1Decoder(private val operatingPoint: Int = 0) {
+internal class Av1Decoder(private val operatingPoint: Int = 0, private val topLayer: Int = 0xFFFF) {
     private var seq: Av1SequenceHeader? = null
     /** The reference slots; the encoder keeps them as a decoder of its stream would (#177). */
     internal val refs = Av1RefSlots()
@@ -44,8 +44,10 @@ internal class Av1Decoder(private val operatingPoint: Int = 0) {
     private var unsupported: String? = null
     private val shown = ArrayList<Shown>()
 
-    /** A shown frame: its picture without grain, its spatial layer, and the grain to add when handed out. */
-    private class Shown(val picture: Av1Picture, val spatialId: Int, val grain: Av1FilmGrain?)
+    /** A shown frame: its picture without grain, and the grain to add when handed out. */
+    private class Shown(val picture: Av1Picture, val grain: Av1FilmGrain?)
+    /** Whether a shown frame replaces the one before it: an item of many frames would hold them all (#274). */
+    private var lastOnly = false
     private var lastSize: Pair<Int, Int>? = null
 
     /** Where a test counts the coding tools the stream used; null otherwise. */
@@ -79,6 +81,7 @@ internal class Av1Decoder(private val operatingPoint: Int = 0) {
      */
     fun decodeTemporalUnit(data: ByteArray): Av1Picture? {
         shown.clear()
+        lastOnly = true
         run(data)
         val last = shown.lastOrNull() ?: return null
         shown.clear()
@@ -87,15 +90,15 @@ internal class Av1Decoder(private val operatingPoint: Int = 0) {
 
     /**
      * The frame an AVIF item shows (AV1 Image File Format section 2.3): the last shown frame,
-     * or for [layer] other than 0xFFFF the last shown frame of that spatial layer.
+     * or for a [topLayer] other than 0xFFFF the last shown frame of that spatial layer.
      */
-    fun decodeStill(config: ByteArray?, data: ByteArray, layer: Int, start: Int = 0, end: Int = data.size): Av1Picture {
+    fun decodeStill(config: ByteArray?, data: ByteArray, start: Int = 0, end: Int = data.size): Av1Picture {
         if (config != null && config.isNotEmpty()) configure(config)
+        lastOnly = true
         run(data, start, end)
-        val frames = if (layer == 0xFFFF) shown else shown.filter { it.spatialId == layer }
         return handOut(
-            frames.lastOrNull()
-                ?: throw ImageDecodeException(if (layer == 0xFFFF) "AV1: the data holds no shown frame" else "AV1: no frame of spatial layer $layer is shown"),
+            shown.lastOrNull()
+                ?: throw ImageDecodeException(if (topLayer == 0xFFFF) "AV1: the data holds no shown frame" else "AV1: no frame of spatial layer $topLayer is shown"),
             keep = false,
         )
     }
@@ -152,6 +155,7 @@ internal class Av1Decoder(private val operatingPoint: Int = 0) {
         if (size > limit - payload) throw ImageDecodeException("AV1: OBU of $size bytes runs past the data")
         val end = payload + size.toInt()
         val s = seq
+        if (spatialId > topLayer && type != OBU_SEQUENCE_HEADER) return end
         if (s != null && type != OBU_SEQUENCE_HEADER && type != OBU_TEMPORAL_DELIMITER && extension) {
             val idc = s.operatingPointIdc[operatingPoint.coerceIn(0, s.operatingPointIdc.size - 1)]
             if (idc != 0) {
@@ -389,7 +393,11 @@ internal class Av1Decoder(private val operatingPoint: Int = 0) {
     /** The output process, with the film grain parameters kept for when the picture is handed out. */
     private fun output(fh: Av1FrameHeader, picture: Av1Picture) {
         val grain = if (picture.seq.filmGrainParamsPresent && fh.filmGrain.applyGrain) Av1FilmGrain().also { it.copyFrom(fh.filmGrain) } else null
-        shown += Shown(picture, frameSpatialId, grain)
+        if (lastOnly) {
+            if (topLayer != 0xFFFF && frameSpatialId != topLayer) return
+            shown.clear()
+        }
+        shown += Shown(picture, grain)
     }
 
     companion object {
@@ -408,8 +416,8 @@ internal class Av1Decoder(private val operatingPoint: Int = 0) {
          * The sequence header of [config] and [data], from [start] to [end], and what their frame headers need, without
          * decoding a tile: the size of the last frame, and why a frame cannot be decoded.
          */
-        fun inspect(config: ByteArray?, data: ByteArray, start: Int, end: Int): Av1Inspection {
-            val d = Av1Decoder()
+        fun inspect(config: ByteArray?, data: ByteArray, start: Int, end: Int, operatingPoint: Int = 0, topLayer: Int = 0xFFFF): Av1Inspection {
+            val d = Av1Decoder(operatingPoint, topLayer)
             d.headersOnly = true
             if (config != null && config.isNotEmpty()) d.configure(config)
             d.run(data, start, end)

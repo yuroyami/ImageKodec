@@ -71,9 +71,10 @@ internal class PictureBuffer(private val keepOutput: Boolean) {
      * The work before the picture whose first slice segment header is [h] is decoded: whether it is a
      * RASL picture to drop, then its picture order count, its reference picture set with the pictures
      * the set lacks, and the output and removal of C.5.2.2. Returns the picture order count, or null
-     * for a picture that is not decoded.
+     * for a picture that is not decoded. [check] runs for a picture that is, before anything of its size
+     * is allocated: the pictures that stand in for those it lacks come first.
      */
-    fun beginPicture(h: SliceHeader): Int? {
+    fun beginPicture(h: SliceHeader, check: () -> Unit = {}): Int? {
         val sps = h.sps
         val type = h.nalType
         val irap = h.isIrap
@@ -82,6 +83,7 @@ internal class PictureBuffer(private val keepOutput: Boolean) {
         if (irap) irapNoRaslOutput = noRaslOutput
         // 8.3.3, NOTE: the RASL pictures of an IRAP picture with NoRaslOutputFlag 1 are not decoded.
         if ((type == NalType.RASL_N || type == NalType.RASL_R) && irapNoRaslOutput) return null
+        check()
         startOfSequence = false
         val poc = pictureOrderCount(h, irap && noRaslOutput)
         referencePictureSet(h, poc, irap && noRaslOutput)

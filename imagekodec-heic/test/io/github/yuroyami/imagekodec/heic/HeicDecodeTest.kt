@@ -64,10 +64,18 @@ class HeicDecodeTest {
     fun aPictureFarPastItsWindowIsRefusedBeforeItDecodes() {
         ImageKodecHeic.install()
         val refused = assertFailsWith<ImageDecodeException> { ImageKodec.decode(HeicCropVector.coded16384) }
-        assertTrue("a picture of 16384 by 16384 is coded for a window of 12 by 10" in refused.message.orEmpty(), refused.message)
+        assertTrue("a coded picture of 16384 by 16384 for an item of 12 by 10" in refused.message.orEmpty(), refused.message)
         // 2^20 pixels stay allowed, so this one gets as far as its slice, which stops early.
         val short = assertFailsWith<ImageDecodeException> { ImageKodec.decode(HeicCropVector.coded1024) }
-        assertTrue("is coded for a window" !in short.message.orEmpty(), short.message)
+        assertTrue("for an item of" !in short.message.orEmpty(), short.message)
+    }
+
+    /** The codec's header names the first picture of an item, and its data may code more (#274). */
+    @Test
+    fun aLargerPictureAfterTheFirstIsRefusedBeforeItDecodes() {
+        ImageKodecHeic.install()
+        val refused = assertFailsWith<ImageDecodeException> { ImageKodec.decode(HeicCropVector.smallThenLarge) }
+        assertTrue("a coded picture of 16384 by 16384 for an item of 64 by 64" in refused.message.orEmpty(), refused.message)
     }
 
     private companion object {

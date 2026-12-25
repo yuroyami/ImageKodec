@@ -150,20 +150,26 @@ internal class HevcSession(private val config: HevcConfig?, check: HeifPictureCh
         config?.nalUnits?.forEach { decoder.decodeNal(it, 0, it.size, null) }
     }
 
-    private fun decodeNals(sample: ByteArray, cancellationCheck: (() -> Unit)?): List<DecodedPicture> {
-        cancellationCheck?.invoke()
-        for (range in splitSample(sample, config?.lengthSize ?: 4)) decoder.decodeNal(sample, range.first, range.last + 1, cancellationCheck)
-        return decoder.finish()
-    }
-
     override fun decode(sample: ByteArray, cancellationCheck: (() -> Unit)?): HeifPlanes? {
-        val decoded = decodeNals(sample, cancellationCheck)
-        decoder.takeOutput()
-        return decoded.lastOrNull()?.toHeifPlanes()
+        cancellationCheck?.invoke()
+        var last: DecodedPicture? = null
+        // Only the last picture is shown, so an item of many holds no more of them than the decoded picture buffer (#274).
+        fun keepLast(decoded: List<DecodedPicture>) {
+            decoded.lastOrNull()?.let { last = it }
+            decoder.takeOutput()
+        }
+        for (range in splitSample(sample, config?.lengthSize ?: 4)) {
+            decoder.decodeNal(sample, range.first, range.last + 1, cancellationCheck)
+            keepLast(decoder.takeDone())
+        }
+        keepLast(decoder.finish())
+        return last?.toHeifPlanes()
     }
 
     override fun decodeInOutputOrder(sample: ByteArray, cancellationCheck: (() -> Unit)?): List<HeifPlanes> {
-        decodeNals(sample, cancellationCheck)
+        cancellationCheck?.invoke()
+        for (range in splitSample(sample, config?.lengthSize ?: 4)) decoder.decodeNal(sample, range.first, range.last + 1, cancellationCheck)
+        decoder.finish()
         return decoder.takeOutput().map { it.toHeifPlanes() }
     }
 
