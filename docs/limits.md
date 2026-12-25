@@ -14,8 +14,8 @@ ImageKodec does not do, and the bounds it puts on hostile input.
   so this saves memory, not time. An alpha image that is one coded item, not a grid, decodes whole
   beside the rows. A grid whose alpha is neither one coded item nor a grid of the same layout, and
   any other HEIF image, decodes in full first (#151).
-- `decode` keeps only the high byte of a 16-bit sample, because `KiteBitmap` holds 8 bits a
-  channel. `decode16` keeps the whole sample for PNG, TIFF, JPEG 2000, JPEG XL, JPEG XR and 12-bit or
+- `KiteBitmap` holds 8 bits a channel, so `decode` narrows a deeper sample: AVIF and HEIC round it to
+  the nearest 8-bit level, and a 16-bit sample of another format keeps only its high byte. `decode16` keeps the whole sample for PNG, TIFF, JPEG 2000, JPEG XL, JPEG XR and 12-bit or
   lossless JPEG, a TIFF sample of another depth or a floating-point one at 16 bits, and it converts
   AVIF and HEIC at 16 bits. Other formats come through it at 8 bits, widened. A JPEG 2000 sample that converts to RGB stays inside the 8-bit level that
   `decode` rounds it to, so that `toBitmap` gives what `decode` gives: a sample of more than 8 bits
