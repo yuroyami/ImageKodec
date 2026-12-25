@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import kotlin.jvm.JvmSynthetic
+
 /**
  * How [ImageKodec.encodeCcitt] writes fax data. The parameters are the ones PDF's `CCITTFaxDecode`
  * filter and [io.github.yuroyami.imagekodec.codec.CcittFax.decode] take, with PDF's defaults except
@@ -18,11 +20,11 @@ package io.github.yuroyami.imagekodec
  *   count knows where the page ends.
  */
 public class CcittEncodeOptions private constructor(builder: Builder) {
-    public val k: Int = builder.k
-    public val encodedByteAlign: Boolean = builder.encodedByteAlign
-    public val blackIs1: Boolean = builder.blackIs1
-    public val endOfLine: Boolean = builder.endOfLine
-    public val endOfBlock: Boolean = builder.endOfBlock
+    public val k: Int = builder._k
+    public val encodedByteAlign: Boolean = builder._encodedByteAlign
+    public val blackIs1: Boolean = builder._blackIs1
+    public val endOfLine: Boolean = builder._endOfLine
+    public val endOfBlock: Boolean = builder._endOfBlock
 
     init {
         require(k >= 0 || !endOfLine) { "CCITT: Group 4 (k < 0) has no EOL, so endOfLine must be false" }
@@ -34,8 +36,8 @@ public class CcittEncodeOptions private constructor(builder: Builder) {
     /**
      * What [configure] sets, and the default for the rest: `CcittEncodeOptions { k = 4 }`.
      *
-     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
-     * `k = k` sets nothing there: write `this@Page.k` for the property of a class `Page`.
+     * The [Builder] is write-only, so to the right of `=` a name is never one of its own. To the left, a
+     * local `var k` in front of the braces is set instead of the builder's: write `this.k` there.
      *
      * @throws IllegalArgumentException if [k] is negative and [endOfLine] is set
      */
@@ -65,13 +67,41 @@ public class CcittEncodeOptions private constructor(builder: Builder) {
         "CcittEncodeOptions(k=$k, encodedByteAlign=$encodedByteAlign, blackIs1=$blackIs1, " +
             "endOfLine=$endOfLine, endOfBlock=$endOfBlock)"
 
-    /** The values for [CcittEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    /**
+     * The values for [CcittEncodeOptions], which says what they mean. Each is at its default until it is set.
+     * They can be set but not read. In Swift a read compiles and stops the app, so keep a value
+     * you need in a variable of your own.
+     */
     public class Builder {
-        public var k: Int = -1
-        public var encodedByteAlign: Boolean = false
-        public var blackIs1: Boolean = false
-        public var endOfLine: Boolean = false
-        public var endOfBlock: Boolean = true
+        @get:JvmSynthetic internal var _k: Int = -1
+            private set
+        public var k: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _k
+            set(value) { _k = value }
+
+        @get:JvmSynthetic internal var _encodedByteAlign: Boolean = false
+            private set
+        public var encodedByteAlign: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _encodedByteAlign
+            set(value) { _encodedByteAlign = value }
+
+        @get:JvmSynthetic internal var _blackIs1: Boolean = false
+            private set
+        public var blackIs1: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _blackIs1
+            set(value) { _blackIs1 = value }
+
+        @get:JvmSynthetic internal var _endOfLine: Boolean = false
+            private set
+        public var endOfLine: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _endOfLine
+            set(value) { _endOfLine = value }
+
+        @get:JvmSynthetic internal var _endOfBlock: Boolean = true
+            private set
+        public var endOfBlock: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _endOfBlock
+            set(value) { _endOfBlock = value }
 
         /**
          * The [CcittEncodeOptions] with these values.
@@ -99,10 +129,10 @@ public class CcittEncodeOptions private constructor(builder: Builder) {
  *   `JBIG2Decode` filter takes, which has none of them and needs no global stream.
  */
 public class Jbig2EncodeOptions private constructor(builder: Builder) {
-    public val template: Int = builder.template
-    public val typicalPrediction: Boolean = builder.typicalPrediction
-    public val mmr: Boolean = builder.mmr
-    public val standalone: Boolean = builder.standalone
+    public val template: Int = builder._template
+    public val typicalPrediction: Boolean = builder._typicalPrediction
+    public val mmr: Boolean = builder._mmr
+    public val standalone: Boolean = builder._standalone
 
     init {
         require(template in 0..3) { "JBIG2: template $template is outside 0 to 3" }
@@ -114,8 +144,8 @@ public class Jbig2EncodeOptions private constructor(builder: Builder) {
     /**
      * What [configure] sets, and the default for the rest: `Jbig2EncodeOptions { mmr = true }`.
      *
-     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
-     * `mmr = mmr` sets nothing there: write `this@Page.mmr` for the property of a class `Page`.
+     * The [Builder] is write-only, so to the right of `=` a name is never one of its own. To the left, a
+     * local `var mmr` in front of the braces is set instead of the builder's: write `this.mmr` there.
      *
      * @throws IllegalArgumentException if [template] is outside 0 to 3
      */
@@ -142,12 +172,35 @@ public class Jbig2EncodeOptions private constructor(builder: Builder) {
     override fun toString(): String =
         "Jbig2EncodeOptions(template=$template, typicalPrediction=$typicalPrediction, mmr=$mmr, standalone=$standalone)"
 
-    /** The values for [Jbig2EncodeOptions], which says what they mean. Each is at its default until it is set. */
+    /**
+     * The values for [Jbig2EncodeOptions], which says what they mean. Each is at its default until it is set.
+     * They can be set but not read. In Swift a read compiles and stops the app, so keep a value
+     * you need in a variable of your own.
+     */
     public class Builder {
-        public var template: Int = 0
-        public var typicalPrediction: Boolean = true
-        public var mmr: Boolean = false
-        public var standalone: Boolean = false
+        @get:JvmSynthetic internal var _template: Int = 0
+            private set
+        public var template: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _template
+            set(value) { _template = value }
+
+        @get:JvmSynthetic internal var _typicalPrediction: Boolean = true
+            private set
+        public var typicalPrediction: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _typicalPrediction
+            set(value) { _typicalPrediction = value }
+
+        @get:JvmSynthetic internal var _mmr: Boolean = false
+            private set
+        public var mmr: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _mmr
+            set(value) { _mmr = value }
+
+        @get:JvmSynthetic internal var _standalone: Boolean = false
+            private set
+        public var standalone: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _standalone
+            set(value) { _standalone = value }
 
         /**
          * The [Jbig2EncodeOptions] with these values.

@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import kotlin.jvm.JvmSynthetic
+
 /**
  * The order in which a JPEG 2000 codestream lays out its packets (T.800 B.12.1): by quality
  * layer, resolution, component and precinct, in the order of the letters. [LRCP] gives a file
@@ -82,29 +84,29 @@ public enum class Jp2Progression {
  *   has, stay off; [verticalCausal] still applies.
  */
 public class Jp2EncodeOptions private constructor(builder: Builder) {
-    public val quality: Int = builder.quality
-    public val lossless: Boolean = builder.lossless
+    public val quality: Int = builder._quality
+    public val lossless: Boolean = builder._lossless
     // A copy of the list given, so the options stay as they were checked.
-    public val ratios: List<Double> = builder.ratios.toList()
-    public val layers: Int = builder.layers
-    public val codestreamOnly: Boolean = builder.codestreamOnly
-    public val tileWidth: Int = builder.tileWidth
-    public val tileHeight: Int = builder.tileHeight
-    public val levels: Int = builder.levels
-    public val codeBlockWidth: Int = builder.codeBlockWidth
-    public val codeBlockHeight: Int = builder.codeBlockHeight
-    public val precinctSize: Int = builder.precinctSize
-    public val progression: Jp2Progression = builder.progression
-    public val effort: Int = builder.effort
-    public val bypass: Boolean = builder.bypass
-    public val resetContexts: Boolean = builder.resetContexts
-    public val terminateEachPass: Boolean = builder.terminateEachPass
-    public val verticalCausal: Boolean = builder.verticalCausal
-    public val segmentationSymbols: Boolean = builder.segmentationSymbols
-    public val sopMarkers: Boolean = builder.sopMarkers
-    public val ephMarkers: Boolean = builder.ephMarkers
-    public val bitsPerSample: Int = builder.bitsPerSample
-    public val highThroughput: Boolean = builder.highThroughput
+    public val ratios: List<Double> = builder._ratios.toList()
+    public val layers: Int = builder._layers
+    public val codestreamOnly: Boolean = builder._codestreamOnly
+    public val tileWidth: Int = builder._tileWidth
+    public val tileHeight: Int = builder._tileHeight
+    public val levels: Int = builder._levels
+    public val codeBlockWidth: Int = builder._codeBlockWidth
+    public val codeBlockHeight: Int = builder._codeBlockHeight
+    public val precinctSize: Int = builder._precinctSize
+    public val progression: Jp2Progression = builder._progression
+    public val effort: Int = builder._effort
+    public val bypass: Boolean = builder._bypass
+    public val resetContexts: Boolean = builder._resetContexts
+    public val terminateEachPass: Boolean = builder._terminateEachPass
+    public val verticalCausal: Boolean = builder._verticalCausal
+    public val segmentationSymbols: Boolean = builder._segmentationSymbols
+    public val sopMarkers: Boolean = builder._sopMarkers
+    public val ephMarkers: Boolean = builder._ephMarkers
+    public val bitsPerSample: Int = builder._bitsPerSample
+    public val highThroughput: Boolean = builder._highThroughput
 
     init {
         require(quality in 0..100) { "quality must be 0 to 100, was $quality" }
@@ -149,8 +151,8 @@ public class Jp2EncodeOptions private constructor(builder: Builder) {
     /**
      * What [configure] sets, and the default for the rest: `Jp2EncodeOptions { quality = 80 }`.
      *
-     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
-     * `quality = quality` sets nothing there: write `this@Page.quality` for the property of a class `Page`.
+     * The [Builder] is write-only, so to the right of `=` a name is never one of its own. To the left, a
+     * local `var quality` in front of the braces is set instead of the builder's: write `this.quality` there.
      *
      * @throws IllegalArgumentException if a parameter is out of the range given here, [ratios] and a
      *   [layers] other than 1 disagree on the number of layers, or [highThroughput] meets more than one
@@ -227,30 +229,143 @@ public class Jp2EncodeOptions private constructor(builder: Builder) {
             "verticalCausal=$verticalCausal, segmentationSymbols=$segmentationSymbols, sopMarkers=$sopMarkers, ephMarkers=$ephMarkers, " +
             "bitsPerSample=$bitsPerSample, highThroughput=$highThroughput)"
 
-    /** The values for [Jp2EncodeOptions], which says what they mean. Each is at its default until it is set. */
+    /**
+     * The values for [Jp2EncodeOptions], which says what they mean. Each is at its default until it is set.
+     * They can be set but not read. In Swift a read compiles and stops the app, so keep a value
+     * you need in a variable of your own.
+     */
     public class Builder {
-        public var quality: Int = 75
-        public var lossless: Boolean = false
-        public var ratios: List<Double> = emptyList()
-        public var layers: Int = 1
-        public var codestreamOnly: Boolean = false
-        public var tileWidth: Int = 0
-        public var tileHeight: Int = 0
-        public var levels: Int = 5
-        public var codeBlockWidth: Int = 64
-        public var codeBlockHeight: Int = 64
-        public var precinctSize: Int = 0
-        public var progression: Jp2Progression = Jp2Progression.LRCP
-        public var effort: Int = 2
-        public var bypass: Boolean = false
-        public var resetContexts: Boolean = false
-        public var terminateEachPass: Boolean = false
-        public var verticalCausal: Boolean = false
-        public var segmentationSymbols: Boolean = false
-        public var sopMarkers: Boolean = false
-        public var ephMarkers: Boolean = false
-        public var bitsPerSample: Int = 0
-        public var highThroughput: Boolean = false
+        @get:JvmSynthetic internal var _quality: Int = 75
+            private set
+        public var quality: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _quality
+            set(value) { _quality = value }
+
+        @get:JvmSynthetic internal var _lossless: Boolean = false
+            private set
+        public var lossless: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _lossless
+            set(value) { _lossless = value }
+
+        @get:JvmSynthetic internal var _ratios: List<Double> = emptyList()
+            private set
+        public var ratios: List<Double>
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _ratios
+            set(value) { _ratios = value }
+
+        @get:JvmSynthetic internal var _layers: Int = 1
+            private set
+        public var layers: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _layers
+            set(value) { _layers = value }
+
+        @get:JvmSynthetic internal var _codestreamOnly: Boolean = false
+            private set
+        public var codestreamOnly: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _codestreamOnly
+            set(value) { _codestreamOnly = value }
+
+        @get:JvmSynthetic internal var _tileWidth: Int = 0
+            private set
+        public var tileWidth: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _tileWidth
+            set(value) { _tileWidth = value }
+
+        @get:JvmSynthetic internal var _tileHeight: Int = 0
+            private set
+        public var tileHeight: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _tileHeight
+            set(value) { _tileHeight = value }
+
+        @get:JvmSynthetic internal var _levels: Int = 5
+            private set
+        public var levels: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _levels
+            set(value) { _levels = value }
+
+        @get:JvmSynthetic internal var _codeBlockWidth: Int = 64
+            private set
+        public var codeBlockWidth: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _codeBlockWidth
+            set(value) { _codeBlockWidth = value }
+
+        @get:JvmSynthetic internal var _codeBlockHeight: Int = 64
+            private set
+        public var codeBlockHeight: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _codeBlockHeight
+            set(value) { _codeBlockHeight = value }
+
+        @get:JvmSynthetic internal var _precinctSize: Int = 0
+            private set
+        public var precinctSize: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _precinctSize
+            set(value) { _precinctSize = value }
+
+        @get:JvmSynthetic internal var _progression: Jp2Progression = Jp2Progression.LRCP
+            private set
+        public var progression: Jp2Progression
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _progression
+            set(value) { _progression = value }
+
+        @get:JvmSynthetic internal var _effort: Int = 2
+            private set
+        public var effort: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _effort
+            set(value) { _effort = value }
+
+        @get:JvmSynthetic internal var _bypass: Boolean = false
+            private set
+        public var bypass: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _bypass
+            set(value) { _bypass = value }
+
+        @get:JvmSynthetic internal var _resetContexts: Boolean = false
+            private set
+        public var resetContexts: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _resetContexts
+            set(value) { _resetContexts = value }
+
+        @get:JvmSynthetic internal var _terminateEachPass: Boolean = false
+            private set
+        public var terminateEachPass: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _terminateEachPass
+            set(value) { _terminateEachPass = value }
+
+        @get:JvmSynthetic internal var _verticalCausal: Boolean = false
+            private set
+        public var verticalCausal: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _verticalCausal
+            set(value) { _verticalCausal = value }
+
+        @get:JvmSynthetic internal var _segmentationSymbols: Boolean = false
+            private set
+        public var segmentationSymbols: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _segmentationSymbols
+            set(value) { _segmentationSymbols = value }
+
+        @get:JvmSynthetic internal var _sopMarkers: Boolean = false
+            private set
+        public var sopMarkers: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _sopMarkers
+            set(value) { _sopMarkers = value }
+
+        @get:JvmSynthetic internal var _ephMarkers: Boolean = false
+            private set
+        public var ephMarkers: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _ephMarkers
+            set(value) { _ephMarkers = value }
+
+        @get:JvmSynthetic internal var _bitsPerSample: Int = 0
+            private set
+        public var bitsPerSample: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _bitsPerSample
+            set(value) { _bitsPerSample = value }
+
+        @get:JvmSynthetic internal var _highThroughput: Boolean = false
+            private set
+        public var highThroughput: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _highThroughput
+            set(value) { _highThroughput = value }
 
         /**
          * The [Jp2EncodeOptions] with these values.

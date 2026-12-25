@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import kotlin.jvm.JvmSynthetic
+
 /**
  * How the chroma of a HEIF picture is stored: at half the luma's width and height ([Yuv420]), at half
  * its width ([Yuv422]), or at full size ([Yuv444]). A gray picture stores no chroma at all, whatever
@@ -68,15 +70,15 @@ public enum class HeifChroma {
  *   every later one from those before it, which is smallest. Still pictures ignore it.
  */
 public class HeifEncodeOptions private constructor(builder: Builder) {
-    public val quality: Int = builder.quality
-    public val lossless: Boolean = builder.lossless
-    public val chroma: HeifChroma = builder.chroma
-    public val bitDepth: Int? = builder.bitDepth
-    public val effort: Int = builder.effort
-    public val tileSize: Int? = builder.tileSize
-    public val thumbnailSize: Int? = builder.thumbnailSize
-    public val orientation: Orientation = builder.orientation
-    public val keyFrameInterval: Int = builder.keyFrameInterval
+    public val quality: Int = builder._quality
+    public val lossless: Boolean = builder._lossless
+    public val chroma: HeifChroma = builder._chroma
+    public val bitDepth: Int? = builder._bitDepth
+    public val effort: Int = builder._effort
+    public val tileSize: Int? = builder._tileSize
+    public val thumbnailSize: Int? = builder._thumbnailSize
+    public val orientation: Orientation = builder._orientation
+    public val keyFrameInterval: Int = builder._keyFrameInterval
 
     init {
         require(quality in 0..100) { "HEIF quality $quality is not in 0..100" }
@@ -93,8 +95,8 @@ public class HeifEncodeOptions private constructor(builder: Builder) {
     /**
      * What [configure] sets, and the default for the rest: `HeifEncodeOptions { quality = 80 }`.
      *
-     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
-     * `quality = quality` sets nothing there: write `this@Page.quality` for the property of a class `Page`.
+     * The [Builder] is write-only, so to the right of `=` a name is never one of its own. To the left, a
+     * local `var quality` in front of the braces is set instead of the builder's: write `this.quality` there.
      *
      * @throws IllegalArgumentException when a value is out of its range
      */
@@ -132,17 +134,65 @@ public class HeifEncodeOptions private constructor(builder: Builder) {
         "HeifEncodeOptions(quality=$quality, lossless=$lossless, chroma=$chroma, bitDepth=$bitDepth, effort=$effort, " +
             "tileSize=$tileSize, thumbnailSize=$thumbnailSize, orientation=$orientation, keyFrameInterval=$keyFrameInterval)"
 
-    /** The values for [HeifEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    /**
+     * The values for [HeifEncodeOptions], which says what they mean. Each is at its default until it is set.
+     * They can be set but not read. In Swift a read compiles and stops the app, so keep a value
+     * you need in a variable of your own.
+     */
     public class Builder {
-        public var quality: Int = 50
-        public var lossless: Boolean = false
-        public var chroma: HeifChroma = HeifChroma.Yuv420
-        public var bitDepth: Int? = null
-        public var effort: Int = 2
-        public var tileSize: Int? = 0
-        public var thumbnailSize: Int? = null
-        public var orientation: Orientation = Orientation.Normal
-        public var keyFrameInterval: Int = 0
+        @get:JvmSynthetic internal var _quality: Int = 50
+            private set
+        public var quality: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _quality
+            set(value) { _quality = value }
+
+        @get:JvmSynthetic internal var _lossless: Boolean = false
+            private set
+        public var lossless: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _lossless
+            set(value) { _lossless = value }
+
+        @get:JvmSynthetic internal var _chroma: HeifChroma = HeifChroma.Yuv420
+            private set
+        public var chroma: HeifChroma
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _chroma
+            set(value) { _chroma = value }
+
+        @get:JvmSynthetic internal var _bitDepth: Int? = null
+            private set
+        public var bitDepth: Int?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _bitDepth
+            set(value) { _bitDepth = value }
+
+        @get:JvmSynthetic internal var _effort: Int = 2
+            private set
+        public var effort: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _effort
+            set(value) { _effort = value }
+
+        @get:JvmSynthetic internal var _tileSize: Int? = 0
+            private set
+        public var tileSize: Int?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _tileSize
+            set(value) { _tileSize = value }
+
+        @get:JvmSynthetic internal var _thumbnailSize: Int? = null
+            private set
+        public var thumbnailSize: Int?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _thumbnailSize
+            set(value) { _thumbnailSize = value }
+
+        @get:JvmSynthetic internal var _orientation: Orientation = Orientation.Normal
+            private set
+        public var orientation: Orientation
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _orientation
+            set(value) { _orientation = value }
+
+        @get:JvmSynthetic internal var _keyFrameInterval: Int = 0
+            private set
+        public var keyFrameInterval: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _keyFrameInterval
+            set(value) { _keyFrameInterval = value }
 
         /**
          * The [HeifEncodeOptions] with these values.

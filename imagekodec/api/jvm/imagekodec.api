@@ -20,8 +20,8 @@ public final class io/github/yuroyami/imagekodec/BmpEncodeOptions {
 public final class io/github/yuroyami/imagekodec/BmpEncodeOptions$Builder {
 	public fun <init> ()V
 	public final fun build ()Lio/github/yuroyami/imagekodec/BmpEncodeOptions;
-	public final fun getBitsPerPixel ()Ljava/lang/Integer;
-	public final fun getRle ()Z
+	public final synthetic fun getBitsPerPixel ()Ljava/lang/Integer;
+	public final synthetic fun getRle ()Z
 	public final fun setBitsPerPixel (Ljava/lang/Integer;)V
 	public final fun setRle (Z)V
 }
@@ -42,11 +42,11 @@ public final class io/github/yuroyami/imagekodec/CcittEncodeOptions {
 public final class io/github/yuroyami/imagekodec/CcittEncodeOptions$Builder {
 	public fun <init> ()V
 	public final fun build ()Lio/github/yuroyami/imagekodec/CcittEncodeOptions;
-	public final fun getBlackIs1 ()Z
-	public final fun getEncodedByteAlign ()Z
-	public final fun getEndOfBlock ()Z
-	public final fun getEndOfLine ()Z
-	public final fun getK ()I
+	public final synthetic fun getBlackIs1 ()Z
+	public final synthetic fun getEncodedByteAlign ()Z
+	public final synthetic fun getEndOfBlock ()Z
+	public final synthetic fun getEndOfLine ()Z
+	public final synthetic fun getK ()I
 	public final fun setBlackIs1 (Z)V
 	public final fun setEncodedByteAlign (Z)V
 	public final fun setEndOfBlock (Z)V
@@ -75,14 +75,14 @@ public final class io/github/yuroyami/imagekodec/ColorProfile {
 public final class io/github/yuroyami/imagekodec/ColorProfile$Builder {
 	public fun <init> ()V
 	public final fun build ()Lio/github/yuroyami/imagekodec/ColorProfile;
-	public final fun getChromaticities ()[I
-	public final fun getCicp ()[I
-	public final fun getContentLight ()[I
-	public final fun getGamma ()Ljava/lang/Integer;
-	public final fun getIcc ()[B
-	public final fun getIccName ()Ljava/lang/String;
-	public final fun getMasteringDisplay ()[I
-	public final fun getSrgbIntent ()Ljava/lang/Integer;
+	public final synthetic fun getChromaticities ()[I
+	public final synthetic fun getCicp ()[I
+	public final synthetic fun getContentLight ()[I
+	public final synthetic fun getGamma ()Ljava/lang/Integer;
+	public final synthetic fun getIcc ()[B
+	public final synthetic fun getIccName ()Ljava/lang/String;
+	public final synthetic fun getMasteringDisplay ()[I
+	public final synthetic fun getSrgbIntent ()Ljava/lang/Integer;
 	public final fun setChromaticities ([I)V
 	public final fun setCicp ([I)V
 	public final fun setContentLight ([I)V
@@ -227,15 +227,15 @@ public final class io/github/yuroyami/imagekodec/HeifEncodeOptions {
 public final class io/github/yuroyami/imagekodec/HeifEncodeOptions$Builder {
 	public fun <init> ()V
 	public final fun build ()Lio/github/yuroyami/imagekodec/HeifEncodeOptions;
-	public final fun getBitDepth ()Ljava/lang/Integer;
-	public final fun getChroma ()Lio/github/yuroyami/imagekodec/HeifChroma;
-	public final fun getEffort ()I
-	public final fun getKeyFrameInterval ()I
-	public final fun getLossless ()Z
-	public final fun getOrientation ()Lio/github/yuroyami/imagekodec/Orientation;
-	public final fun getQuality ()I
-	public final fun getThumbnailSize ()Ljava/lang/Integer;
-	public final fun getTileSize ()Ljava/lang/Integer;
+	public final synthetic fun getBitDepth ()Ljava/lang/Integer;
+	public final synthetic fun getChroma ()Lio/github/yuroyami/imagekodec/HeifChroma;
+	public final synthetic fun getEffort ()I
+	public final synthetic fun getKeyFrameInterval ()I
+	public final synthetic fun getLossless ()Z
+	public final synthetic fun getOrientation ()Lio/github/yuroyami/imagekodec/Orientation;
+	public final synthetic fun getQuality ()I
+	public final synthetic fun getThumbnailSize ()Ljava/lang/Integer;
+	public final synthetic fun getTileSize ()Ljava/lang/Integer;
 	public final fun setBitDepth (Ljava/lang/Integer;)V
 	public final fun setChroma (Lio/github/yuroyami/imagekodec/HeifChroma;)V
 	public final fun setEffort (I)V
@@ -542,10 +542,10 @@ public final class io/github/yuroyami/imagekodec/ImageMetadata {
 public final class io/github/yuroyami/imagekodec/ImageMetadata$Builder {
 	public fun <init> ()V
 	public final fun build ()Lio/github/yuroyami/imagekodec/ImageMetadata;
-	public final fun getExif ()[B
-	public final fun getGainMap ()Lio/github/yuroyami/imagekodec/GainMap;
-	public final fun getIcc ()[B
-	public final fun getXmp ()Ljava/lang/String;
+	public final synthetic fun getExif ()[B
+	public final synthetic fun getGainMap ()Lio/github/yuroyami/imagekodec/GainMap;
+	public final synthetic fun getIcc ()[B
+	public final synthetic fun getXmp ()Ljava/lang/String;
 	public final fun setExif ([B)V
 	public final fun setGainMap (Lio/github/yuroyami/imagekodec/GainMap;)V
 	public final fun setIcc ([B)V
@@ -572,10 +572,10 @@ public final class io/github/yuroyami/imagekodec/Jbig2EncodeOptions {
 public final class io/github/yuroyami/imagekodec/Jbig2EncodeOptions$Builder {
 	public fun <init> ()V
 	public final fun build ()Lio/github/yuroyami/imagekodec/Jbig2EncodeOptions;
-	public final fun getMmr ()Z
-	public final fun getStandalone ()Z
-	public final fun getTemplate ()I
-	public final fun getTypicalPrediction ()Z
+	public final synthetic fun getMmr ()Z
+	public final synthetic fun getStandalone ()Z
+	public final synthetic fun getTemplate ()I
+	public final synthetic fun getTypicalPrediction ()Z
 	public final fun setMmr (Z)V
 	public final fun setStandalone (Z)V
 	public final fun setTemplate (I)V
@@ -615,28 +615,28 @@ public final class io/github/yuroyami/imagekodec/Jp2EncodeOptions {
 public final class io/github/yuroyami/imagekodec/Jp2EncodeOptions$Builder {
 	public fun <init> ()V
 	public final fun build ()Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;
-	public final fun getBitsPerSample ()I
-	public final fun getBypass ()Z
-	public final fun getCodeBlockHeight ()I
-	public final fun getCodeBlockWidth ()I
-	public final fun getCodestreamOnly ()Z
-	public final fun getEffort ()I
-	public final fun getEphMarkers ()Z
-	public final fun getHighThroughput ()Z
-	public final fun getLayers ()I
-	public final fun getLevels ()I
-	public final fun getLossless ()Z
-	public final fun getPrecinctSize ()I
-	public final fun getProgression ()Lio/github/yuroyami/imagekodec/Jp2Progression;
-	public final fun getQuality ()I
-	public final fun getRatios ()Ljava/util/List;
-	public final fun getResetContexts ()Z
-	public final fun getSegmentationSymbols ()Z
-	public final fun getSopMarkers ()Z
-	public final fun getTerminateEachPass ()Z
-	public final fun getTileHeight ()I
-	public final fun getTileWidth ()I
-	public final fun getVerticalCausal ()Z
+	public final synthetic fun getBitsPerSample ()I
+	public final synthetic fun getBypass ()Z
+	public final synthetic fun getCodeBlockHeight ()I
+	public final synthetic fun getCodeBlockWidth ()I
+	public final synthetic fun getCodestreamOnly ()Z
+	public final synthetic fun getEffort ()I
+	public final synthetic fun getEphMarkers ()Z
+	public final synthetic fun getHighThroughput ()Z
+	public final synthetic fun getLayers ()I
+	public final synthetic fun getLevels ()I
+	public final synthetic fun getLossless ()Z
+	public final synthetic fun getPrecinctSize ()I
+	public final synthetic fun getProgression ()Lio/github/yuroyami/imagekodec/Jp2Progression;
+	public final synthetic fun getQuality ()I
+	public final synthetic fun getRatios ()Ljava/util/List;
+	public final synthetic fun getResetContexts ()Z
+	public final synthetic fun getSegmentationSymbols ()Z
+	public final synthetic fun getSopMarkers ()Z
+	public final synthetic fun getTerminateEachPass ()Z
+	public final synthetic fun getTileHeight ()I
+	public final synthetic fun getTileWidth ()I
+	public final synthetic fun getVerticalCausal ()Z
 	public final fun setBitsPerSample (I)V
 	public final fun setBypass (Z)V
 	public final fun setCodeBlockHeight (I)V
@@ -709,21 +709,21 @@ public final class io/github/yuroyami/imagekodec/JpegEncodeOptions {
 public final class io/github/yuroyami/imagekodec/JpegEncodeOptions$Builder {
 	public fun <init> ()V
 	public final fun build ()Lio/github/yuroyami/imagekodec/JpegEncodeOptions;
-	public final fun getArithmetic ()Z
-	public final fun getArithmeticAcThreshold ()I
-	public final fun getArithmeticDcLower ()I
-	public final fun getArithmeticDcUpper ()I
-	public final fun getEncoder ()Lio/github/yuroyami/imagekodec/JpegEncoderKind;
-	public final fun getGrayscale ()Lio/github/yuroyami/imagekodec/JpegGrayscale;
-	public final fun getLossless ()Z
-	public final fun getOptimizeHuffman ()Z
-	public final fun getPointTransform ()I
-	public final fun getPrecision ()I
-	public final fun getPredictor ()I
-	public final fun getProgressive ()Z
-	public final fun getQuality ()I
-	public final fun getRestartInterval ()I
-	public final fun getSubsampling ()Lio/github/yuroyami/imagekodec/JpegSubsampling;
+	public final synthetic fun getArithmetic ()Z
+	public final synthetic fun getArithmeticAcThreshold ()I
+	public final synthetic fun getArithmeticDcLower ()I
+	public final synthetic fun getArithmeticDcUpper ()I
+	public final synthetic fun getEncoder ()Lio/github/yuroyami/imagekodec/JpegEncoderKind;
+	public final synthetic fun getGrayscale ()Lio/github/yuroyami/imagekodec/JpegGrayscale;
+	public final synthetic fun getLossless ()Z
+	public final synthetic fun getOptimizeHuffman ()Z
+	public final synthetic fun getPointTransform ()I
+	public final synthetic fun getPrecision ()I
+	public final synthetic fun getPredictor ()I
+	public final synthetic fun getProgressive ()Z
+	public final synthetic fun getQuality ()I
+	public final synthetic fun getRestartInterval ()I
+	public final synthetic fun getSubsampling ()Lio/github/yuroyami/imagekodec/JpegSubsampling;
 	public final fun setArithmetic (Z)V
 	public final fun setArithmeticAcThreshold (I)V
 	public final fun setArithmeticDcLower (I)V
@@ -806,12 +806,12 @@ public final class io/github/yuroyami/imagekodec/JxlEncodeOptions {
 public final class io/github/yuroyami/imagekodec/JxlEncodeOptions$Builder {
 	public fun <init> ()V
 	public final fun build ()Lio/github/yuroyami/imagekodec/JxlEncodeOptions;
-	public final fun getContainer ()Z
-	public final fun getDistance ()Ljava/lang/Double;
-	public final fun getEffort ()I
-	public final fun getLossless ()Z
-	public final fun getOrientation ()Lio/github/yuroyami/imagekodec/Orientation;
-	public final fun getQuality ()I
+	public final synthetic fun getContainer ()Z
+	public final synthetic fun getDistance ()Ljava/lang/Double;
+	public final synthetic fun getEffort ()I
+	public final synthetic fun getLossless ()Z
+	public final synthetic fun getOrientation ()Lio/github/yuroyami/imagekodec/Orientation;
+	public final synthetic fun getQuality ()I
 	public final fun setContainer (Z)V
 	public final fun setDistance (Ljava/lang/Double;)V
 	public final fun setEffort (I)V
@@ -850,17 +850,17 @@ public final class io/github/yuroyami/imagekodec/JxrEncodeOptions {
 public final class io/github/yuroyami/imagekodec/JxrEncodeOptions$Builder {
 	public fun <init> ()V
 	public final fun build ()Lio/github/yuroyami/imagekodec/JxrEncodeOptions;
-	public final fun getAlphaLossless ()Z
-	public final fun getAlphaQuality ()I
-	public final fun getChroma ()Lio/github/yuroyami/imagekodec/JxrChroma;
-	public final fun getChromaQuality ()Ljava/lang/Integer;
-	public final fun getFrequencyOrder ()Z
-	public final fun getLossless ()Z
-	public final fun getOverlap ()Ljava/lang/Integer;
-	public final fun getPlanarAlpha ()Z
-	public final fun getQuality ()I
-	public final fun getTileQualities ()Ljava/util/List;
-	public final fun getTileSize ()I
+	public final synthetic fun getAlphaLossless ()Z
+	public final synthetic fun getAlphaQuality ()I
+	public final synthetic fun getChroma ()Lio/github/yuroyami/imagekodec/JxrChroma;
+	public final synthetic fun getChromaQuality ()Ljava/lang/Integer;
+	public final synthetic fun getFrequencyOrder ()Z
+	public final synthetic fun getLossless ()Z
+	public final synthetic fun getOverlap ()Ljava/lang/Integer;
+	public final synthetic fun getPlanarAlpha ()Z
+	public final synthetic fun getQuality ()I
+	public final synthetic fun getTileQualities ()Ljava/util/List;
+	public final synthetic fun getTileSize ()I
 	public final fun setAlphaLossless (Z)V
 	public final fun setAlphaQuality (I)V
 	public final fun setChroma (Lio/github/yuroyami/imagekodec/JxrChroma;)V
@@ -995,10 +995,10 @@ public final class io/github/yuroyami/imagekodec/PngEncodeOptions {
 public final class io/github/yuroyami/imagekodec/PngEncodeOptions$Builder {
 	public fun <init> ()V
 	public final fun build ()Lio/github/yuroyami/imagekodec/PngEncodeOptions;
-	public final fun getBitDepth ()Ljava/lang/Integer;
-	public final fun getColorType ()Lio/github/yuroyami/imagekodec/PngColorType;
-	public final fun getEffort ()I
-	public final fun getInterlace ()Z
+	public final synthetic fun getBitDepth ()Ljava/lang/Integer;
+	public final synthetic fun getColorType ()Lio/github/yuroyami/imagekodec/PngColorType;
+	public final synthetic fun getEffort ()I
+	public final synthetic fun getInterlace ()Z
 	public final fun setBitDepth (Ljava/lang/Integer;)V
 	public final fun setColorType (Lio/github/yuroyami/imagekodec/PngColorType;)V
 	public final fun setEffort (I)V
@@ -1055,14 +1055,14 @@ public final class io/github/yuroyami/imagekodec/TiffEncodeOptions {
 public final class io/github/yuroyami/imagekodec/TiffEncodeOptions$Builder {
 	public fun <init> ()V
 	public final fun build ()Lio/github/yuroyami/imagekodec/TiffEncodeOptions;
-	public final fun getCompression ()Lio/github/yuroyami/imagekodec/TiffCompression;
-	public final fun getEffort ()I
-	public final fun getPhotometric ()Lio/github/yuroyami/imagekodec/TiffPhotometric;
-	public final fun getPredictor ()Z
-	public final fun getQuality ()I
-	public final fun getRowsPerStrip ()I
-	public final fun getTileLength ()I
-	public final fun getTileWidth ()I
+	public final synthetic fun getCompression ()Lio/github/yuroyami/imagekodec/TiffCompression;
+	public final synthetic fun getEffort ()I
+	public final synthetic fun getPhotometric ()Lio/github/yuroyami/imagekodec/TiffPhotometric;
+	public final synthetic fun getPredictor ()Z
+	public final synthetic fun getQuality ()I
+	public final synthetic fun getRowsPerStrip ()I
+	public final synthetic fun getTileLength ()I
+	public final synthetic fun getTileWidth ()I
 	public final fun setCompression (Lio/github/yuroyami/imagekodec/TiffCompression;)V
 	public final fun setEffort (I)V
 	public final fun setPhotometric (Lio/github/yuroyami/imagekodec/TiffPhotometric;)V
@@ -1150,13 +1150,13 @@ public final class io/github/yuroyami/imagekodec/WebpEncodeOptions {
 public final class io/github/yuroyami/imagekodec/WebpEncodeOptions$Builder {
 	public fun <init> ()V
 	public final fun build ()Lio/github/yuroyami/imagekodec/WebpEncodeOptions;
-	public final fun getAlphaFilter ()Lio/github/yuroyami/imagekodec/WebpAlphaFilter;
-	public final fun getAlphaQuality ()I
-	public final fun getBackground ()I
-	public final fun getEffort ()I
-	public final fun getLossless ()Z
-	public final fun getQuality ()I
-	public final fun getSharpYuv ()Z
+	public final synthetic fun getAlphaFilter ()Lio/github/yuroyami/imagekodec/WebpAlphaFilter;
+	public final synthetic fun getAlphaQuality ()I
+	public final synthetic fun getBackground ()I
+	public final synthetic fun getEffort ()I
+	public final synthetic fun getLossless ()Z
+	public final synthetic fun getQuality ()I
+	public final synthetic fun getSharpYuv ()Z
 	public final fun setAlphaFilter (Lio/github/yuroyami/imagekodec/WebpAlphaFilter;)V
 	public final fun setAlphaQuality (I)V
 	public final fun setBackground (I)V

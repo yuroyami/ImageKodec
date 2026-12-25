@@ -99,7 +99,12 @@ class ThrowsContractTest {
             fun getter(owner: Class<*>, property: String) = owner.getMethod("get" + property.replaceFirstChar { it.uppercase() })
             val internal = setOf("png", "cicpPrimaries") // ColorProfile's own notes, which no caller sets
             val properties = type.declaredFields.map { it.name }.filter { it !in internal }
-            assertEquals(properties.sorted(), builder.declaredFields.map { it.name }.sorted(), "$name.Builder")
+            assertEquals(properties.sorted(), builder.declaredFields.map { it.name.removePrefix("_") }.sorted(), "$name.Builder")
+            // A builder that can be read takes its own value where a caller means one of the same name.
+            for (property in properties) {
+                val read = builder.methods.filter { it.name == "get" + property.replaceFirstChar { c -> c.uppercase() } }
+                assertTrue(read.size == 1 && read[0].isSynthetic, "$name.Builder.$property needs a getter that is hidden as WRITE_ONLY says")
+            }
             val made = type.getConstructor().newInstance()
             val empty = builder.getConstructor().newInstance()
             for (property in properties) {

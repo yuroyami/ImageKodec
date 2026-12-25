@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import kotlin.jvm.JvmSynthetic
+
 /**
  * How [ImageKodec.encodeWebp] writes a WebP (#178): lossy at quality 75, unless [lossless] is set.
  * [ImageKodec.encodeWebpLossless] is the short form for a lossless one.
@@ -31,13 +33,13 @@ package io.github.yuroyami.imagekodec
  *   player may show it outside the frames; ImageKodec and libwebp start from a transparent canvas.
  */
 public class WebpEncodeOptions private constructor(builder: Builder) {
-    public val lossless: Boolean = builder.lossless
-    public val quality: Int = builder.quality
-    public val effort: Int = builder.effort
-    public val sharpYuv: Boolean = builder.sharpYuv
-    public val alphaQuality: Int = builder.alphaQuality
-    public val alphaFilter: WebpAlphaFilter = builder.alphaFilter
-    public val background: Int = builder.background
+    public val lossless: Boolean = builder._lossless
+    public val quality: Int = builder._quality
+    public val effort: Int = builder._effort
+    public val sharpYuv: Boolean = builder._sharpYuv
+    public val alphaQuality: Int = builder._alphaQuality
+    public val alphaFilter: WebpAlphaFilter = builder._alphaFilter
+    public val background: Int = builder._background
 
     init {
         require(quality in 0..100) { "a WebP quality is 0 to 100, not $quality" }
@@ -51,8 +53,8 @@ public class WebpEncodeOptions private constructor(builder: Builder) {
     /**
      * What [configure] sets, and the default for the rest: `WebpEncodeOptions { quality = 80 }`.
      *
-     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
-     * `quality = quality` sets nothing there: write `this@Page.quality` for the property of a class `Page`.
+     * The [Builder] is write-only, so to the right of `=` a name is never one of its own. To the left, a
+     * local `var quality` in front of the braces is set instead of the builder's: write `this.quality` there.
      *
      * @throws IllegalArgumentException if [quality], [effort] or [alphaQuality] is out of range
      */
@@ -86,15 +88,53 @@ public class WebpEncodeOptions private constructor(builder: Builder) {
         "WebpEncodeOptions(lossless=$lossless, quality=$quality, effort=$effort, sharpYuv=$sharpYuv, " +
             "alphaQuality=$alphaQuality, alphaFilter=$alphaFilter, background=${background.toUInt().toString(16)})"
 
-    /** The values for [WebpEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    /**
+     * The values for [WebpEncodeOptions], which says what they mean. Each is at its default until it is set.
+     * They can be set but not read. In Swift a read compiles and stops the app, so keep a value
+     * you need in a variable of your own.
+     */
     public class Builder {
-        public var lossless: Boolean = false
-        public var quality: Int = 75
-        public var effort: Int = 2
-        public var sharpYuv: Boolean = false
-        public var alphaQuality: Int = 100
-        public var alphaFilter: WebpAlphaFilter = WebpAlphaFilter.Fast
-        public var background: Int = 0
+        @get:JvmSynthetic internal var _lossless: Boolean = false
+            private set
+        public var lossless: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _lossless
+            set(value) { _lossless = value }
+
+        @get:JvmSynthetic internal var _quality: Int = 75
+            private set
+        public var quality: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _quality
+            set(value) { _quality = value }
+
+        @get:JvmSynthetic internal var _effort: Int = 2
+            private set
+        public var effort: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _effort
+            set(value) { _effort = value }
+
+        @get:JvmSynthetic internal var _sharpYuv: Boolean = false
+            private set
+        public var sharpYuv: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _sharpYuv
+            set(value) { _sharpYuv = value }
+
+        @get:JvmSynthetic internal var _alphaQuality: Int = 100
+            private set
+        public var alphaQuality: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _alphaQuality
+            set(value) { _alphaQuality = value }
+
+        @get:JvmSynthetic internal var _alphaFilter: WebpAlphaFilter = WebpAlphaFilter.Fast
+            private set
+        public var alphaFilter: WebpAlphaFilter
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _alphaFilter
+            set(value) { _alphaFilter = value }
+
+        @get:JvmSynthetic internal var _background: Int = 0
+            private set
+        public var background: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _background
+            set(value) { _background = value }
 
         /**
          * The [WebpEncodeOptions] with these values.

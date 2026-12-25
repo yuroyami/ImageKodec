@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import kotlin.jvm.JvmSynthetic
+
 /** The chroma subsampling of a JPEG that [ImageKodec.encodeJpeg] writes in YCbCr. */
 public enum class JpegSubsampling {
     /**
@@ -86,21 +88,21 @@ public enum class JpegGrayscale {
  *   back as zeros. Set only with [lossless].
  */
 public class JpegEncodeOptions private constructor(builder: Builder) {
-    public val quality: Int = builder.quality
-    public val subsampling: JpegSubsampling = builder.subsampling
-    public val progressive: Boolean = builder.progressive
-    public val optimizeHuffman: Boolean = builder.optimizeHuffman
-    public val arithmetic: Boolean = builder.arithmetic
-    public val arithmeticDcLower: Int = builder.arithmeticDcLower
-    public val arithmeticDcUpper: Int = builder.arithmeticDcUpper
-    public val arithmeticAcThreshold: Int = builder.arithmeticAcThreshold
-    public val grayscale: JpegGrayscale = builder.grayscale
-    public val restartInterval: Int = builder.restartInterval
-    public val encoder: JpegEncoderKind = builder.encoder
-    public val precision: Int = builder.precision
-    public val lossless: Boolean = builder.lossless
-    public val predictor: Int = builder.predictor
-    public val pointTransform: Int = builder.pointTransform
+    public val quality: Int = builder._quality
+    public val subsampling: JpegSubsampling = builder._subsampling
+    public val progressive: Boolean = builder._progressive
+    public val optimizeHuffman: Boolean = builder._optimizeHuffman
+    public val arithmetic: Boolean = builder._arithmetic
+    public val arithmeticDcLower: Int = builder._arithmeticDcLower
+    public val arithmeticDcUpper: Int = builder._arithmeticDcUpper
+    public val arithmeticAcThreshold: Int = builder._arithmeticAcThreshold
+    public val grayscale: JpegGrayscale = builder._grayscale
+    public val restartInterval: Int = builder._restartInterval
+    public val encoder: JpegEncoderKind = builder._encoder
+    public val precision: Int = builder._precision
+    public val lossless: Boolean = builder._lossless
+    public val predictor: Int = builder._predictor
+    public val pointTransform: Int = builder._pointTransform
 
     init {
         require(quality in 0..100) { "quality must be 0 to 100, was $quality" }
@@ -141,8 +143,8 @@ public class JpegEncodeOptions private constructor(builder: Builder) {
     /**
      * What [configure] sets, and the default for the rest: `JpegEncodeOptions { quality = 80 }`.
      *
-     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
-     * `quality = quality` sets nothing there: write `this@Page.quality` for the property of a class `Page`.
+     * The [Builder] is write-only, so to the right of `=` a name is never one of its own. To the left, a
+     * local `var quality` in front of the braces is set instead of the builder's: write `this.quality` there.
      *
      * @throws IllegalArgumentException if a value is outside its range, or two options exclude each
      *   other, each named in the message
@@ -195,23 +197,101 @@ public class JpegEncodeOptions private constructor(builder: Builder) {
         "restartInterval=$restartInterval, encoder=$encoder, precision=$precision, lossless=$lossless, " +
         "predictor=$predictor, pointTransform=$pointTransform)"
 
-    /** The values for [JpegEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    /**
+     * The values for [JpegEncodeOptions], which says what they mean. Each is at its default until it is set.
+     * They can be set but not read. In Swift a read compiles and stops the app, so keep a value
+     * you need in a variable of your own.
+     */
     public class Builder {
-        public var quality: Int = 90
-        public var subsampling: JpegSubsampling = JpegSubsampling.Auto
-        public var progressive: Boolean = false
-        public var optimizeHuffman: Boolean = false
-        public var arithmetic: Boolean = false
-        public var arithmeticDcLower: Int = 0
-        public var arithmeticDcUpper: Int = 1
-        public var arithmeticAcThreshold: Int = 5
-        public var grayscale: JpegGrayscale = JpegGrayscale.Auto
-        public var restartInterval: Int = 0
-        public var encoder: JpegEncoderKind = JpegEncoderKind.Fast
-        public var precision: Int = 8
-        public var lossless: Boolean = false
-        public var predictor: Int = 1
-        public var pointTransform: Int = 0
+        @get:JvmSynthetic internal var _quality: Int = 90
+            private set
+        public var quality: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _quality
+            set(value) { _quality = value }
+
+        @get:JvmSynthetic internal var _subsampling: JpegSubsampling = JpegSubsampling.Auto
+            private set
+        public var subsampling: JpegSubsampling
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _subsampling
+            set(value) { _subsampling = value }
+
+        @get:JvmSynthetic internal var _progressive: Boolean = false
+            private set
+        public var progressive: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _progressive
+            set(value) { _progressive = value }
+
+        @get:JvmSynthetic internal var _optimizeHuffman: Boolean = false
+            private set
+        public var optimizeHuffman: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _optimizeHuffman
+            set(value) { _optimizeHuffman = value }
+
+        @get:JvmSynthetic internal var _arithmetic: Boolean = false
+            private set
+        public var arithmetic: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _arithmetic
+            set(value) { _arithmetic = value }
+
+        @get:JvmSynthetic internal var _arithmeticDcLower: Int = 0
+            private set
+        public var arithmeticDcLower: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _arithmeticDcLower
+            set(value) { _arithmeticDcLower = value }
+
+        @get:JvmSynthetic internal var _arithmeticDcUpper: Int = 1
+            private set
+        public var arithmeticDcUpper: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _arithmeticDcUpper
+            set(value) { _arithmeticDcUpper = value }
+
+        @get:JvmSynthetic internal var _arithmeticAcThreshold: Int = 5
+            private set
+        public var arithmeticAcThreshold: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _arithmeticAcThreshold
+            set(value) { _arithmeticAcThreshold = value }
+
+        @get:JvmSynthetic internal var _grayscale: JpegGrayscale = JpegGrayscale.Auto
+            private set
+        public var grayscale: JpegGrayscale
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _grayscale
+            set(value) { _grayscale = value }
+
+        @get:JvmSynthetic internal var _restartInterval: Int = 0
+            private set
+        public var restartInterval: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _restartInterval
+            set(value) { _restartInterval = value }
+
+        @get:JvmSynthetic internal var _encoder: JpegEncoderKind = JpegEncoderKind.Fast
+            private set
+        public var encoder: JpegEncoderKind
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _encoder
+            set(value) { _encoder = value }
+
+        @get:JvmSynthetic internal var _precision: Int = 8
+            private set
+        public var precision: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _precision
+            set(value) { _precision = value }
+
+        @get:JvmSynthetic internal var _lossless: Boolean = false
+            private set
+        public var lossless: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _lossless
+            set(value) { _lossless = value }
+
+        @get:JvmSynthetic internal var _predictor: Int = 1
+            private set
+        public var predictor: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _predictor
+            set(value) { _predictor = value }
+
+        @get:JvmSynthetic internal var _pointTransform: Int = 0
+            private set
+        public var pointTransform: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _pointTransform
+            set(value) { _pointTransform = value }
 
         /**
          * The [JpegEncodeOptions] with these values.

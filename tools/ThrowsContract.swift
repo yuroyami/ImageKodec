@@ -45,5 +45,8 @@ expectsError("animation scale") { _ = try animation.scaled(maxWidth: 0, maxHeigh
 expectsError("bitmap exact downscale") { _ = try bitmap.downscaledTo(targetWidth: 2, targetHeight: 1) }
 expectsError("animation exact downscale") { _ = try animation.downscaledTo(targetWidth: 0, targetHeight: 1) }
 expectsError("gain map constructor") { _ = try GainMap(jpeg: KotlinByteArray(size: 10), primaryIso: nil) }
-precondition(caught == 12)
-print("All twelve argument failures were recovered in Swift; the large play count is exact")
+let jpegOptions = try JpegEncodeOptions { $0.quality = 80 }
+precondition(jpegOptions.quality == 80)
+expectsError("options builder") { _ = try JpegEncodeOptions { $0.quality = 101 } }
+precondition(caught == 13)
+print("All thirteen argument failures were recovered in Swift; the large play count is exact")

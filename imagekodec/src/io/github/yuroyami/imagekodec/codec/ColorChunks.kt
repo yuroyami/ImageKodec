@@ -64,17 +64,16 @@ internal object ColorChunks {
             ) {
                 null
             } else {
-                // Not the form with braces alone, where these names are the builder's own.
-                ColorProfile.Builder().also {
-                    it.icc = icc
-                    it.iccName = iccName
-                    it.srgbIntent = srgbIntent
-                    it.gamma = gamma
-                    it.chromaticities = chromaticities
-                    it.cicp = cicp
-                    it.contentLight = contentLight
-                    it.masteringDisplay = masteringDisplay
-                }.build().also { it.png = true }
+                ColorProfile {
+                    this.icc = icc
+                    this.iccName = iccName
+                    this.srgbIntent = srgbIntent
+                    this.gamma = gamma
+                    this.chromaticities = chromaticities
+                    this.cicp = cicp
+                    this.contentLight = contentLight
+                    this.masteringDisplay = masteringDisplay
+                }.also { it.png = true }
             }
     }
 

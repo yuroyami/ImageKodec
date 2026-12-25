@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import kotlin.jvm.JvmSynthetic
+
 /**
  * How [ImageKodec.encodeJxl] writes a JPEG XL file (#179).
  *
@@ -27,12 +29,12 @@ package io.github.yuroyami.imagekodec
  *   tag, so an EXIF block written with an orientation given here takes the same one.
  */
 public class JxlEncodeOptions private constructor(builder: Builder) {
-    public val quality: Int = builder.quality
-    public val distance: Double? = builder.distance
-    public val lossless: Boolean = builder.lossless
-    public val effort: Int = builder.effort
-    public val container: Boolean = builder.container
-    public val orientation: Orientation? = builder.orientation
+    public val quality: Int = builder._quality
+    public val distance: Double? = builder._distance
+    public val lossless: Boolean = builder._lossless
+    public val effort: Int = builder._effort
+    public val container: Boolean = builder._container
+    public val orientation: Orientation? = builder._orientation
 
     init {
         require(quality in 0..100) { "JPEG XL quality must be 0 to 100, was $quality" }
@@ -46,8 +48,8 @@ public class JxlEncodeOptions private constructor(builder: Builder) {
     /**
      * What [configure] sets, and the default for the rest: `JxlEncodeOptions { quality = 80 }`.
      *
-     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
-     * `quality = quality` sets nothing there: write `this@Page.quality` for the property of a class `Page`.
+     * The [Builder] is write-only, so to the right of `=` a name is never one of its own. To the left, a
+     * local `var quality` in front of the braces is set instead of the builder's: write `this.quality` there.
      *
      * @throws IllegalArgumentException if a value is out of its range, or two do not go together
      */
@@ -80,14 +82,47 @@ public class JxlEncodeOptions private constructor(builder: Builder) {
     override fun toString(): String =
         "JxlEncodeOptions(quality=$quality, distance=$distance, lossless=$lossless, effort=$effort, container=$container, orientation=$orientation)"
 
-    /** The values for [JxlEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    /**
+     * The values for [JxlEncodeOptions], which says what they mean. Each is at its default until it is set.
+     * They can be set but not read. In Swift a read compiles and stops the app, so keep a value
+     * you need in a variable of your own.
+     */
     public class Builder {
-        public var quality: Int = 90
-        public var distance: Double? = null
-        public var lossless: Boolean = false
-        public var effort: Int = 2
-        public var container: Boolean = false
-        public var orientation: Orientation? = null
+        @get:JvmSynthetic internal var _quality: Int = 90
+            private set
+        public var quality: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _quality
+            set(value) { _quality = value }
+
+        @get:JvmSynthetic internal var _distance: Double? = null
+            private set
+        public var distance: Double?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _distance
+            set(value) { _distance = value }
+
+        @get:JvmSynthetic internal var _lossless: Boolean = false
+            private set
+        public var lossless: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _lossless
+            set(value) { _lossless = value }
+
+        @get:JvmSynthetic internal var _effort: Int = 2
+            private set
+        public var effort: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _effort
+            set(value) { _effort = value }
+
+        @get:JvmSynthetic internal var _container: Boolean = false
+            private set
+        public var container: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _container
+            set(value) { _container = value }
+
+        @get:JvmSynthetic internal var _orientation: Orientation? = null
+            private set
+        public var orientation: Orientation?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _orientation
+            set(value) { _orientation = value }
 
         /**
          * The [JxlEncodeOptions] with these values.

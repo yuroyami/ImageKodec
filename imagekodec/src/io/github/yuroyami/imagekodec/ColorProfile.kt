@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import kotlin.jvm.JvmSynthetic
+
 /**
  * What a file declares about the color space of its samples, as it declares it:
  * [ImageInfo.colorProfile] reports it, and a decode with [ColorTarget.Srgb] or
@@ -34,14 +36,14 @@ package io.github.yuroyami.imagekodec
  * elsewhere the ICC profile comes before [cicp], as AVIF orders them.
  */
 public class ColorProfile private constructor(builder: Builder) {
-    public val icc: ByteArray? = builder.icc
-    public val iccName: String? = builder.iccName
-    public val srgbIntent: Int? = builder.srgbIntent
-    public val gamma: Int? = builder.gamma
-    public val chromaticities: IntArray? = builder.chromaticities
-    public val cicp: IntArray? = builder.cicp
-    public val contentLight: IntArray? = builder.contentLight
-    public val masteringDisplay: IntArray? = builder.masteringDisplay
+    public val icc: ByteArray? = builder._icc
+    public val iccName: String? = builder._iccName
+    public val srgbIntent: Int? = builder._srgbIntent
+    public val gamma: Int? = builder._gamma
+    public val chromaticities: IntArray? = builder._chromaticities
+    public val cicp: IntArray? = builder._cicp
+    public val contentLight: IntArray? = builder._contentLight
+    public val masteringDisplay: IntArray? = builder._masteringDisplay
 
     /** With every field null. */
     public constructor() : this(Builder())
@@ -49,8 +51,8 @@ public class ColorProfile private constructor(builder: Builder) {
     /**
      * What [configure] sets, and the default for the rest: `ColorProfile { icc = profile }`.
      *
-     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
-     * `icc = icc` sets nothing there: write `this@Page.icc` for the property of a class `Page`.
+     * The [Builder] is write-only, so to the right of `=` a name is never one of its own. To the left, a
+     * local `var icc` in front of the braces is set instead of the builder's: write `this.icc` there.
      */
     public constructor(configure: Builder.() -> Unit) : this(Builder().apply(configure))
 
@@ -125,16 +127,59 @@ public class ColorProfile private constructor(builder: Builder) {
         append(")")
     }
 
-    /** The values for [ColorProfile], which says what they mean. Each is at its default until it is set. */
+    /**
+     * The values for [ColorProfile], which says what they mean. Each is at its default until it is set.
+     * They can be set but not read. In Swift a read compiles and stops the app, so keep a value
+     * you need in a variable of your own.
+     */
     public class Builder {
-        public var icc: ByteArray? = null
-        public var iccName: String? = null
-        public var srgbIntent: Int? = null
-        public var gamma: Int? = null
-        public var chromaticities: IntArray? = null
-        public var cicp: IntArray? = null
-        public var contentLight: IntArray? = null
-        public var masteringDisplay: IntArray? = null
+        @get:JvmSynthetic internal var _icc: ByteArray? = null
+            private set
+        public var icc: ByteArray?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _icc
+            set(value) { _icc = value }
+
+        @get:JvmSynthetic internal var _iccName: String? = null
+            private set
+        public var iccName: String?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _iccName
+            set(value) { _iccName = value }
+
+        @get:JvmSynthetic internal var _srgbIntent: Int? = null
+            private set
+        public var srgbIntent: Int?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _srgbIntent
+            set(value) { _srgbIntent = value }
+
+        @get:JvmSynthetic internal var _gamma: Int? = null
+            private set
+        public var gamma: Int?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _gamma
+            set(value) { _gamma = value }
+
+        @get:JvmSynthetic internal var _chromaticities: IntArray? = null
+            private set
+        public var chromaticities: IntArray?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _chromaticities
+            set(value) { _chromaticities = value }
+
+        @get:JvmSynthetic internal var _cicp: IntArray? = null
+            private set
+        public var cicp: IntArray?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _cicp
+            set(value) { _cicp = value }
+
+        @get:JvmSynthetic internal var _contentLight: IntArray? = null
+            private set
+        public var contentLight: IntArray?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _contentLight
+            set(value) { _contentLight = value }
+
+        @get:JvmSynthetic internal var _masteringDisplay: IntArray? = null
+            private set
+        public var masteringDisplay: IntArray?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _masteringDisplay
+            set(value) { _masteringDisplay = value }
 
         /** The [ColorProfile] with these values. */
         public fun build(): ColorProfile = ColorProfile(this)

@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import kotlin.jvm.JvmSynthetic
+
 /**
  * The colour type a PNG is written in (PNG, Third Edition, 6.1), for [PngEncodeOptions].
  */
@@ -52,10 +54,10 @@ public enum class PngColorType {
  *   smaller on photographs. The output is the same on every platform at every effort.
  */
 public class PngEncodeOptions private constructor(builder: Builder) {
-    public val colorType: PngColorType = builder.colorType
-    public val bitDepth: Int? = builder.bitDepth
-    public val interlace: Boolean = builder.interlace
-    public val effort: Int = builder.effort
+    public val colorType: PngColorType = builder._colorType
+    public val bitDepth: Int? = builder._bitDepth
+    public val interlace: Boolean = builder._interlace
+    public val effort: Int = builder._effort
 
     init {
         require(effort in 1..3) { "effort must be 1 to 3, was $effort" }
@@ -79,8 +81,8 @@ public class PngEncodeOptions private constructor(builder: Builder) {
     /**
      * What [configure] sets, and the default for the rest: `PngEncodeOptions { effort = 3 }`.
      *
-     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
-     * `effort = effort` sets nothing there: write `this@Page.effort` for the property of a class `Page`.
+     * The [Builder] is write-only, so to the right of `=` a name is never one of its own. To the left, a
+     * local `var effort` in front of the braces is set instead of the builder's: write `this.effort` there.
      *
      * @throws IllegalArgumentException if [bitDepth] is not one [colorType] takes, or [effort] is
      *   outside 1..3
@@ -108,12 +110,35 @@ public class PngEncodeOptions private constructor(builder: Builder) {
     override fun toString(): String =
         "PngEncodeOptions(colorType=$colorType, bitDepth=$bitDepth, interlace=$interlace, effort=$effort)"
 
-    /** The values for [PngEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    /**
+     * The values for [PngEncodeOptions], which says what they mean. Each is at its default until it is set.
+     * They can be set but not read. In Swift a read compiles and stops the app, so keep a value
+     * you need in a variable of your own.
+     */
     public class Builder {
-        public var colorType: PngColorType = PngColorType.Auto
-        public var bitDepth: Int? = null
-        public var interlace: Boolean = false
-        public var effort: Int = 2
+        @get:JvmSynthetic internal var _colorType: PngColorType = PngColorType.Auto
+            private set
+        public var colorType: PngColorType
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _colorType
+            set(value) { _colorType = value }
+
+        @get:JvmSynthetic internal var _bitDepth: Int? = null
+            private set
+        public var bitDepth: Int?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _bitDepth
+            set(value) { _bitDepth = value }
+
+        @get:JvmSynthetic internal var _interlace: Boolean = false
+            private set
+        public var interlace: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _interlace
+            set(value) { _interlace = value }
+
+        @get:JvmSynthetic internal var _effort: Int = 2
+            private set
+        public var effort: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _effort
+            set(value) { _effort = value }
 
         /**
          * The [PngEncodeOptions] with these values.

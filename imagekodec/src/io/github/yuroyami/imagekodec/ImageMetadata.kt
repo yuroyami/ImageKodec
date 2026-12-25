@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import kotlin.jvm.JvmSynthetic
+
 /**
  * The metadata of a photo that a re-encode can carry over (#129): the [exif] block, the [xmp]
  * packet and the [icc] colour profile. [ImageKodec.readMetadata] reads them from every format that
@@ -17,10 +19,10 @@ package io.github.yuroyami.imagekodec
  * @property gainMap the gain map of an Ultra HDR JPEG, or null (#130).
  */
 public class ImageMetadata private constructor(builder: Builder) {
-    public val exif: ByteArray? = builder.exif
-    public val xmp: String? = builder.xmp
-    public val icc: ByteArray? = builder.icc
-    public val gainMap: GainMap? = builder.gainMap
+    public val exif: ByteArray? = builder._exif
+    public val xmp: String? = builder._xmp
+    public val icc: ByteArray? = builder._icc
+    public val gainMap: GainMap? = builder._gainMap
 
     /** With every field null. */
     public constructor() : this(Builder())
@@ -28,8 +30,8 @@ public class ImageMetadata private constructor(builder: Builder) {
     /**
      * What [configure] sets, and the default for the rest: `ImageMetadata { exif = block }`.
      *
-     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
-     * `exif = exif` sets nothing there: write `this@Page.exif` for the property of a class `Page`.
+     * The [Builder] is write-only, so to the right of `=` a name is never one of its own. To the left, a
+     * local `var exif` in front of the braces is set instead of the builder's: write `this.exif` there.
      */
     public constructor(configure: Builder.() -> Unit) : this(Builder().apply(configure))
 
@@ -64,12 +66,10 @@ public class ImageMetadata private constructor(builder: Builder) {
         val fixed = io.github.yuroyami.imagekodec.codec.MetadataIo.withOrientation(block, 1) ?: return this
         // The gain map is stored the way the main image is, so it turns with the pixels (#130).
         val turned = if (orientation == Orientation.Normal) gainMap else gainMap?.let { io.github.yuroyami.imagekodec.codec.UltraHdr.oriented(it, orientation) }
-        // Inside the braces this@ImageMetadata is the builder, since the constructor's name labels its lambda.
-        val own = this
         return ImageMetadata {
             exif = fixed
-            xmp = own.xmp
-            icc = own.icc
+            xmp = xmp
+            icc = icc
             gainMap = turned
         }
     }
@@ -77,12 +77,35 @@ public class ImageMetadata private constructor(builder: Builder) {
     override fun toString(): String =
         "ImageMetadata(exif=${exif?.size ?: 0} bytes, xmp=${xmp?.length ?: 0} chars, icc=${icc?.size ?: 0} bytes, gainMap=$gainMap)"
 
-    /** The values for [ImageMetadata], which says what they mean. Each is at its default until it is set. */
+    /**
+     * The values for [ImageMetadata], which says what they mean. Each is at its default until it is set.
+     * They can be set but not read. In Swift a read compiles and stops the app, so keep a value
+     * you need in a variable of your own.
+     */
     public class Builder {
-        public var exif: ByteArray? = null
-        public var xmp: String? = null
-        public var icc: ByteArray? = null
-        public var gainMap: GainMap? = null
+        @get:JvmSynthetic internal var _exif: ByteArray? = null
+            private set
+        public var exif: ByteArray?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _exif
+            set(value) { _exif = value }
+
+        @get:JvmSynthetic internal var _xmp: String? = null
+            private set
+        public var xmp: String?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _xmp
+            set(value) { _xmp = value }
+
+        @get:JvmSynthetic internal var _icc: ByteArray? = null
+            private set
+        public var icc: ByteArray?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _icc
+            set(value) { _icc = value }
+
+        @get:JvmSynthetic internal var _gainMap: GainMap? = null
+            private set
+        public var gainMap: GainMap?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _gainMap
+            set(value) { _gainMap = value }
 
         /** The [ImageMetadata] with these values. */
         public fun build(): ImageMetadata = ImageMetadata(this)

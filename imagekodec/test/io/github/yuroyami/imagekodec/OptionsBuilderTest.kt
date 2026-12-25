@@ -153,6 +153,38 @@ class OptionsBuilderTest {
         }
     }
 
+    /** What a caller has of its own, under the names the builders use. */
+    private class Page(
+        val quality: Int, val tileWidth: Int, val exif: ByteArray, val xmp: String, val icc: ByteArray, val cicp: IntArray, val gamma: Int,
+    ) {
+        fun jpeg() = JpegEncodeOptions { quality = quality }
+        fun jpegThis() = JpegEncodeOptions { this.quality = quality }
+        fun jp2() = Jp2EncodeOptions { quality = quality; this.tileWidth = tileWidth }
+        fun metadata() = ImageMetadata { exif = exif; xmp = xmp; icc = icc }
+        fun metadataThis() = ImageMetadata { this.exif = exif; this.xmp = xmp; this.icc = icc }
+        fun profile() = ColorProfile { icc = icc; cicp = cicp; gamma = gamma }
+        fun profileThis() = ColorProfile { this.icc = icc; this.cicp = cicp; this.gamma = gamma }
+    }
+
+    /** A builder that could be read would give its own value back here, and leave every default in place. */
+    @Test
+    fun aNameToTheRightIsTheCallersOwn() {
+        val page = Page(55, 64, byteArrayOf(1), "x", byteArrayOf(2), intArrayOf(1, 13, 0, 1), 45455)
+        assertEquals(55, page.jpeg().quality)
+        assertEquals(55, page.jpegThis().quality)
+        assertEquals(55 to 64, page.jp2().let { it.quality to it.tileWidth })
+        for (metadata in listOf(page.metadata(), page.metadataThis())) {
+            assertSame(page.exif, metadata.exif)
+            assertEquals("x", metadata.xmp)
+            assertSame(page.icc, metadata.icc)
+        }
+        for (profile in listOf(page.profile(), page.profileThis())) {
+            assertSame(page.icc, profile.icc)
+            assertContentEquals(page.cicp, profile.cicp)
+            assertEquals(45455, profile.gamma)
+        }
+    }
+
     /** Neither is a data class any more, and both are still compared by their values. */
     @Test
     fun valuesCompareByWhatTheyHold() {

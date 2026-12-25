@@ -41,6 +41,22 @@ ImageKodec.encodeJbig2(bitmap)                  // a JBIG2 generic region, for a
 
 `encodeJpeg` uses a quality of 90 when you pass none.
 
+## Options
+
+Each options class, `ImageMetadata` and `ColorProfile` are written with a builder in braces, and a value you
+leave out keeps its default. The options you get cannot change. A builder's values can be set and not read, so
+in `JpegEncodeOptions { quality = quality }` the name to the right is a `quality` of your own. A local
+`var quality` in front of the braces takes the assignment itself: write `this.quality = quality` there.
+
+In Swift the builder is the argument of the closure:
+
+```swift
+let options = try JpegEncodeOptions { $0.quality = 80 }
+```
+
+Set its values there, and do not read them: a read, `$0.quality += 5` included, compiles, and then stops the
+app. Keep the value in a variable of your own.
+
 ## JPEG options
 
 `JpegEncodeOptions` reaches every process of the JPEG standard (ITU-T T.81) but the hierarchical one (#183):

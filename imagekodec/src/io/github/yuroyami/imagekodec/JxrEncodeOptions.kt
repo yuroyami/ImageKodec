@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import kotlin.jvm.JvmSynthetic
+
 /** How a JPEG XR encode stores the colour of each macroblock (T.832 INTERNAL_CLR_FMT). */
 public enum class JxrChroma {
     /** 4:4:4 from quality 50 up and for 16-bit samples, 4:2:0 below, as `JxrEncApp` chooses. */
@@ -42,18 +44,18 @@ public enum class JxrChroma {
  *   one packet in spatial order.
  */
 public class JxrEncodeOptions private constructor(builder: Builder) {
-    public val quality: Int = builder.quality
-    public val lossless: Boolean = builder.lossless
-    public val chroma: JxrChroma = builder.chroma
-    public val overlap: Int? = builder.overlap
-    public val chromaQuality: Int? = builder.chromaQuality
-    public val planarAlpha: Boolean = builder.planarAlpha
-    public val alphaLossless: Boolean = builder.alphaLossless
-    public val alphaQuality: Int = builder.alphaQuality
-    public val tileSize: Int = builder.tileSize
+    public val quality: Int = builder._quality
+    public val lossless: Boolean = builder._lossless
+    public val chroma: JxrChroma = builder._chroma
+    public val overlap: Int? = builder._overlap
+    public val chromaQuality: Int? = builder._chromaQuality
+    public val planarAlpha: Boolean = builder._planarAlpha
+    public val alphaLossless: Boolean = builder._alphaLossless
+    public val alphaQuality: Int = builder._alphaQuality
+    public val tileSize: Int = builder._tileSize
     // A copy of the list given, so the options stay as they were checked.
-    public val tileQualities: List<Int>? = builder.tileQualities?.toList()
-    public val frequencyOrder: Boolean = builder.frequencyOrder
+    public val tileQualities: List<Int>? = builder._tileQualities?.toList()
+    public val frequencyOrder: Boolean = builder._frequencyOrder
 
     init {
         require(quality in 0..100) { "quality must be 0 to 100, was $quality" }
@@ -71,8 +73,8 @@ public class JxrEncodeOptions private constructor(builder: Builder) {
     /**
      * What [configure] sets, and the default for the rest: `JxrEncodeOptions { quality = 80 }`.
      *
-     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
-     * `quality = quality` sets nothing there: write `this@Page.quality` for the property of a class `Page`.
+     * The [Builder] is write-only, so to the right of `=` a name is never one of its own. To the left, a
+     * local `var quality` in front of the braces is set instead of the builder's: write `this.quality` there.
      *
      * @throws IllegalArgumentException if a value is out of its range
      */
@@ -110,19 +112,77 @@ public class JxrEncodeOptions private constructor(builder: Builder) {
         },
     )
 
-    /** The values for [JxrEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    /**
+     * The values for [JxrEncodeOptions], which says what they mean. Each is at its default until it is set.
+     * They can be set but not read. In Swift a read compiles and stops the app, so keep a value
+     * you need in a variable of your own.
+     */
     public class Builder {
-        public var quality: Int = 90
-        public var lossless: Boolean = false
-        public var chroma: JxrChroma = JxrChroma.Auto
-        public var overlap: Int? = null
-        public var chromaQuality: Int? = null
-        public var planarAlpha: Boolean = true
-        public var alphaLossless: Boolean = true
-        public var alphaQuality: Int = 90
-        public var tileSize: Int = 0
-        public var tileQualities: List<Int>? = null
-        public var frequencyOrder: Boolean = false
+        @get:JvmSynthetic internal var _quality: Int = 90
+            private set
+        public var quality: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _quality
+            set(value) { _quality = value }
+
+        @get:JvmSynthetic internal var _lossless: Boolean = false
+            private set
+        public var lossless: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _lossless
+            set(value) { _lossless = value }
+
+        @get:JvmSynthetic internal var _chroma: JxrChroma = JxrChroma.Auto
+            private set
+        public var chroma: JxrChroma
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _chroma
+            set(value) { _chroma = value }
+
+        @get:JvmSynthetic internal var _overlap: Int? = null
+            private set
+        public var overlap: Int?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _overlap
+            set(value) { _overlap = value }
+
+        @get:JvmSynthetic internal var _chromaQuality: Int? = null
+            private set
+        public var chromaQuality: Int?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _chromaQuality
+            set(value) { _chromaQuality = value }
+
+        @get:JvmSynthetic internal var _planarAlpha: Boolean = true
+            private set
+        public var planarAlpha: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _planarAlpha
+            set(value) { _planarAlpha = value }
+
+        @get:JvmSynthetic internal var _alphaLossless: Boolean = true
+            private set
+        public var alphaLossless: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _alphaLossless
+            set(value) { _alphaLossless = value }
+
+        @get:JvmSynthetic internal var _alphaQuality: Int = 90
+            private set
+        public var alphaQuality: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _alphaQuality
+            set(value) { _alphaQuality = value }
+
+        @get:JvmSynthetic internal var _tileSize: Int = 0
+            private set
+        public var tileSize: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _tileSize
+            set(value) { _tileSize = value }
+
+        @get:JvmSynthetic internal var _tileQualities: List<Int>? = null
+            private set
+        public var tileQualities: List<Int>?
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _tileQualities
+            set(value) { _tileQualities = value }
+
+        @get:JvmSynthetic internal var _frequencyOrder: Boolean = false
+            private set
+        public var frequencyOrder: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _frequencyOrder
+            set(value) { _frequencyOrder = value }
 
         /**
          * The [JxrEncodeOptions] with these values.

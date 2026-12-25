@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import kotlin.jvm.JvmSynthetic
+
 /** How [ImageKodec.encodeTiff] compresses each strip or tile (TIFF 6.0 Compression, tag 259). */
 public enum class TiffCompression {
     /** Compression 1: the samples as they are. Every reader takes it. */
@@ -105,14 +107,14 @@ public enum class TiffPhotometric {
  *   the same bytes on every platform. The other compressions ignore it.
  */
 public class TiffEncodeOptions private constructor(builder: Builder) {
-    public val compression: TiffCompression = builder.compression
-    public val photometric: TiffPhotometric = builder.photometric
-    public val predictor: Boolean = builder.predictor
-    public val quality: Int = builder.quality
-    public val rowsPerStrip: Int = builder.rowsPerStrip
-    public val tileWidth: Int = builder.tileWidth
-    public val tileLength: Int = builder.tileLength
-    public val effort: Int = builder.effort
+    public val compression: TiffCompression = builder._compression
+    public val photometric: TiffPhotometric = builder._photometric
+    public val predictor: Boolean = builder._predictor
+    public val quality: Int = builder._quality
+    public val rowsPerStrip: Int = builder._rowsPerStrip
+    public val tileWidth: Int = builder._tileWidth
+    public val tileLength: Int = builder._tileLength
+    public val effort: Int = builder._effort
 
     init {
         require(quality in 0..100) { "TIFF: quality must be 0 to 100, was $quality" }
@@ -132,8 +134,8 @@ public class TiffEncodeOptions private constructor(builder: Builder) {
     /**
      * What [configure] sets, and the default for the rest: `TiffEncodeOptions { tileWidth = 256; tileLength = 256 }`.
      *
-     * Inside the braces a name means the [Builder]'s property before any of the class around them, so
-     * `tileWidth = tileWidth` sets nothing there: write `this@Page.tileWidth` for the property of a class `Page`.
+     * The [Builder] is write-only, so to the right of `=` a name is never one of its own. To the left, a
+     * local `var tileWidth` in front of the braces is set instead of the builder's: write `this.tileWidth` there.
      *
      * @throws IllegalArgumentException if a value is out of its range, or tiles are asked for together
      *   with [rowsPerStrip]
@@ -171,16 +173,59 @@ public class TiffEncodeOptions private constructor(builder: Builder) {
         "TiffEncodeOptions(compression=$compression, photometric=$photometric, predictor=$predictor, quality=$quality, " +
             "rowsPerStrip=$rowsPerStrip, tileWidth=$tileWidth, tileLength=$tileLength, effort=$effort)"
 
-    /** The values for [TiffEncodeOptions], which says what they mean. Each is at its default until it is set. */
+    /**
+     * The values for [TiffEncodeOptions], which says what they mean. Each is at its default until it is set.
+     * They can be set but not read. In Swift a read compiles and stops the app, so keep a value
+     * you need in a variable of your own.
+     */
     public class Builder {
-        public var compression: TiffCompression = TiffCompression.Deflate
-        public var photometric: TiffPhotometric = TiffPhotometric.Auto
-        public var predictor: Boolean = true
-        public var quality: Int = 90
-        public var rowsPerStrip: Int = 0
-        public var tileWidth: Int = 0
-        public var tileLength: Int = 0
-        public var effort: Int = 2
+        @get:JvmSynthetic internal var _compression: TiffCompression = TiffCompression.Deflate
+            private set
+        public var compression: TiffCompression
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _compression
+            set(value) { _compression = value }
+
+        @get:JvmSynthetic internal var _photometric: TiffPhotometric = TiffPhotometric.Auto
+            private set
+        public var photometric: TiffPhotometric
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _photometric
+            set(value) { _photometric = value }
+
+        @get:JvmSynthetic internal var _predictor: Boolean = true
+            private set
+        public var predictor: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _predictor
+            set(value) { _predictor = value }
+
+        @get:JvmSynthetic internal var _quality: Int = 90
+            private set
+        public var quality: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _quality
+            set(value) { _quality = value }
+
+        @get:JvmSynthetic internal var _rowsPerStrip: Int = 0
+            private set
+        public var rowsPerStrip: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _rowsPerStrip
+            set(value) { _rowsPerStrip = value }
+
+        @get:JvmSynthetic internal var _tileWidth: Int = 0
+            private set
+        public var tileWidth: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _tileWidth
+            set(value) { _tileWidth = value }
+
+        @get:JvmSynthetic internal var _tileLength: Int = 0
+            private set
+        public var tileLength: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _tileLength
+            set(value) { _tileLength = value }
+
+        @get:JvmSynthetic internal var _effort: Int = 2
+            private set
+        public var effort: Int
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _effort
+            set(value) { _effort = value }
 
         /**
          * The [TiffEncodeOptions] with these values.

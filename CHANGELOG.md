@@ -18,9 +18,8 @@ Compile again everything that calls ImageKodec.
 
 - Options, `ImageMetadata` and `ColorProfile` are written with a builder that can take new values without breaking
   compiled code: `JpegEncodeOptions { quality = 80; progressive = true }`. From Java, use
-  `JpegEncodeOptions.Builder`, its setters and `build()`. Inside the braces a name means the builder's property
-  first, so for the property `quality` of your own class `Page` write `quality = this@Page.quality`, not
-  `quality = quality`, which sets nothing (#237).
+  `JpegEncodeOptions.Builder`, its setters and `build()`. A builder is write-only: its values can be set but not
+  read (#237).
 - `ImageKodec.encodeWebpLossless` writes a lossless WebP, with metadata and a `cancellationCheck` when given (#234).
 - `ImageKodec.decodePartial` gives the readable part of a damaged PNG, GIF, BMP or WebP file. Its result, a
   `PartialImage`, holds the picture with every pixel that could not be read transparent, the first fault,
