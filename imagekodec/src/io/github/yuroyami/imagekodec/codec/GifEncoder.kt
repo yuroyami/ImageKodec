@@ -62,7 +62,7 @@ internal object GifEncoder {
         // The milliseconds still to state: less than 0 after a frame that was too short.
         var owed = 0L
         return IntArray(frames.size) { i ->
-            val millis = maxOf(0, frames[i].delayMillis)
+            val millis = frames[i].delayMillis
             val raw = frames[i].delayRawCentiseconds
             when {
                 // What a GIF states for "as fast as possible" goes back as it was.
@@ -90,15 +90,11 @@ internal object GifEncoder {
         dither: Boolean,
         metadata: ImageMetadata,
     ): ByteArray {
-        require(frames.isNotEmpty()) { "GIF needs at least one frame" }
         require(loopCount in 0L..65_536L) { "GIF total play count must be in 0..65536" }
         val width = frames[0].width
         val height = frames[0].height
         require(width <= MAX_SIDE && height <= MAX_SIDE) {
             "GIF stores each side in 16 bits, so ${width}x$height is larger than $MAX_SIDE"
-        }
-        require(frames.all { it.width == width && it.height == height }) {
-            "every GIF frame must share the canvas size"
         }
 
         val quant = quantise(frames)

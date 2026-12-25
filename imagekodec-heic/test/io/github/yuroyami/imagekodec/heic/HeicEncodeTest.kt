@@ -139,6 +139,9 @@ class HeicEncodeTest {
             val file = ImageKodec.encodeHeic(bitmap, HeifEncodeOptions(lossless = true, effort = 1, thumbnailSize = 16, orientation = o), ImageMetadata(exif, xmp, icc))
             assertEquals(o, ImageKodec.probe(file).orientation, "$o")
             assertContentEquals(bitmap.oriented(o).argb, ImageKodec.decode(file, applyOrientation = true).argb, "$o")
+            // The animation of a turned still states the size of its turned frame (#236).
+            val animation = ImageKodec.decodeAnimation(file, applyOrientation = true)
+            assertEquals(bitmap.oriented(o).let { it.width to it.height }, animation.width to animation.height, "$o")
             val thumb = assertNotNull(ImageKodec.decodeThumbnail(file), "$o")
             assertEquals(16 to 9, thumb.width to thumb.height)
             val meta = ImageKodec.readMetadata(file)

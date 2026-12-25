@@ -276,9 +276,6 @@ internal object PngWriter {
         val frames = animation.frames
         val width = animation.width
         val height = animation.height
-        require(frames.all { it.bitmap.width == width && it.bitmap.height == height }) {
-            "every APNG frame must share the ${width}x$height canvas"
-        }
         require(animation.loopCount in 0L..0xFFFFFFFFL) { "an APNG play count is a 32-bit value, not ${animation.loopCount}" }
         if (frames.size == 1) return encode(frames[0].bitmap, options, metadata, cancel)
         val profiled = described(metadata)

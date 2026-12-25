@@ -70,6 +70,34 @@ class AnimationFramesTest {
         }
     }
 
+    /** A turned AVIF still stated the size of a picture turned twice (#236). */
+    @Test
+    fun aTurnedFileStatesTheSizeOfItsFrames() {
+        val still = source.frames[0].bitmap
+        val heif = HeifEncodeOptions(effort = 1, orientation = Orientation.Rotate90)
+        val exif = ImageMetadata(exif = MetadataFixtures.exif(6))
+        val turned = mapOf(
+            "AVIF still" to ImageKodec.encodeAvif(still, heif),
+            "AVIF" to ImageKodec.encodeAvif(source, heif),
+            "PNG still" to ImageKodec.encodePng(still, exif),
+            "APNG" to ImageKodec.encodePng(source, PngEncodeOptions(), exif),
+            "WebP still" to ImageKodec.encodeWebp(still, exif),
+            "WebP" to ImageKodec.encodeWebp(source, WebpEncodeOptions(effort = 1), exif),
+            "JXL still" to ImageKodec.encodeJxl(still, JxlEncodeOptions(orientation = Orientation.Rotate90)),
+            "JXL" to ImageKodec.encodeJxl(source, JxlEncodeOptions(orientation = Orientation.Rotate90)),
+            "JPEG" to ImageKodec.encodeJpeg(still, JpegEncodeOptions(), exif),
+        )
+        for ((name, data) in turned) for (upright in listOf(true, false)) {
+            val label = "$name, upright $upright"
+            val size = ImageKodec.decode(data, applyOrientation = upright).let { it.width to it.height }
+            assertEquals(if (upright) 23 to 37 else 37 to 23, size, label)
+            val animation = ImageKodec.decodeAnimation(data, applyOrientation = upright)
+            assertEquals(size, animation.width to animation.height, label)
+            val timing = ImageKodec.decodeAnimationFrames(data, applyOrientation = upright) { assertEquals(size, it.bitmap.width to it.bitmap.height, label) }
+            assertEquals(size, timing.width to timing.height, "$label, handed out")
+        }
+    }
+
     @Test
     fun theFrameLimitsRefuseTheSameFiles() {
         for (name in listOf("GIF", "APNG", "WebP", "AVIF", "JXL")) {

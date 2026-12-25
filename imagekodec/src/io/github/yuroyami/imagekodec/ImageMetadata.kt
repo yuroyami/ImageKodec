@@ -7,6 +7,8 @@ package io.github.yuroyami.imagekodec
  * for (#186), so a re-encoded camera photo keeps its capture date, its place, its camera and its
  * colours. A GIF keeps no EXIF, and a BMP only the profile.
  *
+ * The arrays are kept as given, not copied: treat them as read-only.
+ *
  * @property exif the EXIF block: the TIFF structure that follows `Exif\0\0` in a JPEG APP1
  *   segment, as a PNG `eXIf` chunk stores it, or null.
  * @property xmp the XMP packet, as text, or null.

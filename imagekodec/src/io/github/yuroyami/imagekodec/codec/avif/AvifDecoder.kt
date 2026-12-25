@@ -1,6 +1,7 @@
 package io.github.yuroyami.imagekodec.codec.avif
 
 import io.github.yuroyami.imagekodec.internal.FrameGuard
+import io.github.yuroyami.imagekodec.internal.DecodedFrames
 import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.keptPixels
 import io.github.yuroyami.imagekodec.internal.kept
@@ -19,7 +20,6 @@ import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageFormat
 import io.github.yuroyami.imagekodec.ImageInfo
 import io.github.yuroyami.imagekodec.ImageTooLargeException
-import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
 import io.github.yuroyami.imagekodec.KiteFrame
@@ -247,16 +247,17 @@ internal object AvifDecoder {
      * coded at another size than the first, which AV1 allows mid-sequence, is scaled to the first
      * frame's size, as a player shows every frame in one window.
      */
-    fun decodeAnimation(data: ByteArray, maxFrames: Int, cancellationCheck: (() -> Unit)?, frameHook: FrameHook? = null): KiteAnimation =
+    fun decodeAnimation(data: ByteArray, maxFrames: Int, cancellationCheck: (() -> Unit)?, frameHook: FrameHook? = null): DecodedFrames =
         labelled(data) { animation(data, maxFrames, cancellationCheck, frameHook) }
 
-    private fun animation(data: ByteArray, maxFrames: Int, cancellationCheck: (() -> Unit)?, frameHook: FrameHook?): KiteAnimation {
+    private fun animation(data: ByteArray, maxFrames: Int, cancellationCheck: (() -> Unit)?, frameHook: FrameHook?): DecodedFrames {
         val p = plan(data, probing = false)
         val track = p.track
         if (track == null) {
             // A still checks as decode does, once a row of superblocks of each picture it is made of (#170).
-            val still = frameHook.ofFresh(render(p, wide = false, cancellationCheck).bitmap)
-            return KiteAnimation(still.width, still.height, listOf(frameHook.kept(KiteFrame(still, delayMillis = 0, delayRawCentiseconds = 0))), loopCount = 1)
+            val picture = render(p, wide = false, cancellationCheck).bitmap
+            val still = frameHook.ofFresh(picture)
+            return DecodedFrames(picture.width, picture.height, listOf(frameHook.kept(KiteFrame(still, delayMillis = 0, delayRawCentiseconds = 0))), loopCount = 1)
         }
         p.unsupported?.let { throw UnsupportedImageException(it) }
         val c = p.c
@@ -314,7 +315,7 @@ internal object AvifDecoder {
             bitmaps += frameHook.kept(timed(shown, rank)).bitmap
         }
         val frames = bitmaps.mapIndexed { rank, bitmap -> timed(bitmap, rank + skipped) }
-        return KiteAnimation(width, height, frames, p.loopCount)
+        return DecodedFrames(width, height, frames, p.loopCount)
     }
 
     /**

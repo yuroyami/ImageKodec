@@ -134,11 +134,8 @@ class HeicSequenceEncodeTest {
 
     @Test
     fun hostileArgumentsThrow() {
-        val a = moving(8, 8, 2)
-        val wrongSize = KiteAnimation(8, 8, listOf(a.frames[0], KiteFrame(KiteBitmap(7, 8, IntArray(56)), 40, 4)), 0)
-        assertFailsWith<IllegalArgumentException> { ImageKodec.encodeHeic(wrongSize, HeifEncodeOptions()) }
-        val negative = KiteAnimation(8, 8, listOf(KiteFrame(a.frames[0].bitmap, -1, 0)), 0)
-        assertFailsWith<IllegalArgumentException> { ImageKodec.encodeHeic(negative, HeifEncodeOptions()) }
+        val wide = KiteAnimation(65536, 1, listOf(KiteFrame(KiteBitmap(65536, 1, IntArray(65536)), 40, 4)), 0)
+        assertFailsWith<IllegalArgumentException> { ImageKodec.encodeHeic(wide, HeifEncodeOptions()) }
     }
 
     private companion object {

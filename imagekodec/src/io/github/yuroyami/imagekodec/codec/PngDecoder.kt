@@ -1,6 +1,7 @@
 package io.github.yuroyami.imagekodec.codec
 
 import io.github.yuroyami.imagekodec.internal.FrameGuard
+import io.github.yuroyami.imagekodec.internal.DecodedFrames
 import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.Salvage
 import io.github.yuroyami.imagekodec.internal.keptPixels
@@ -17,7 +18,6 @@ import io.github.yuroyami.archivekodec.codec.deflate.InflateOptions
 import io.github.yuroyami.archivekodec.security.ArchiveLimits
 import io.github.yuroyami.archivekodec.wrapper.Zlib as ArchiveZlib
 import io.github.yuroyami.imagekodec.ImageDecodeException
-import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
 import io.github.yuroyami.imagekodec.KiteFrame
@@ -157,7 +157,7 @@ internal object PngDecoder {
         maxFrames: Int = Int.MAX_VALUE,
         cancellationCheck: (() -> Unit)? = null,
         frameHook: FrameHook? = null,
-    ): KiteAnimation {
+    ): DecodedFrames {
         val png = parse(data, wantAnimation = true, maxFrames = maxFrames)
 
         if (png.frames.isEmpty()) return defaultImageAlone(png, frameHook, cancellationCheck)
@@ -199,10 +199,10 @@ internal object PngDecoder {
             cancellationCheck?.invoke()
         }
 
-        return KiteAnimation(png.width, png.height, out, png.loopCount)
+        return DecodedFrames(png.width, png.height, out, png.loopCount)
     }
 
-    private fun defaultImageAlone(png: Png, frameHook: FrameHook?, cancel: (() -> Unit)?): KiteAnimation {
+    private fun defaultImageAlone(png: Png, frameHook: FrameHook?, cancel: (() -> Unit)?): DecodedFrames {
         val mapWide = frameHook?.mapWide?.takeIf { png.bitDepth == 16 }
         val still = if (mapWide == null) {
             frameHook.ofFresh(KiteBitmap(png.width, png.height, renderSubImage(png, png.width, png.height, png.idat, cancel)))
@@ -210,7 +210,7 @@ internal object PngDecoder {
             val channels = channels16(png)
             mapWide(KiteBitmap16(png.width, png.height, channels, renderSubImage16(png, png.width, png.height, png.idat, channels, cancel)))
         }
-        return KiteAnimation(
+        return DecodedFrames(
             width = png.width,
             height = png.height,
             frames = listOf(frameHook.kept(KiteFrame(still, delayMillis = 0, delayRawCentiseconds = 0))),

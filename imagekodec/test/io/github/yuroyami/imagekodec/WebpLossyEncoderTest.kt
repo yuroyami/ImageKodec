@@ -240,9 +240,6 @@ class WebpLossyEncoderTest {
             ImageKodec.encodeWebp(KiteAnimation(anim.width, anim.height, anim.frames, 70000), WebpEncodeOptions())
         }
         assertFailsWith<IllegalArgumentException> {
-            ImageKodec.encodeWebp(KiteAnimation(anim.width, anim.height, anim.frames + KiteFrame(photo(3, 3), 10, 1), 0), WebpEncodeOptions())
-        }
-        assertFailsWith<IllegalArgumentException> {
             ImageKodec.encodeWebp(KiteAnimation(anim.width, anim.height, anim.frames + KiteFrame(anim.frames[0].bitmap, 1 shl 24, 1), 0), WebpEncodeOptions())
         }
     }

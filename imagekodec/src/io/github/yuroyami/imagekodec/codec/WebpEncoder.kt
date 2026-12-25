@@ -168,10 +168,7 @@ internal object WebpEncoder {
         val w = animation.width
         val h = animation.height
         for ((i, f) in animation.frames.withIndex()) {
-            require(f.bitmap.width == w && f.bitmap.height == h) {
-                "frame $i is ${f.bitmap.width}x${f.bitmap.height}, not the ${w}x$h canvas"
-            }
-            require(f.delayMillis in 0..0xFFFFFF) { "frame $i's delay of ${f.delayMillis} ms does not fit WebP's 24 bits" }
+            require(f.delayMillis <= 0xFFFFFF) { "frame $i's delay of ${f.delayMillis} ms does not fit WebP's 24 bits" }
         }
         require(animation.loopCount <= 0xFFFF) { "a WebP loop count is at most 65535, not ${animation.loopCount}" }
         val limit = if (options.lossless) 16384 else MAX_LOSSY

@@ -64,9 +64,6 @@ internal object PngEncoder {
         val frames = animation.frames
         val width = animation.width
         val height = animation.height
-        require(frames.all { it.bitmap.width == width && it.bitmap.height == height }) {
-            "every APNG frame must share the ${width}x$height canvas"
-        }
         require(animation.loopCount in 0L..0xFFFFFFFFL) { "an APNG play count is a 32-bit value, not ${animation.loopCount}" }
         if (frames.size == 1) return encode(frames[0].bitmap)
         val alpha = frames.any { it.bitmap.hasTransparency() }
@@ -163,7 +160,7 @@ internal object PngEncoder {
         writeBe32(d, 8, h)
         writeBe32(d, 12, x)
         writeBe32(d, 16, y)
-        val millis = maxOf(0, delayMillis)
+        val millis = delayMillis
         require(millis < 65_535_500) { "an APNG frame lasts at most 65535 seconds, not $millis ms" }
         val (num, den) = when {
             millis <= 0xFFFF -> millis to 1000

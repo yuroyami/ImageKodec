@@ -1,6 +1,7 @@
 package io.github.yuroyami.imagekodec.codec.jxl
 
 import io.github.yuroyami.imagekodec.internal.FrameGuard
+import io.github.yuroyami.imagekodec.internal.DecodedFrames
 import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.keptPixels
 import io.github.yuroyami.imagekodec.internal.kept
@@ -9,7 +10,6 @@ import io.github.yuroyami.imagekodec.ColorProfile
 import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageFormat
 import io.github.yuroyami.imagekodec.ImageInfo
-import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
 import io.github.yuroyami.imagekodec.KiteFrame
@@ -227,7 +227,7 @@ internal object JxlDecoder {
     }
 
     /** Every frame a viewer shows, the first [maxFrames] of them, with how long each stays. */
-    fun decodeAnimation(data: ByteArray, maxFrames: Int, cancellationCheck: (() -> Unit)?, frameHook: FrameHook? = null): KiteAnimation {
+    fun decodeAnimation(data: ByteArray, maxFrames: Int, cancellationCheck: (() -> Unit)?, frameHook: FrameHook? = null): DecodedFrames {
         val s = open(data)
         val h = s.header
         val animation = h.animation
@@ -260,7 +260,7 @@ internal object JxlDecoder {
             out.size < maxFrames
         }
         if (out.isEmpty()) jxlFail("no frame to show")
-        return KiteAnimation(h.width, h.height, out, if (animation != null) animation.numLoops else 1)
+        return DecodedFrames(h.width, h.height, out, if (animation != null) animation.numLoops else 1)
     }
 
     /** The header of every frame of [data] in file order, the preview left out, read without the samples. The tests ask it which coding tools a file uses. */

@@ -137,7 +137,7 @@ public class HeifCodecInfo(
  * The decoded planes of one picture: luma [width] by [height], then chroma subsampled by
  * [subX] and [subY] (each 0 or 1), or luma alone when [planes] holds one plane. Each plane's rows are
  * [strides] samples apart. Samples are unsigned in the low [bitDepthLuma] or [bitDepthChroma] bits
- * of each `Short`. [fullRange] is false for the limited range of studio video.
+ * of each `Short`. [fullRange] is false for the limited range of studio video. The arrays are not copied.
  */
 @ExperimentalHeifCodecApi
 public class HeifPlanes(

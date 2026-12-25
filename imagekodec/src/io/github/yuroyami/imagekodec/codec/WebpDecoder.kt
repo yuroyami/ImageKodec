@@ -1,6 +1,7 @@
 package io.github.yuroyami.imagekodec.codec
 
 import io.github.yuroyami.imagekodec.internal.FrameGuard
+import io.github.yuroyami.imagekodec.internal.DecodedFrames
 import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.Salvage
 import io.github.yuroyami.imagekodec.internal.keptPixels
@@ -8,7 +9,6 @@ import io.github.yuroyami.imagekodec.internal.kept
 import io.github.yuroyami.imagekodec.internal.ofCanvas
 import io.github.yuroyami.imagekodec.internal.ofFresh
 import io.github.yuroyami.imagekodec.ImageDecodeException
-import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteFrame
 import io.github.yuroyami.imagekodec.internal.Budget
@@ -43,11 +43,11 @@ internal object WebpDecoder {
         maxFrames: Int = Int.MAX_VALUE,
         cancellationCheck: (() -> Unit)? = null,
         frameHook: FrameHook? = null,
-    ): KiteAnimation {
+    ): DecodedFrames {
         val file = parse(data)
         if (!file.animated) {
             val still = decode(data, cancellationCheck)
-            return KiteAnimation(
+            return DecodedFrames(
                 width = still.width,
                 height = still.height,
                 frames = listOf(frameHook.kept(KiteFrame(frameHook.ofFresh(still), delayMillis = 0, delayRawCentiseconds = 0))),
@@ -103,7 +103,7 @@ internal object WebpDecoder {
             cancellationCheck?.invoke()
         }
 
-        return KiteAnimation(w, h, out, file.loopCount.toLong())
+        return DecodedFrames(w, h, out, file.loopCount.toLong())
     }
 
     // --- container --------------------------------------------------------------

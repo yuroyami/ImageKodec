@@ -24,6 +24,9 @@ let animation = try KiteAnimation(width: 1, height: 1, frames: [frame], loopCoun
 expectsError("negative animation play count") {
     _ = try KiteAnimation(width: 1, height: 1, frames: [frame], loopCount: -1)
 }
+expectsError("animation frame of another size") {
+    _ = try KiteAnimation(width: 2, height: 1, frames: [frame], loopCount: 1)
+}
 let largeCount = try KiteAnimation(width: 1, height: 1, frames: [frame], loopCount: 4294967295)
 precondition(largeCount.loopCount == 4294967295)
 let wideBitmap = try KiteBitmap(width: 3, height: 2, argb: KotlinIntArray(size: 6))
@@ -42,5 +45,5 @@ expectsError("animation scale") { _ = try animation.scaled(maxWidth: 0, maxHeigh
 expectsError("bitmap exact downscale") { _ = try bitmap.downscaledTo(targetWidth: 2, targetHeight: 1) }
 expectsError("animation exact downscale") { _ = try animation.downscaledTo(targetWidth: 0, targetHeight: 1) }
 expectsError("gain map constructor") { _ = try GainMap(jpeg: KotlinByteArray(size: 10), primaryIso: nil) }
-precondition(caught == 11)
-print("All eleven argument failures were recovered in Swift; the large play count is exact")
+precondition(caught == 12)
+print("All twelve argument failures were recovered in Swift; the large play count is exact")

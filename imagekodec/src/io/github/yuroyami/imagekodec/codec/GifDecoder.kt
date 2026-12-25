@@ -2,13 +2,13 @@ package io.github.yuroyami.imagekodec.codec
 
 import io.github.yuroyami.imagekodec.codec.GifLooping.subBlocks
 import io.github.yuroyami.imagekodec.internal.FrameGuard
+import io.github.yuroyami.imagekodec.internal.DecodedFrames
 import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.Salvage
 import io.github.yuroyami.imagekodec.internal.keptPixels
 import io.github.yuroyami.imagekodec.internal.kept
 import io.github.yuroyami.imagekodec.internal.ofCanvas
 import io.github.yuroyami.imagekodec.ImageDecodeException
-import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteFrame
 import io.github.yuroyami.imagekodec.internal.Budget
@@ -64,7 +64,7 @@ internal object GifDecoder {
         cancellationCheck: (() -> Unit)? = null,
         frameHook: FrameHook? = null,
         salvage: Salvage? = null,
-    ): KiteAnimation {
+    ): DecodedFrames {
         val r = ByteReader(data)
 
         // --- header + logical screen descriptor --------------------------------
@@ -176,7 +176,7 @@ internal object GifDecoder {
                             ),
                         ),
                     )
-                    if (frames.size == maxFrames) return KiteAnimation(width, height, frames, loopCount)
+                    if (frames.size == maxFrames) return DecodedFrames(width, height, frames, loopCount)
                     cancellationCheck?.invoke()
 
                     // Dispose AFTER presenting, preparing the canvas for the next frame.
@@ -225,7 +225,7 @@ internal object GifDecoder {
         }
 
         if (frames.isEmpty()) throw ImageDecodeException("GIF: no image data before trailer")
-        return KiteAnimation(width, height, frames, loopCount)
+        return DecodedFrames(width, height, frames, loopCount)
     }
 
     // -------------------------------------------------------------------------

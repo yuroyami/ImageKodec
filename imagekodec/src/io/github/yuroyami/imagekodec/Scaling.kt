@@ -318,7 +318,7 @@ public fun KiteAnimation.scaled(maxWidth: Int, maxHeight: Int): KiteAnimation {
  * dimensions return this instance.
  *
  * @throws IllegalArgumentException if either dimension is not positive or
- *   exceeds the corresponding canvas or frame dimension
+ *   exceeds the corresponding canvas dimension
  */
 @Throws(IllegalArgumentException::class)
 public fun KiteAnimation.downscaledTo(targetWidth: Int, targetHeight: Int): KiteAnimation {

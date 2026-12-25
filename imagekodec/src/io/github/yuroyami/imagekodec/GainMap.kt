@@ -11,6 +11,8 @@ package io.github.yuroyami.imagekodec
  * pixels; an encode of a bitmap of another aspect ratio, a crop for one, leaves it out together
  * with the HDR fields of the XMP packet.
  *
+ * The arrays are kept as given, not copied: treat them as read-only.
+ *
  * @property jpeg the gain map image, a whole JPEG file with its own `hdrgm` XMP packet or ISO
  *   21496-1 segment, which hold its parameters.
  * @property primaryIso the body of the ISO 21496-1 `APP2` segment of the main image, which names

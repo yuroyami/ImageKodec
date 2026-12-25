@@ -87,7 +87,7 @@ public enum class Jp2Progression {
 public class Jp2EncodeOptions @Throws(IllegalArgumentException::class) public constructor(
     public val quality: Int = 75,
     public val lossless: Boolean = false,
-    public val ratios: List<Double> = emptyList(),
+    ratios: List<Double> = emptyList(),
     public val layers: Int = 1,
     public val codestreamOnly: Boolean = false,
     public val tileWidth: Int = 0,
@@ -108,6 +108,9 @@ public class Jp2EncodeOptions @Throws(IllegalArgumentException::class) public co
     public val bitsPerSample: Int = 0,
     public val highThroughput: Boolean = false,
 ) {
+    // A copy of the list given, so the options stay as they were checked.
+    public val ratios: List<Double> = ratios.toList()
+
     init {
         require(quality in 0..100) { "quality must be 0 to 100, was $quality" }
         require(layers in 1..MAX_LAYERS) { "layers must be 1 to $MAX_LAYERS, was $layers" }

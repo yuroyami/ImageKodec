@@ -115,12 +115,6 @@ internal object JxlEncoder {
     }
 
     fun encode(animation: KiteAnimation, options: JxlEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray {
-        for (f in animation.frames) {
-            require(f.bitmap.width == animation.width && f.bitmap.height == animation.height) {
-                "JPEG XL: frame of ${f.bitmap.width}x${f.bitmap.height} on a canvas of ${animation.width}x${animation.height}"
-            }
-            require(f.delayMillis >= 0) { "JPEG XL: frame delay ${f.delayMillis} ms is negative" }
-        }
         require(animation.loopCount <= 0xFFFFFFFFL) { "JPEG XL: play count ${animation.loopCount} does not fit 32 bits" }
         // Every frame shares one header, so alpha and colour are decided over all of them.
         val alpha = animation.frames.any { it.bitmap.hasTransparency() }

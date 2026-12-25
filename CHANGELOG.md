@@ -55,6 +55,9 @@ reviewable in the diff.
 
 ### Changed
 
+- `KiteAnimation` refuses a frame of another size than the canvas and a negative delay, with an
+  `IllegalArgumentException` that names the frame, and copies its list of frames. Before, each encoder
+  refused such a frame in its own way, or wrote it. `Jp2EncodeOptions` copies `ratios` (#236).
 - `CcittFax.decode` returns the rows it can read from damaged data, where it threw. Group 4 keeps the
   rows above the damage. Group 3 with EOL codes goes on at the next EOL and repeats the last good row
   in place of a lost one. `CcittFax.decodeStrict`, which is new, refuses such data as before. TIFF
@@ -163,6 +166,8 @@ reviewable in the diff.
 - An AVIF or HEIC item whose coded picture is over 2^20 pixels and over four times its `ispe`, or its HEVC
   conformance window, is refused before it decodes. A damaged file of 380 bytes allocated 267 MB for a
   picture of 12 by 10 (#274).
+- `decodeAnimation` with `applyOrientation = true` gives the right size for an AVIF or HEIC still that is turned
+  by 90 degrees. Before, `width` and `height` of the animation were swapped, though its frame was right (#236).
 - The constructor of `GainMap` carries `@Throws`, so Swift catches the error for a gain map that is not a
   JPEG, where the app ended. So do `registerHeifCodec`, `encodeTiff(bitmap)`, `encodeTiff16(bitmap)` and
   `encodePng(bitmap, metadata)`, which can refuse an argument too. Swift code calls them with `try` (#233).

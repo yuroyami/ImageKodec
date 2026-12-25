@@ -2,6 +2,7 @@ package io.github.yuroyami.imagekodec
 
 import io.github.yuroyami.imagekodec.internal.Budget
 import io.github.yuroyami.imagekodec.internal.FrameGuard
+import io.github.yuroyami.imagekodec.internal.DecodedFrames
 import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.Salvage
 import io.github.yuroyami.imagekodec.internal.cancellable
@@ -938,8 +939,7 @@ public object ImageKodec {
      * carries alpha, each frame's delay to the millisecond and the animation's loop
      * count. Lossless: [decodeAnimation] returns the same frames, delays and loop
      * count, and a reader without APNG support shows the first frame. A single frame
-     * is written as a plain PNG. Frames must all be canvas-sized, which is exactly
-     * what [decodeAnimation] produces.
+     * is written as a plain PNG.
      *
      * Each frame after the first stores only the rectangle that changed, replacing the
      * canvas there or drawn over it, whichever compresses smaller.
@@ -947,8 +947,7 @@ public object ImageKodec {
      * An APNG states a delay as a fraction of 16-bit numbers, so one above 65,535 ms is rounded
      * to 10 ms, and one above 655,354 ms to a second.
      *
-     * @throws IllegalArgumentException if the frames are not all canvas-sized, if the
-     *   play count does not fit APNG's 32 bits, or if a frame lasts longer than 65,535 seconds
+     * @throws IllegalArgumentException if the play count does not fit APNG's 32 bits, or if a frame lasts longer than 65,535 seconds
      */
     @Throws(IllegalArgumentException::class)
     public fun encodePng(animation: KiteAnimation): ByteArray = PngEncoder.encode(animation)
@@ -1240,9 +1239,8 @@ public object ImageKodec {
     /**
      * Encode [animation] as an animated WebP (#178): an `ANIM` chunk with the loop count and
      * [WebpEncodeOptions.background], and an `ANMF` chunk for each frame with its delay to the
-     * millisecond, every frame lossless or every frame lossy as [options] say. Frames must all be
-     * canvas-sized, which is exactly what [decodeAnimation] produces. A single frame is written as
-     * a still image.
+     * millisecond, every frame lossless or every frame lossy as [options] say. A single
+     * frame is written as a still image.
      *
      * Each frame after the first stores only the rectangle where it differs from what a decoder
      * shows by then, replacing that rectangle or, when every changed pixel is opaque, drawn over
@@ -1252,9 +1250,8 @@ public object ImageKodec {
      *
      * [cancellationCheck] runs as the still encoder runs it, and after each frame.
      *
-     * @throws IllegalArgumentException if the frames are not all canvas-sized, the canvas is
-     *   larger than a WebP frame stores, a delay does not fit WebP's 24 bits, or the loop count
-     *   is above 65535
+     * @throws IllegalArgumentException if the canvas is larger than a WebP frame stores, a delay
+     *   does not fit WebP's 24 bits, or the loop count is above 65535
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeWebp(
@@ -1546,9 +1543,8 @@ public object ImageKodec {
      * codes each frame as one AV1 frame. [cancellationCheck] runs at least once a frame and once a row of
      * superblocks, and what it throws comes out of this call as it is.
      *
-     * @throws IllegalArgumentException if a frame's bitmap is not the animation's size, a delay is negative, the
-     *   picture is too large for a HEIF reader (65535 on a side), or [KiteAnimation.loopCount] plays last more than
-     *   [Long.MAX_VALUE] milliseconds
+     * @throws IllegalArgumentException if the picture is too large for a HEIF reader (65535 on a side), or
+     *   [KiteAnimation.loopCount] plays last more than [Long.MAX_VALUE] milliseconds
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeAvif(
@@ -1778,8 +1774,7 @@ public object ImageKodec {
 
     /**
      * Encode [animation] as an animated GIF89a: one shared colour table, per-frame
-     * delays, and the NETSCAPE2.0 loop count. Frames must all be canvas-sized,
-     * which is exactly what [decodeAnimation] produces.
+     * delays, and the NETSCAPE2.0 loop count.
      *
      * Every frame after the first holds only the rectangle that differs from the one before, with the
      * pixels that did not change left transparent, so an animation in which little moves is little
@@ -1791,8 +1786,7 @@ public object ImageKodec {
      * show as stated: they show a shorter one for 100 ms.
      *
      * @throws IllegalArgumentException if the canvas is larger than 65535 on a side, which a GIF
-     *   cannot store, if the frames are not all canvas-sized, or if the total play
-     *   count is outside GIF's 0..65536 range (0 means forever)
+     *   cannot store, or if the total play count is outside GIF's 0..65536 range (0 means forever)
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeGif(animation: KiteAnimation, dither: Boolean = true): ByteArray =
@@ -1942,9 +1936,8 @@ public object ImageKodec {
      * rectangle of the one before is coded as that rectangle over a saved copy of it. Lossy or
      * lossless as [options] says (#179).
      *
-     * @throws IllegalArgumentException if a frame is not of the canvas's size, a delay is
-     *   negative, the play count does not fit 32 bits, a side is larger than 262144, or the ICC
-     *   profile does not fit as for a still picture
+     * @throws IllegalArgumentException if the play count does not fit 32 bits, a side is larger
+     *   than 262144, or the ICC profile does not fit as for a still picture
      */
     @Throws(IllegalArgumentException::class)
     public fun encodeJxl(
@@ -2084,7 +2077,7 @@ public object ImageKodec {
         maxFrames: Int = Int.MAX_VALUE,
         colorTarget: ColorTarget = ColorTarget.Source,
         cancellationCheck: (() -> Unit)? = null,
-    ): KiteAnimation = wholeFrames(data, applyOrientation, maxFrames, colorTarget, cancellationCheck, null)
+    ): KiteAnimation = wholeFrames(data, applyOrientation, maxFrames, colorTarget, cancellationCheck, null).toAnimation()
 
     /** The frames of [data] at their own size. With a [sink], each frame goes there and the result has only its delays. */
     private fun wholeFrames(
@@ -2094,7 +2087,7 @@ public object ImageKodec {
         colorTarget: ColorTarget,
         cancellationCheck: (() -> Unit)?,
         sink: ((KiteFrame) -> Unit)?,
-    ): KiteAnimation {
+    ): DecodedFrames {
         require(maxFrames >= 1) { "maxFrames must be at least 1, was $maxFrames" }
         val format = detect(data)
         // A deep still in a format that can animate converts as decode converts it, at its own
@@ -2113,7 +2106,7 @@ public object ImageKodec {
                 frames = listOf(KiteFrame(single, delayMillis = 0, delayRawCentiseconds = 0)),
                 loopCount = 1,
             ).let { if (applyOrientation) it.oriented(probeOrNull(data)?.orientation ?: Orientation.Normal) else it }
-                .also { if (sink != null) it.frames.forEach(sink) }
+                .let { if (sink != null) it.frames.forEach(sink); DecodedFrames(it) }
         }
         val info = probeOrNull(data)
         if (format == ImageFormat.GIF && info != null) checkGifFrames(data, info, maxFrames, info.width, info.height)
@@ -2130,7 +2123,7 @@ public object ImageKodec {
         }
         val decoded = cancellable(cancellationCheck) { cancel -> frames(format!!, data, maxFrames, cancel, hook) }
         if (!orientation.swapsAxes) return decoded
-        return KiteAnimation(decoded.height, decoded.width, decoded.frames, decoded.loopCount)
+        return DecodedFrames(decoded.height, decoded.width, decoded.frames, decoded.loopCount)
     }
 
     /**
@@ -2148,7 +2141,7 @@ public object ImageKodec {
     }
 
     /** The animation of [data], of a [format] in [FRAME_BY_FRAME], with [hook] run on each frame. */
-    private fun frames(format: ImageFormat, data: ByteArray, maxFrames: Int, cancel: (() -> Unit)?, hook: FrameHook?): KiteAnimation =
+    private fun frames(format: ImageFormat, data: ByteArray, maxFrames: Int, cancel: (() -> Unit)?, hook: FrameHook?): DecodedFrames =
         when (format) {
             ImageFormat.GIF -> GifDecoder.decode(data, maxFrames, cancel, hook)
             ImageFormat.PNG -> PngDecoder.decodeAnimation(data, maxFrames, cancel, hook)
@@ -2181,7 +2174,8 @@ public object ImageKodec {
         maxFrames: Int = Int.MAX_VALUE,
         colorTarget: ColorTarget = ColorTarget.Source,
         cancellationCheck: (() -> Unit)? = null,
-    ): KiteAnimation = downscaledFrames(data, width, height, applyOrientation, maxFrames, colorTarget, cancellationCheck, null)
+    ): KiteAnimation =
+        downscaledFrames(data, width, height, applyOrientation, maxFrames, colorTarget, cancellationCheck, null).toAnimation()
 
     /**
      * Decode [data] as [decodeAnimation] does, but hand each frame to [onFrame] as soon as it is ready
@@ -2241,13 +2235,13 @@ public object ImageKodec {
         colorTarget: ColorTarget,
         cancellationCheck: (() -> Unit)?,
         sink: ((KiteFrame) -> Unit)?,
-    ): KiteAnimation {
+    ): DecodedFrames {
         require(maxFrames >= 1) { "maxFrames must be at least 1, was $maxFrames" }
         require(width >= 1 && height >= 1) { "downscale target must be positive: ${width}x$height" }
-        fun inFull(): KiteAnimation {
+        fun inFull(): DecodedFrames {
             val whole = decodeAnimation(data, applyOrientation, maxFrames, colorTarget, cancellationCheck).downscaledTo(width, height)
             if (sink != null) whole.frames.forEach(sink)
-            return whole
+            return DecodedFrames(whole)
         }
 
         val format = detect(data)
@@ -2278,7 +2272,7 @@ public object ImageKodec {
         } catch (_: CanvasMismatch) {
             return inFull()
         }
-        return KiteAnimation(width, height, decoded.frames, decoded.loopCount)
+        return DecodedFrames(width, height, decoded.frames, decoded.loopCount)
     }
 
     /**

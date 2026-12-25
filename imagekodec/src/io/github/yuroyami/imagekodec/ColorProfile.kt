@@ -26,7 +26,8 @@ package io.github.yuroyami.imagekodec
  *   blue x and y and its white x and y in 0.00002, then its maximum and minimum
  *   luminance in 0.0001 cd/m², as both formats store them.
  *
- * Every field is null when the file does not hold it.
+ * Every field is null when the file does not hold it. The arrays are kept as given, not copied: treat
+ * them as read-only.
  *
  * A conversion reads them in the order the format sets. A PNG's `cICP` comes first,
  * then `iCCP`, `sRGB`, and `gAMA` with `cHRM`, as the PNG third edition orders them;

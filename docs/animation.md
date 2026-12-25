@@ -16,6 +16,9 @@ for (frame in anim.frames) draw(frame.bitmap, frame.delayMillis)
 
 A still image decodes as an animation of one frame.
 
+In an animation you build, each frame has the size of the canvas and a delay of 0 or more. The
+constructor throws `IllegalArgumentException` for any other frame, and it copies the list, not the pixels.
+
 ## Decode less
 
 A thumbnail or a paused image needs only the first frame. With `maxFrames = 1`, nothing past it is

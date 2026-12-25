@@ -111,12 +111,8 @@ class ApngEncoderTest {
     }
 
     @Test
-    fun framesOfAnotherSizeOrAHugePlayCountAreRefused() {
+    fun aHugePlayCountIsRefused() {
         val a = frame(9, 7, 0, alpha = false, translucent = false)
-        val b = frame(8, 7, 0, alpha = false, translucent = false)
-        assertFailsWith<IllegalArgumentException> {
-            ImageKodec.encodePng(KiteAnimation(9, 7, listOf(KiteFrame(a, 100, 10), KiteFrame(b, 100, 10)), 0))
-        }
         assertFailsWith<IllegalArgumentException> {
             ImageKodec.encodePng(KiteAnimation(9, 7, listOf(KiteFrame(a, 100, 10), KiteFrame(a, 100, 10)), 0x1_0000_0000L))
         }

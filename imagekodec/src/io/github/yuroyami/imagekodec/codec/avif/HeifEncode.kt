@@ -110,10 +110,6 @@ internal object HeifEncode {
         val w = animation.width
         val h = animation.height
         require(w in 1..MAX_SIDE && h in 1..MAX_SIDE && w.toLong() * h <= Budget.MAX_PIXELS) { "HEIF: a sequence of $w by $h passes the size a reader accepts" }
-        for ((i, f) in animation.frames.withIndex()) {
-            require(f.bitmap.width == w && f.bitmap.height == h) { "HEIF: frame $i is ${f.bitmap.width} by ${f.bitmap.height} in an animation of $w by $h" }
-            require(f.delayMillis >= 0) { "HEIF: frame $i has a delay of ${f.delayMillis} ms" }
-        }
         val encoder = HeifCodecs.encoder(itemType) ?: throw UnsupportedImageException(if (itemType == "hvc1") NEEDS_HEIC_MODULE else "HEIF encoding of '$itemType' needs its encoder registered")
         val durations = LongArray(animation.frames.size) { maxOf(1, animation.frames[it].delayMillis).toLong() }
         val once = durations.sum()

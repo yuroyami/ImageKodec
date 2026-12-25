@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec.internal
 
+import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
 import io.github.yuroyami.imagekodec.KiteFrame
@@ -22,6 +23,17 @@ internal class FrameHook(
     val mapWide: ((KiteBitmap16) -> KiteBitmap)? = null,
     val map: (KiteBitmap) -> KiteBitmap,
 )
+
+/**
+ * What an animation decoder gives: [frames] as its [FrameHook] left them, turned, scaled or handed to a
+ * sink, for a canvas of [width] by [height]. The decoder states its own canvas, and the facade the one
+ * the hook made of it. A [KiteAnimation] cannot stand for this, as its frames all have the canvas size.
+ */
+internal class DecodedFrames(val width: Int, val height: Int, val frames: List<KiteFrame>, val loopCount: Long) {
+    constructor(animation: KiteAnimation) : this(animation.width, animation.height, animation.frames, animation.loopCount)
+
+    fun toAnimation(): KiteAnimation = KiteAnimation(width, height, frames, loopCount)
+}
 
 /** The pixels a frame of a [width] by [height] canvas keeps after this hook. */
 internal fun FrameHook?.keptPixels(width: Int, height: Int): Long =
