@@ -672,7 +672,8 @@ jobs:
   link-debug-frameworks:
     name: Apple platforms, debug frameworks
     runs-on: macos-latest
-    timeout-minutes: 60
+    # About 70 minutes. The Compose and Coil test programs of three platforms take 20 of them to link.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
