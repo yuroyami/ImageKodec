@@ -65,6 +65,8 @@ test-settings@jvm:
       freeJvmArgs: [ -Xmx3g ]
 
 plugins:
+  # Publishes the JS, Wasm and native code of the module as one Kotlin Archive (KAR).
+  kar-publish: enabled
   abi-check:
     enabled: true
     # `./kotlin check klibAbi` needs a `./kotlin build` of each of these platforms first.

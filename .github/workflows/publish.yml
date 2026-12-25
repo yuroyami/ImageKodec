@@ -105,6 +105,17 @@ jobs:
           done
           ./kotlin task "${tasks[@]}"
 
+      # The zip also holds the klib of the source sets that several native platforms share, such as
+      # src@apple. Each module compiles them in a call of its own, so that the zip step below does not
+      # start the compilers of every module at once.
+      - name: Compile the shared native code, one module at a time
+        run: |
+          for module in imagekodec imagekodec-heic imagekodec-compose imagekodec-coil; do
+            echo "::group::$module"
+            ./kotlin task ":$module:assembleMetadata"
+            echo "::endgroup::"
+          done
+
       # A release whose public API differs from the committed references does not go out.
       - name: Check the public JVM API
         run: ./kotlin check abi -m imagekodec -m imagekodec-compose -m imagekodec-coil -m imagekodec-heic
@@ -112,8 +123,8 @@ jobs:
       - name: Check the public klib API
         run: ./kotlin check klibAbi -m imagekodec -m imagekodec-compose -m imagekodec-coil -m imagekodec-heic
 
-      # The toolchain compiles, signs and zips each module, and the script merges the four zips into
-      # one. Uploaded as one deployment, the release passes Central's checks as a whole and goes out
+      # kar-publish packs each module as a Kotlin Archive (KAR) and signs it, and the script merges the
+      # four zips into one. Uploaded as one deployment, the release passes Central's checks as a whole and goes out
       # complete or not at all. A dry run builds the same zip, so it tests all but the upload.
       - name: Build the Maven Central zip
         env:
@@ -123,6 +134,14 @@ jobs:
 
       - name: List the files in the Maven Central zip
         run: zipinfo -1 build/central-bundle.zip
+
+      # Every artifact, and in each KAR the klib of every platform that the module.yaml names.
+      - name: Check the Maven Central zip
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: >-
+          python3 scripts/check-central-zip.py build/central-bundle.zip "$VERSION"
+          imagekodec imagekodec-compose imagekodec-coil imagekodec-heic
 
       # publishingMode of library.module-template.yaml sets what Central does after its checks:
       # auto publishes the deployment, manual waits until the owner clicks Publish on the Central Portal.
