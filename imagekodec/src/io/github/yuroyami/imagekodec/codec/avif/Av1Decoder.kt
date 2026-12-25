@@ -50,6 +50,9 @@ internal class Av1Decoder(private val operatingPoint: Int = 0, private val topLa
     private var lastOnly = false
     private var lastSize: Pair<Int, Int>? = null
 
+    /** TileNum, the tile that the next tile group of the frame has to start with. */
+    private var nextTile = 0
+
     /** Where a test counts the coding tools the stream used; null otherwise. */
     var toolUse: Av1ToolUse? = null
 
@@ -191,6 +194,7 @@ internal class Av1Decoder(private val operatingPoint: Int = 0, private val topLa
             return
         }
         frameHeader = fh
+        nextTile = 0
         lastSize = fh.upscaledWidth to fh.frameHeight
         pictureCheck?.invoke(fh.upscaledWidth, fh.frameHeight)
         if (headersOnly) return
@@ -243,6 +247,9 @@ internal class Av1Decoder(private val operatingPoint: Int = 0, private val topLa
         }
         r.byteAlignment()
         if (tgEnd >= numTiles || tgStart > tgEnd) throw ImageDecodeException("AV1: tile group $tgStart to $tgEnd of $numTiles tiles")
+        // 6.10.1: tg_start equals TileNum. A stream could send one tile again and again otherwise.
+        if (tgStart != nextTile) throw ImageDecodeException("AV1: a tile group starts at tile $tgStart, not $nextTile")
+        nextTile = tgEnd + 1
         val f = frame
         if (f != null) {
             var pos = r.bytePosition

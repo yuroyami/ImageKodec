@@ -355,4 +355,28 @@ class HeifWorkTest {
         Budget.limits = Budget.Limits(maxWork = work - 1)
         assertRefused(f, "$work pixels of work")
     }
+
+    /** The three fields of an `iloc` extent may have no bytes, so its count of extents costs nothing to raise. */
+    @Test
+    fun extentsWithoutBytesAreNotListed() {
+        fun full(type: String, payload: ByteArray) = HeifParts.box(type, ByteArray(4) + payload)
+        fun file(entries: Int, extents: Int, declared: Boolean): ByteArray {
+            var infe = ByteArray(0)
+            for (id in 1..if (declared) entries else 1) {
+                infe += HeifParts.box("infe", byteArrayOf(2, 0, 0, 0) + HeifParts.be16(id) + HeifParts.be16(0) + "av01".encodeToByteArray() + byteArrayOf(0))
+            }
+            var iloc = HeifParts.be16(0) + HeifParts.be16(entries)
+            for (i in 1..entries) iloc += HeifParts.be16(if (declared) i else 9999) + HeifParts.be16(0) + HeifParts.be16(extents)
+            val hdlr = full("hdlr", ByteArray(4) + "pict".encodeToByteArray() + ByteArray(13))
+            val items = full("iinf", HeifParts.be16(if (declared) entries else 1) + infe)
+            return HeifParts.box("ftyp", "avif".encodeToByteArray() + ByteArray(4) + "avifmif1miaf".encodeToByteArray()) +
+                full("meta", hdlr + full("pitm", HeifParts.be16(1)) + full("iloc", iloc) + items)
+        }
+        for (declared in listOf(true, false)) {
+            for (call in listOf<(ByteArray) -> Any?>({ ImageKodec.probe(it) }, { ImageKodec.decode(it) })) {
+                val message = assertFailsWith<ImageDecodeException> { call(file(400, 0xFFFF, declared)) }.message!!
+                assertTrue("lists 65535 extents of 0 bytes" in message, message)
+            }
+        }
+    }
 }

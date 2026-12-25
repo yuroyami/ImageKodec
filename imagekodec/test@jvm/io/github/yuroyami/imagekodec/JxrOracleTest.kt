@@ -465,6 +465,26 @@ class JxrOracleTest {
         println("JxrOracleTest: $files files, $compared samples equal to JxrDecApp's")
     }
 
+    /**
+     * Small hard-tile files. jxrlib compares the starts of the tile rows with the columns, so a row that starts one or two
+     * columns past the last macroblock makes it write past the end of a row buffer, into the samples of another edge.
+     * `JxrDecoderTest.aTallHardTileFileStartsAsASquareOneDoes` has those files; every other one reads as JxrDecApp reads it.
+     */
+    @Test
+    fun smallHardTileFilesMatchJxrDecApp() {
+        assumeTrue(Tools.hasAll("JxrDecApp"))
+        val wrong = ArrayList<String>()
+        var files = 0
+        for (tile in listOf(16, 32, 48)) for (overlap in 0..2) for (chroma in listOf(JxrChroma.Full, JxrChroma.Half)) for (w in 1..5) for (h in 1..5) {
+            if (overlap > 0 && JxrHardTiles.overruns(w, h, tile)) continue
+            val jxr = JxrHardTiles.file(w, h, tile, overlap, chroma)
+            if (!reference(jxr).samples.contentEquals(ours(jxr).second)) wrong += "$w by $h macroblocks, tiles of $tile, overlap $overlap, $chroma"
+            files++
+        }
+        assertTrue(wrong.isEmpty(), "${wrong.size} of $files files differ: $wrong")
+        println("JxrOracleTest: $files hard-tile files equal to JxrDecApp's")
+    }
+
     @Test
     fun premultipliedAlphaIsDivided() {
         assumeTrue(tools())

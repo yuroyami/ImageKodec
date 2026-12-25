@@ -48,6 +48,9 @@ internal object GifDecoder {
         else -> null
     }
 
+    /** The pixels that one frame of [fw] by [fh] takes to decode and draw on a screen of [width] by [height]. */
+    internal fun frameWork(width: Int, height: Int, fw: Int, fh: Int): Long = maxOf(width.toLong() * height, fw.toLong() * fh)
+
     /**
      * Decodes at most [maxFrames] frames and reads nothing past the last of them.
      *
@@ -120,10 +123,10 @@ internal object GifDecoder {
                         ?: throw ImageDecodeException("GIF: frame has no local color table and no global one exists")
                     val interlaced = fPacked and 0x40 != 0
 
-                    // Every frame composites onto the whole canvas and keeps one frame, so count both
-                    // before the LZW decode and the disposal copy.
+                    // Every frame keeps one canvas, and its work is the canvas or its own rectangle, which
+                    // may stick out of the screen: count both before the LZW decode and the disposal copy.
                     guard.keep(frames.size + 1, width, height)
-                    guard.add(width.toLong() * height)
+                    guard.add(frameWork(width, height, fw, fh))
 
                     val minCodeSize = r.u8()
                     val compressed = r.subBlocks(salvage?.let { s -> { e -> s.report(e) } })

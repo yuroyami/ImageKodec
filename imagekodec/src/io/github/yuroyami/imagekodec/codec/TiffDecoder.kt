@@ -99,9 +99,10 @@ internal object TiffDecoder {
 
     /**
      * Why tiles of [width] by [height] pixels cannot come from a file of [size] bytes or fit the sample buffer, or
-     * null. A tile is unpacked whole, so one far larger than its page has to fit the bounds of an image.
+     * null. A tile is unpacked whole, so one far larger than its page has to fit the bounds of an image. So do all
+     * the tiles of a page of [pageWidth] by [pageHeight] together, unless less than half of what they hold is padding.
      */
-    internal fun tileRefusal(width: Int, height: Int, size: Int, compression: Int, bits: Int, spp: Int, separate: Boolean): String? {
+    internal fun tileRefusal(pageWidth: Int, pageHeight: Int, width: Int, height: Int, size: Int, compression: Int, bits: Int, spp: Int, separate: Boolean): String? {
         if (width <= 0 || height <= 0) return "TIFF: bad tile size ${width}x$height"
         if (width > Budget.MAX_SIDE || height > Budget.MAX_SIDE) return "TIFF: tile ${width}x$height too large"
         val fits = if (compression in 2..4) Budget.fitsAbsolute(width, height)
@@ -109,7 +110,14 @@ internal object TiffDecoder {
         if (!fits) return "TIFF: a ${width}x$height tile cannot come from $size bytes at ${bits * spp} bits per pixel"
         // A 12-bit JPEG unpacks to 16 bits. A tile of subsampled YCbCr takes less than counted here, and always fits.
         val bytes = rowBytes(width, if (separate) 1 else spp, if (compression == 7 && bits == 12) 16 else bits) * height
-        return if (bytes > MAX_BUFFER_BYTES) "TIFF: tile of $bytes bytes exceeds safety limits" else null
+        if (bytes > MAX_BUFFER_BYTES) return "TIFF: tile of $bytes bytes exceeds safety limits"
+        val tiles = ((pageWidth + width - 1) / width).toLong() * ((pageHeight + height - 1) / height)
+        val padded = tiles * width * height
+        val cap = if (compression in 2..4) Budget.MAX_PIXELS else Budget.pixelCap(size, bits * spp, expansion(compression))
+        val planes = if (separate) spp else 1
+        // The tiles are at least one pixel each, and the page has 2^28 at most, so a product of these fits a Long.
+        return if (padded > 2L * pageWidth * pageHeight && (padded > cap || bytes * tiles * planes > MAX_BUFFER_BYTES))
+            "TIFF: $tiles tiles of ${width}x$height for a page of ${pageWidth}x$pageHeight" else null
     }
 
     /** Bytes the blocks of a page may claim in all, whatever the size of the file, and for each byte of it. */
@@ -414,6 +422,11 @@ internal object TiffDecoder {
         val pixels = if (jpegRgb) 2 else photometric
 
         val tiled = entries.containsKey(322)
+        // Before the old-style JPEG reader, which divides by the size of a tile.
+        if (tiled) {
+            tileRefusal(width, height, single(322).toInt(), single(323).toInt(), data.size, compression, bits, spp, separate = planarTag == 2)
+                ?.let { throw ImageDecodeException(it) }
+        }
         val oldJpeg = if (compression == 6) {
             if (bits != 8) throw UnsupportedImageException("TIFF: old-style JPEG with $bits-bit samples is not supported (8-bit only)")
             if (single(512, 1) == 14L) throw UnsupportedImageException("TIFF: old-style lossless JPEG is not supported")
@@ -443,7 +456,8 @@ internal object TiffDecoder {
         // An old-style JPEG image comes out of its one frame with every sample of a pixel together.
         val planar = if (oldJpeg != null) 1 else planarTag
 
-        val references = if (pixels == 2 || pixels == 6) entries[532]?.takeUnless { jpegRgb }?.let {
+        // The tag names codes, which signed and floating-point samples are not.
+        val references = if (pixels == 2 && format == 1 || pixels == 6) entries[532]?.takeUnless { jpegRgb }?.let {
             TiffReferenceBlackWhite.read(data, le, it.type, it.count, it.valueOfs, r.big)
         } else null
 
@@ -511,7 +525,6 @@ internal object TiffDecoder {
         val tileWidth = if (tiled) single(322).toInt() else width
         val tileLength = if (tiled) single(323).toInt() else 0
         if (tiled) {
-            tileRefusal(tileWidth, tileLength, data.size, compression, bits, spp, separate = planar == 2)?.let { throw ImageDecodeException(it) }
             if ((ycbcrUnits || jpegPlanes) && (tileWidth % subH != 0 || tileLength % subV != 0)) {
                 err("tile ${tileWidth}x$tileLength does not align with YCbCr subsampling ${subH}x$subV")
             }
@@ -557,6 +570,14 @@ internal object TiffDecoder {
         )
         val onlyStrip = !tiled && stripsPerPlane == 1
 
+        // A JPEG block may be taller than its strip and is decoded whole, so the blocks of a page share one budget.
+        var jpegPixels = 0L
+        val jpegCap = maxOf(Budget.pixelCap(data.size), 2L * width * height * planes)
+        fun countJpeg(pixels: Long) {
+            jpegPixels += pixels
+            if (jpegPixels > jpegCap) err("the JPEG blocks hold more than $jpegCap pixels for a page of ${width}x$height")
+        }
+
         /**
          * Decompress block [index], whose rows take [expect] bytes. Some writers fill the last strip
          * up to RowsPerStrip, and others leave a stray byte behind the rows: as libtiff does, this
@@ -575,7 +596,7 @@ internal object TiffDecoder {
             }
             val len = minOf(counts[index], (data.size - ofs).toLong()).toInt()
             // libtiff never reverses the bits of a JPEG stream, whatever FillOrder says.
-            if (jpeg) return jpegBlock(index, data.copyOfRange(ofs, ofs + len), jpegTables, rows, columns, samplesPerPlane, jpegRgb, jpeg12, le, cancel)
+            if (jpeg) return jpegBlock(index, data.copyOfRange(ofs, ofs + len), jpegTables, rows, columns, samplesPerPlane, jpegRgb, jpeg12, le, cancel, ::countJpeg)
             val comp = normalizeFillOrder(data.copyOfRange(ofs, ofs + len), fillOrder)
             fun fax(k: Int, byteAligned: Boolean, endOfLine: Boolean = false): ByteArray {
                 if (bits != 1 || spp != 1) err("CCITT requires one bilevel sample")
@@ -764,7 +785,7 @@ internal object TiffDecoder {
                     }
                 }
                 2 -> {
-                    val ranges = references?.rgbTables(bits)
+                    val ranges = references?.rgbTables(bits, sBits)
                     for (y in 0 until height) for (x in 0 until width) {
                         val opacity = opacity(x, y)
                         val a = scale8(opacity)
@@ -876,7 +897,7 @@ internal object TiffDecoder {
                     KiteBitmap16(width, height, channels, out)
                 }
                 2 -> {
-                    val ranges = references?.rgbTables16(bits)
+                    val ranges = references?.rgbTables16(bits, sBits)
                     val channels = if (withAlpha) 4 else 3
                     val out = ShortArray(width * height * channels)
                     for (y in 0 until height) for (x in 0 until width) {
@@ -978,13 +999,14 @@ internal object TiffDecoder {
         wide: Boolean,
         le: Boolean,
         cancel: (() -> Unit)?,
+        count: (Long) -> Unit,
     ): ByteArray {
         val stream = if (tables == null) block else {
             val head = if (tables.size >= 4 && marker(tables, tables.size - 2) == 0xD9) tables.size - 2 else tables.size
             val skip = if (block.size >= 2 && marker(block, 0) == 0xD8) 2 else 0
             tables.copyOf(head) + block.copyOfRange(skip, block.size)
         }
-        if (wide) return jpegBlock12(index, stream, rows, columns, samples, ycbcr, le, cancel)
+        if (wide) return jpegBlock12(index, stream, rows, columns, samples, ycbcr, le, cancel, count)
         val decoded = try {
             JpegDecoder.decodeComponents(stream, cancel = cancel)
         } catch (e: UnsupportedImageException) {
@@ -993,6 +1015,7 @@ internal object TiffDecoder {
             throw ImageDecodeException("TIFF: JPEG block $index: ${e.message}", e)
         }
         val c = decoded.components
+        count(c.width.toLong() * c.height)
         if (c.width != columns || c.height < rows) {
             err("JPEG block $index codes ${c.width}x${c.height} pixels for a ${columns}x$rows block")
         }
@@ -1021,6 +1044,7 @@ internal object TiffDecoder {
      */
     private fun jpegBlock12(
         index: Int, stream: ByteArray, rows: Int, columns: Int, samples: Int, ycbcr: Boolean, le: Boolean, cancel: (() -> Unit)?,
+        count: (Long) -> Unit,
     ): ByteArray {
         val c = try {
             JpegDecoder.decodeWideComponents(stream, ycbcr, cancel)
@@ -1030,6 +1054,7 @@ internal object TiffDecoder {
             throw ImageDecodeException("TIFF: JPEG block $index: ${e.message}", e)
         }
         if (c.precision != 12) err("JPEG block $index has ${c.precision}-bit samples on a 12-bit page")
+        count(c.width.toLong() * c.height)
         if (c.width != columns || c.height < rows) {
             err("JPEG block $index codes ${c.width}x${c.height} pixels for a ${columns}x$rows block")
         }

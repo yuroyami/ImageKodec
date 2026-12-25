@@ -63,7 +63,7 @@ ImageKodec does not do, and the bounds it puts on hostile input.
 
 - All image decoders cap their output at 2^28 pixels (about 1 GiB of ARGB). The ceiling bounds the
   output size. It does not promise that a device has enough free memory.
-- WebP, AVIF, HEIC, JPEG XL, JPEG XR, fax-compressed TIFF, `CcittFax` and `Jbig2Decoder` use that ceiling alone.
+- WebP, AVIF, HEIC, JPEG XL, fax-compressed TIFF, `CcittFax` and `Jbig2Decoder` use that ceiling alone.
   Constant VP8L pixels and fax reference rows can take no entropy bits, or one bit a row, so a
   ratio to the input size would refuse valid files.
 - An AVIF or HEIC item may code more samples than its `ispe` shows, as padding. One that codes over
@@ -72,7 +72,8 @@ ImageKodec does not do, and the bounds it puts on hostile input.
   over the one that `lsel` names are not decoded.
 - Other paths also keep a loose bound relative to the input: 4096 pixels for each input byte,
   scaled by eight divided by the stored bits per pixel for PNG and TIFF pixels smaller than a byte.
-  That bound can still refuse a file that compresses unusually well.
+  That bound can still refuse a file that compresses unusually well. It cannot refuse a valid JPEG XR
+  file, whose macroblocks of 256 pixels take a bit or more each.
 - `probe` and `decode` make the same size decision (#224). A side below 1 is a malformed header, and both
   throw. A size past a bound above gives `isDecodable = false`, with the message of the decoder as the
   reason; a HEIF item past the ceiling throws in both.
@@ -92,11 +93,14 @@ An animation decode runs two checks. Both throw `ImageTooLargeException`, a subt
 
 The decoder counts the work as follows:
 
-- GIF, APNG and WebP: the whole canvas for each frame.
+- APNG and WebP: the whole canvas for each frame.
+- GIF: the whole screen for each frame, or the frame itself where it is larger than the screen.
 - AVIF and HEIC: every picture the codec decodes or shows again, colour and alpha, at its coded
   size before the crop. A picture larger than the first picture of the sequence is refused before
   it decodes.
-- JPEG XL: every coded frame at its own size, also frames that a viewer does not show.
+- JPEG XL: every coded frame at its own size, or at the size of the image where it is blended, also
+  frames that a viewer does not show. A still decode has the same check, over the frames up to the first
+  one that a viewer shows, and `probe` gives `isDecodable = false` for a file that passes it.
 
 A file that the full decode accepts is never refused by `decodeAnimationDownscaledTo`.
 `ImageKodec.framesThatFit` gives the largest `maxFrames` that fits, from the header alone.
@@ -171,6 +175,10 @@ where the image does not.
   in patterns (256 grays of the largest pattern, 255 by 255), and 2^20 entries: each new symbol, each
   exported symbol and each pattern. A segment refers to at most 2^20 symbols. A symbol is at most 10,000
   pixels on a side. A page past one of these is refused.
+- The regions of one page may decode and draw 2^24 pixels, plus 32 times the page and 4096 for each byte of the
+  stream. The refinements and the characters count too, each time one is drawn. A stream past that is refused.
+- Where the arithmetic data of a generic or refinement region ends early, the rows it does not reach keep the
+  colour of the page.
 
 ## PNG
 
@@ -187,6 +195,9 @@ where the image does not.
 - The public nullable `JpxDecoder.decode` overloads return null on failure instead of throwing.
 - Files with more than 1000 layers, or more than 32 progression order changes in one header, throw
   `UnsupportedImageException`, which is the limit of OpenJPEG.
+- The samples of all components together are held to four times the pixel budget. A tile has at most 2^14
+  precincts, or four for each byte of its data where that is more. A file past one of these throws
+  `ImageDecodeException`.
 - An image area that ends past 2^31 - 1 on the reference grid throws `UnsupportedImageException`. A tile
   may have any size.
 - HTJ2K (ITU-T T.814) decodes, but two of its forms throw `UnsupportedImageException`: code-block

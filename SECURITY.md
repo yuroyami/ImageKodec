@@ -44,15 +44,16 @@ null instead. Anything else from a decoder entry point is a bug worth reporting:
 - **Dimension and pixel-count ceilings** on every decoder.
 - **An input-relative budget**: declared dimensions are also checked against what
   the input size could plausibly produce, so a corrupt header in a small file
-  cannot reserve a large buffer. WebP, AVIF, HEIC, JPEG XL, JPEG XR, fax-compressed
+  cannot reserve a large buffer. WebP, AVIF, HEIC, JPEG XL, fax-compressed
   TIFF, `CcittFax` and `Jbig2Decoder` take only the pixel ceiling, because a valid file
   of those kinds can need very few bytes for a large image, as a blank scanned
   page does.
 - **Two frame checks on animations**: the frames that a decode keeps must fit the
   pixel budget, and the pixels that it decodes, summed over every frame, must
   stay within a work budget of the input size, at most 2^30 pixels. Hidden JPEG XL
-  frames, AVIF and HEIC crops, and later AVIF and HEIC pictures count toward the
-  work.
+  frames, AVIF and HEIC crops, later AVIF and HEIC pictures, and GIF frames larger than
+  their screen count toward the work. A still decode of a JPEG XL file counts the hidden
+  frames before the one it shows.
 - **A work budget for derived HEIF images**: the pixels that an AVIF or HEIC overlay, grid or
   sample transform makes and uses, summed over every use of an input and every picture that
   the data of an item codes, shown or not, must stay within a budget
@@ -62,7 +63,8 @@ null instead. Anything else from a decoder entry point is a bug worth reporting:
   samples of an AVIF or HEIC file, may name the same bytes, but not more than 64 MiB and 16 times
   the size of the file in all.
 - **Work bounds of single formats**: the splines, patches and samples of a JPEG XL file, and the
-  symbols and patterns of a JBIG2 page.
+  symbols and patterns of a JBIG2 page and the pixels its regions draw, and the samples and precincts
+  of a JPEG 2000 file, the tiles and JPEG strips of a TIFF page, and the scans that `repackJpeg` reads.
 - **A metadata budget**: the compressed EXIF and XMP boxes of a JPEG XL file give 16 MB together
   at most, and so do the compressed XMP (`iTXt`) and ICC profile (`iCCP`) chunks of a PNG.
 - **Exact-size inflate caps** on PNG and TIFF: the expected decompressed size is

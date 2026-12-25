@@ -698,6 +698,8 @@ internal object JxrTransform {
         val rightAdjacent = s.column == s.mbWidth - 1
         if (s.image.hardTiles) {
             // jxrlib walks the tile rows (uiTileY) against the column here and the tile columns against the row.
+            // The column past the last macroblock starts no tile, and p1 is past the row there.
+            val inside = !right
             val tileX = s.tileX
             val tileY = s.tileY
             val numV = s.numV
@@ -709,13 +711,13 @@ internal object JxrTransform {
             s.oneMBLeftVertTB = false
             s.oneMBRightVertTB = false
             if (s.tY > 0 && s.tY <= numH && s.column - 1 == tileY[s.tY]) s.oneMBRightVertTB = true
-            if (s.tY < numH && s.column == tileY[s.tY + 1]) {
+            if (inside && s.tY < numH && s.column == tileY[s.tY + 1]) {
                 s.vertTileBoundary = true
                 s.tY++
             } else {
                 s.vertTileBoundary = false
             }
-            if (s.tY < numH && s.column + 1 == tileY[s.tY + 1]) s.oneMBLeftVertTB = true
+            if (inside && s.tY < numH && s.column + 1 == tileY[s.tY + 1]) s.oneMBLeftVertTB = true
             if (s.row == 0) {
                 s.horiTileBoundary = false
                 s.tX = 0

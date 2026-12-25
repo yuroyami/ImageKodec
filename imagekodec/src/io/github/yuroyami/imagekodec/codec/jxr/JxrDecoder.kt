@@ -55,7 +55,7 @@ internal object JxrDecoder {
      * jxrlib refuses the others too. CMYKDIRECT, which jxrlib does not read, is refused, and so is
      * N-channel alpha interleaved with the colour, which jxrlib writes only after RGB or CMYK.
      */
-    private fun refusal(p: Parsed): String? {
+    private fun refusal(p: Parsed, size: Int): String? {
         val pf = p.container.pixelFormat
         val h = p.header
         val rgbe = pf.colorFormat == JxrColor.RGBE
@@ -73,6 +73,8 @@ internal object JxrDecoder {
             pf.colorFormat != JxrColor.CMYK && (h.plane.colorFormat == JxrColor.CMYK || h.sourceColorFormat == JxrColor.CMYK || h.sourceColorFormat == 5) ->
                 "JPEG XR: a CMYK codestream in ${pf.name}"
             !Budget.fitsAbsolute(h.width, h.height) -> "JPEG XR image of ${h.width} by ${h.height} passes the pixel ceiling"
+            // Each macroblock of 256 pixels reads one bit or more, so no whole file holds more than 2048 pixels a byte.
+            !Budget.fits(h.width, h.height, size) -> "JPEG XR: ${h.width}x${h.height} cannot come from $size bytes"
             h.width.toLong() * h.height * slots(pf) > MAX_SAMPLES -> "JPEG XR image of ${h.width} by ${h.height} in ${pf.name} passes the sample ceiling"
             h.mbWidth.toLong() * 512 * maxOf(h.plane.channels, 1) > MAX_SAMPLES -> "JPEG XR image ${h.width} wide passes the row ceiling"
             else -> null
@@ -91,7 +93,7 @@ internal object JxrDecoder {
         val p = parse(data, lenient = true)
         val pf = p.container.pixelFormat
         val h = p.header
-        val reason = refusal(p)
+        val reason = refusal(p, data.size)
         return ImageInfo(
             format = ImageFormat.JXR,
             width = h.width,
@@ -157,7 +159,7 @@ internal object JxrDecoder {
      */
     internal fun decodeRaw(data: ByteArray, cancel: (() -> Unit)? = null, scale: Int = 1, asJxrlib: Boolean = true): Decoded {
         val p = parse(data)
-        refusal(p)?.let { throw UnsupportedImageException(it) }
+        refusal(p, data.size)?.let { throw UnsupportedImageException(it) }
         val pf = p.container.pixelFormat
         val h = p.header
         if (h.sourceBitDepth != pf.bitDepth) jxrFail("a codestream of bit depth ${h.sourceBitDepth} in pixel format ${pf.name}")

@@ -231,6 +231,40 @@ class FrameLimitsTest {
         assertEquals(1, ImageKodec.decodeAnimation(data).frames.size)
     }
 
+    /** A still decode makes the hidden frames before the one it shows too. */
+    @Test
+    fun jpegXlFramesThatAreNotShownCountAsWorkInAStillDecode() {
+        val data = hiddenFramesJxl
+        val work = 16L * 16 * 21
+        Budget.limits = Budget.Limits(maxWork = work)
+        assertTrue(ImageKodec.probe(data).isDecodable)
+        assertEquals(16, ImageKodec.decode(data).width)
+        Budget.limits = Budget.Limits(maxWork = work - 1)
+        val reason = "$work pixels of work"
+        assertTrue(reason in ImageKodec.probe(data).unsupportedReason.orEmpty())
+        for (call in listOf<() -> Any?>(
+            { ImageKodec.decode(data) }, { ImageKodec.decode16(data) }, { ImageKodec.decodeReduced(data, 2) },
+            { ImageKodec.decodeScaled(data, 5, 5) }, { ImageKodec.decodeDownscaledTo(data, 4, 4) },
+        )) {
+            assertTrue(reason in assertFailsWith<ImageTooLargeException> { call() }.message.orEmpty())
+        }
+    }
+
+    /** A frame may stick out of the screen, and the whole of it is unpacked before it is cut. */
+    @Test
+    fun aGifFrameLargerThanItsScreenCountsItsOwnPixels() {
+        val side = 64
+        val frame = GifFiles.Frame(0, 0, side, side, IntArray(side * side))
+        val data = GifFiles.gif(1, 1, List(5) { frame })
+        assertEquals(5, ImageKodec.decodeAnimation(data).frames.size)
+        assertEquals(5, ImageKodec.framesThatFit(data))
+        Budget.limits = Budget.Limits(maxWork = 3L * side * side)
+        assertEquals(3, ImageKodec.framesThatFit(data))
+        assertEquals(3, ImageKodec.decodeAnimation(data, maxFrames = 3).frames.size)
+        assertFailsWith<ImageTooLargeException> { ImageKodec.decodeAnimation(data) }
+        assertFailsWith<ImageTooLargeException> { ImageKodec.decodeAnimation(data, maxFrames = 4) }
+    }
+
     private class Stop : RuntimeException()
 
     @Test

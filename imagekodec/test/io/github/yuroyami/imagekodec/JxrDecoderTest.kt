@@ -2,6 +2,7 @@ package io.github.yuroyami.imagekodec
 
 import io.github.yuroyami.imagekodec.codec.jxr.JxrDecoder
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -192,5 +193,59 @@ class JxrDecoderTest {
         assertEquals(null, ImageFormat.sniff(byteArrayOf(0x49, 0x49, 0xBC.toByte(), 2)))
         assertEquals(ImageFormat.JXR, ImageFormat.sniff(byteArrayOf(0x49, 0x49, 0xBC.toByte(), 0)))
         assertFailsWith<ImageDecodeException> { ImageKodec.decode(byteArrayOf(0x49, 0x49, 0xBC.toByte(), 1, 8, 0, 0, 0, 0, 0)) }
+    }
+
+    /**
+     * Hard tile edges (codec subversion 9) in every size up to 5 by 5 macroblocks. jxrlib compares the macroblock column with
+     * the tile rows, so a tile row may start at the column past the last one, where the row of samples has ended.
+     * `JxrOracleTest` holds the same files to JxrDecApp.
+     */
+    @Test
+    fun hardTilesOfEverySizeStayInsideTheirRow() {
+        for (tile in listOf(16, 32, 48)) for (overlap in 0..2) for (chroma in listOf(JxrChroma.Full, JxrChroma.Half)) for (w in 1..5) for (h in 1..5) {
+            val file = JxrHardTiles.file(w, h, tile, overlap, chroma)
+            assertEquals(w * 16, ImageKodec.decode(file).width)
+            for (reduction in listOf(2, 4, 8)) assertEquals(w * 16 / reduction, ImageKodec.decodeReduced(file, reduction).width)
+        }
+    }
+
+    /**
+     * No tile row of a square file starts past its last column, and `JxrOracleTest` holds those to JxrDecApp. A taller file
+     * of the same picture has the same first rows. The last rows of the square differ: its last macroblock row, and the 10 rows
+     * above it that the filters reach, or 13 with 4:2:0. Files with soft tiles differ in as many.
+     */
+    @Test
+    fun aTallHardTileFileStartsAsASquareOneDoes() {
+        var files = 0
+        for (tile in listOf(16, 32, 48)) for (overlap in 1..2) for (chroma in listOf(JxrChroma.Full, JxrChroma.Half)) for (w in 2..5) for (h in w + 1..6) {
+            if (!JxrHardTiles.overruns(w, h, tile)) continue
+            val square = ImageKodec.decode(JxrHardTiles.file(w, w, tile, overlap, chroma)).argb
+            val tall = ImageKodec.decode(JxrHardTiles.file(w, h, tile, overlap, chroma)).argb
+            val same = w * 16 * (w * 16 - if (chroma == JxrChroma.Half) 29 else 26)
+            assertContentEquals(square.copyOf(same), tall.copyOf(same), "$w by $h macroblocks, tiles of $tile, overlap $overlap, $chroma")
+            files++
+        }
+        assertTrue(files > 50, "$files files")
+    }
+
+    /** Every macroblock reads a bit or more, so a few hundred bytes cannot hold millions of pixels. */
+    @Test
+    fun aSizeThatTheFileCannotHoldIsRefused() {
+        val white = ImageKodec.encodeJxr16(KiteBitmap16(16, 16, 4, ShortArray(1024) { -1 }), JxrEncodeOptions())
+        val at = JxrHardTiles.header(white) + 12
+        fun sized(side: Int) = white.copyOf().also { for (k in 0 until 2) {
+            it[at + 2 * k] = ((side - 1) shr 8).toByte()
+            it[at + 2 * k + 1] = (side - 1).toByte()
+        } }
+        for (side in listOf(4096, 8192, 11584)) {
+            val reason = "JPEG XR: ${side}x$side cannot come from ${white.size} bytes"
+            val info = ImageKodec.probe(sized(side))
+            assertEquals(listOf(side, side), listOf(info.width, info.height))
+            assertEquals(reason, info.unsupportedReason)
+            assertEquals(reason, assertFailsWith<ImageDecodeException> { ImageKodec.decode(sized(side)) }.message)
+        }
+        // A flat picture is as small as a file gets, and stays readable.
+        val flat = ImageKodec.encodeJxr(KiteBitmap(2048, 2048, IntArray(2048 * 2048) { -1 }))
+        assertEquals(2048, ImageKodec.decode(flat).width)
     }
 }

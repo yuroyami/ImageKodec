@@ -33,10 +33,15 @@ public object Jbig2Decoder {
      * Returns null when the stream is damaged or uses a feature this decoder lacks, and when [width] or
      * [height] is not positive or the page would pass 2^28 pixels. A page is never returned without a
      * segment that failed to decode. Arithmetic data carries no checksum, so damage inside it can also
-     * decode to other pixels. The input size says little about the page, because a blank scanned page
-     * takes a few dozen bytes, so only the pixel ceiling applies.
+     * decode to other pixels. Where the arithmetic data of a region ends early, the rows it does not
+     * reach keep the colour of the page, and the page is still returned.
      *
-     * [cancellationCheck], when given, runs before each segment and every 64 rows of a generic region,
+     * The input size says little about the page, because a blank scanned page takes a few dozen bytes,
+     * so the page is held to the pixel ceiling alone. A stream whose regions and characters cover the
+     * page dozens of times over counts as damaged.
+     *
+     * [cancellationCheck], when given, runs before each segment, every 64 rows of a generic or
+     * refinement region, and about once for each million pixels that the characters of a text region draw,
      * and may throw to stop a decode whose result no longer matters; what it throws comes out of this
      * call as it is.
      */
@@ -157,6 +162,17 @@ public object Jbig2Decoder {
     private const val HALFTONE_SLACK = 1L shl 20
 
     /**
+     * The pixels that the regions of a page may decode and draw: this many times the page, or more in a long stream.
+     * Regions cover their page about once, but a character takes a few bits and may be as large as the page.
+     */
+    private const val PAGE_COVER = 32L
+    private const val PAGE_SLACK = 1L shl 24
+
+    /** The work of placing one bitmap beside its pixels, in pixels, and the work between two cancellation checks. */
+    private const val PLACE_WORK = 4L
+    private const val WORK_PER_CHECK = 1L shl 20
+
+    /**
      * The context that codes SLTP, whether a row repeats the row above, under typical prediction
      * (T.88 6.2.5.7, Figures 8 to 11), by template. [Jbig2Encoder] codes with the same contexts.
      */
@@ -184,50 +200,48 @@ public object Jbig2Decoder {
      * code lengths (runcodes, symbol IDs) pass lowHigh=false.
      */
     private class HuffTable(lines: List<HuffLine>, oob: Boolean, lowHigh: Boolean = true) {
-        private val codes = ArrayList<Int>()
-        private val lens = ArrayList<Int>()
-        private val kinds = ArrayList<Int>() // 0 normal, 1 lower range, 2 OOB
-        private val rangeLens = ArrayList<Int>()
-        private val rangeLows = ArrayList<Int>()
+        /** The lines with a code, by length and then by order, which is the order of their codes. */
+        private val coded: IntArray
+        private val rangeLens = IntArray(lines.size) { lines[it].rangeLen }
+        private val rangeLows = IntArray(lines.size) { lines[it].rangeLow }
+        private val lowIdx = if (lowHigh) lines.size - (if (oob) 3 else 2) else -1
+        private val oobIdx = if (oob) lines.size - 1 else -1
+
+        /** For each length, how many codes it has, the first of them, and where that one stands in [coded]. */
+        private val counts = IntArray(MAX_LENGTH + 1)
+        private val firstCodes = IntArray(MAX_LENGTH + 1)
+        private val firstAt = IntArray(MAX_LENGTH + 2)
 
         init {
-            val lowIdx = if (lowHigh) lines.size - (if (oob) 3 else 2) else -1
-            val oobIdx = if (oob) lines.size - 1 else -1
-            val maxLen = lines.maxOfOrNull { it.prefLen } ?: 0
-            val lenCount = IntArray(maxLen + 2)
-            for (l in lines) if (l.prefLen > 0) lenCount[l.prefLen]++
-            var firstCode = 0
-            for (curLen in 1..maxLen) {
-                firstCode = (firstCode + lenCount[curLen - 1]) shl 1
-                var cur = firstCode
-                for ((idx, l) in lines.withIndex()) {
-                    if (l.prefLen != curLen) continue
-                    codes.add(cur); lens.add(curLen)
-                    kinds.add(if (idx == oobIdx) 2 else if (idx == lowIdx) 1 else 0)
-                    rangeLens.add(l.rangeLen); rangeLows.add(l.rangeLow)
-                    cur++
-                }
+            // No code of more than 32 bits is ever read.
+            for (l in lines) if (l.prefLen in 1..MAX_LENGTH) counts[l.prefLen]++
+            for (length in 1..MAX_LENGTH) {
+                firstCodes[length] = (firstCodes[length - 1] + counts[length - 1]) shl 1
+                firstAt[length + 1] = firstAt[length] + counts[length]
             }
+            coded = IntArray(firstAt[MAX_LENGTH + 1])
+            val next = firstAt.copyOf()
+            for ((i, l) in lines.withIndex()) if (l.prefLen in 1..MAX_LENGTH) coded[next[l.prefLen]++] = i
         }
 
         /** Decode one value; null signals OOB. Throws on an unassigned prefix. */
         fun decode(r: HuffReader): Int? {
             var code = 0
-            var len = 0
-            while (len < 32) {
+            for (length in 1..MAX_LENGTH) {
                 code = (code shl 1) or r.bit()
-                len++
-                for (i in codes.indices) {
-                    if (lens[i] == len && codes[i] == code) {
-                        return when (kinds[i]) {
-                            2 -> null
-                            1 -> rangeLows[i] - r.bits(rangeLens[i])
-                            else -> rangeLows[i] + r.bits(rangeLens[i])
-                        }
-                    }
+                val k = code - firstCodes[length]
+                if (k !in 0 until counts[length]) continue
+                return when (val line = coded[firstAt[length] + k]) {
+                    oobIdx -> null
+                    lowIdx -> rangeLows[line] - r.bits(rangeLens[line])
+                    else -> rangeLows[line] + r.bits(rangeLens[line])
                 }
             }
             throw ImageDecodeException("JBIG2: undefined Huffman prefix")
+        }
+
+        private companion object {
+            const val MAX_LENGTH = 32
         }
     }
 
@@ -407,11 +421,12 @@ public object Jbig2Decoder {
 
     /**
      * Generic region decoding (6.2.5.7), arithmetic, templates 0-3 with TPGDON and SKIP. Template 0
-     * with 12 adaptive pixels in [at] is the extended template of Amendment 2.
+     * with 12 adaptive pixels in [at] is the extended template of Amendment 2. The rows that start after the
+     * data has run out are not in it, and get the pixel [missing].
      */
     private fun decodeGeneric(
         mq: MqDecoder, cx: IntArray, w: Int, h: Int, template: Int, at: Array<Point>, tpgdon: Boolean,
-        skip: Bitmap? = null, cancel: (() -> Unit)? = null,
+        skip: Bitmap? = null, cancel: (() -> Unit)? = null, missing: Int = 0,
     ): Bitmap {
         val bmp = Bitmap(w, h)
         val pixels = GENERIC_PIXELS[template]
@@ -427,6 +442,10 @@ public object Jbig2Decoder {
         for (y in 0 until h) {
             if ((y and 63) == 0) cancel?.invoke()
             val row = y * w
+            if (mq.exhausted) {
+                if (missing != 0) bits.fill(missing.toByte(), row, bits.size)
+                break
+            }
             if (tpgdon) {
                 ltp = ltp xor mq.bit(cx, TPGDON_CONTEXTS[template])
                 if (ltp == 1) { // copy previous row
@@ -468,10 +487,12 @@ public object Jbig2Decoder {
     /**
      * Generic refinement region decoding (6.3.5), templates 0/1 with TPGRON.
      * [ref] is read at (x - dx, y - dy); context layouts follow T.88 figures 12-14.
+     * [missing] is as in [decodeGeneric].
      */
     private fun decodeRefinement(
         mq: MqDecoder, cx: IntArray, w: Int, h: Int, template: Int,
         ref: Bitmap, dx: Int, dy: Int, at: Array<Point>, tpgron: Boolean,
+        cancel: (() -> Unit)? = null, missing: Int = 0,
     ): Bitmap {
         val bmp = Bitmap(w, h)
         val pixels = REFINEMENT_PIXELS[template]
@@ -489,6 +510,11 @@ public object Jbig2Decoder {
         val startCtx = if (template == 0) 0x0100 else 0x0080
         var ltp = 0
         for (y in 0 until h) {
+            if ((y and 63) == 0) cancel?.invoke()
+            if (mq.exhausted) {
+                if (missing != 0) bmp.bits.fill(missing.toByte(), y * w, bmp.bits.size)
+                break
+            }
             if (tpgron) ltp = ltp xor mq.bit(cx, startCtx)
             var c = context.startRow(y)
             var v = 0
@@ -590,9 +616,25 @@ public object Jbig2Decoder {
         private var outWidth = 0
         private var outHeight = 0
 
+        /** The pixels the regions have decoded and drawn, their ceiling, and where the next cancellation check is due. */
+        private var work = 0L
+        private var workLimit = 0L
+        private var nextCheck = WORK_PER_CHECK
+
+        /** Counts [pixels] that a region is about to decode or draw. */
+        private fun spend(pixels: Long) {
+            work += pixels
+            if (work > workLimit) throw ImageDecodeException("JBIG2: the regions draw more than $workLimit pixels for a ${outWidth}x$outHeight page")
+            if (work >= nextCheck) {
+                cancel?.invoke()
+                nextCheck = work + WORK_PER_CHECK
+            }
+        }
+
         fun decodeEmbedded(data: ByteArray, globals: ByteArray?, width: Int, height: Int): ByteArray? {
             outWidth = width
             outHeight = height
+            workLimit = PAGE_SLACK + PAGE_COVER * width * height + Budget.EXPANSION * (data.size + (globals?.size ?: 0).toLong())
             globals?.let { for (s in parseSegments(it)) processSegment(s) }
             for (s in parseSegments(data)) processSegment(s)
             val pg = page ?: if (hasPage) ensurePage(0, 0) else return null
@@ -696,6 +738,13 @@ public object Jbig2Decoder {
             return if (ri.h < 0) ri.h else minOf(ri.h.toLong(), maxOf(0L, outHeight.toLong() - ri.y)).toInt()
         }
 
+        /** [rowsShown] for a region that decodes its pixels, which counts them. */
+        private fun rowsDecoded(ri: RegionInfo, s: Segment): Int =
+            rowsShown(ri, s).also { spend(maxOf(0, ri.w).toLong() * maxOf(0, it)) }
+
+        /** The pixel that leaves the page as it is under [ri], for the rows that the data of a region does not reach. */
+        private fun neutral(ri: RegionInfo): Int = when (ri.combOp) { 0, 2 -> 0; 1, 3 -> 1; else -> pageDefault }
+
         private fun readRegionInfo(r: R) = RegionInfo(r.u32().toInt(), r.u32().toInt(), r.u32().toInt(), r.u32().toInt(), r.u8() and 7)
 
         /** Puts the bitmap of region segment [s] on the page, or keeps it for a later refinement (8.2). */
@@ -722,6 +771,7 @@ public object Jbig2Decoder {
             // the region costs the overlap, not its own area (#128).
             val yFrom = maxOf(0, -y0); val yTo = minOf(src.h, dst.h - y0)
             val xFrom = maxOf(0, -x0); val xTo = minOf(src.w, dst.w - x0)
+            spend(PLACE_WORK + maxOf(0, yTo - yFrom).toLong() * maxOf(0, xTo - xFrom))
             val from = src.bits
             val to = dst.bits
             for (yy in yFrom until yTo) {
@@ -755,13 +805,13 @@ public object Jbig2Decoder {
             if (mmr == 1) {
                 // MMR (T.88 6.2.6) IS T.6 Group 4: reuse the shared CCITT
                 // decoder (T-45). blackIs1 matches JBIG2's 1=black convention.
-                val bmp = decodeMmr(s.data, r.pos, s.end, ri.w, rowsShown(ri, s))
+                val bmp = decodeMmr(s.data, r.pos, s.end, ri.w, rowsDecoded(ri, s))
                 finishRegion(s, bmp, ri)
                 return
             }
             val at = if (extended) Array(12) { Point(r.s8(), r.s8()) } else readAt(r, template)
             val mq = MqDecoder(s.data, r.pos, s.end)
-            val bmp = decodeGeneric(mq, newCx(), ri.w, rowsShown(ri, s), template, at, tpgdon == 1, cancel = cancel)
+            val bmp = decodeGeneric(mq, newCx(), ri.w, rowsDecoded(ri, s), template, at, tpgdon == 1, cancel = cancel, missing = neutral(ri))
             finishRegion(s, bmp, ri)
         }
 
@@ -808,7 +858,7 @@ public object Jbig2Decoder {
             val template = flags and 1
             val tpgron = (flags shr 1) and 1
             val at = if (template == 0) Array(2) { Point(r.s8(), r.s8()) } else emptyArray()
-            val rows = rowsShown(ri, s)
+            val rows = rowsDecoded(ri, s)
             // The reference is the region this one refers to, or the page under it (7.4.7.4).
             val ref = if (s.refs.isEmpty()) {
                 val pg = ensurePage(ri.x + ri.w, ri.y + ri.h)
@@ -818,7 +868,7 @@ public object Jbig2Decoder {
                     ?: throw ImageDecodeException("JBIG2: refinement region ${s.number} refers to no region")
             }
             val mq = MqDecoder(s.data, r.pos, s.end)
-            val bmp = decodeRefinement(mq, newCx(), ri.w, rows, template, ref, 0, 0, at, tpgron == 1)
+            val bmp = decodeRefinement(mq, newCx(), ri.w, rows, template, ref, 0, 0, at, tpgron == 1, cancel, neutral(ri))
             finishRegion(s, bmp, ri)
         }
 
@@ -860,6 +910,8 @@ public object Jbig2Decoder {
             val hgw = r.u32().toInt(); val hgh = r.u32().toInt()
             val hgx = r.u32().toInt(); val hgy = r.u32().toInt()
             val hrx = r.u16(); val hry = r.u16()
+            // First, so that the width below is a sane one.
+            val rows = rowsDecoded(ri, s)
             val pats = Known(s.refs.toList().mapNotNull { patternsBySegment[it] })
             if (pats.isEmpty()) throw ImageDecodeException("JBIG2: halftone region ${s.number} has no patterns")
             if (hgw <= 0 || hgh <= 0 || hgw.toLong() * hgh > 1 shl 26) throw ImageDecodeException("JBIG2: a halftone grid of ${hgw}x$hgh")
@@ -876,6 +928,7 @@ public object Jbig2Decoder {
 
             var hbpp = 1
             while (pats.size > (1 shl hbpp)) hbpp++
+            spend(hbpp.toLong() * hgw * hgh)
 
             val skip = if (enableSkip == 1) Bitmap(hgw, hgh).also { sk ->
                 for (mg in 0 until hgh) for (ng in 0 until hgw) {
@@ -899,7 +952,7 @@ public object Jbig2Decoder {
                 val mq = MqDecoder(s.data, r.pos, s.end)
                 val cx = newCx()
                 for (j in hbpp - 1 downTo 0) {
-                    planes[j] = decodeGeneric(mq, cx, hgw, hgh, template, at, false, skip)
+                    planes[j] = decodeGeneric(mq, cx, hgw, hgh, template, at, false, skip, cancel)
                 }
             }
             for (j in hbpp - 2 downTo 0) {
@@ -907,7 +960,7 @@ public object Jbig2Decoder {
                 for (i in p.bits.indices) p.bits[i] = (p.bits[i].toInt() xor prev.bits[i].toInt()).toByte()
             }
 
-            val region = Bitmap(ri.w, rowsShown(ri, s)).also { if (defPixel == 1) it.bits.fill(1) }
+            val region = Bitmap(ri.w, rows).also { if (defPixel == 1) it.bits.fill(1) }
             for (mg in 0 until hgh) for (ng in 0 until hgw) {
                 var g = 0
                 for (j in hbpp - 1 downTo 0) g = (g shl 1) or planes[j]!!.get(ng, mg)
@@ -1338,7 +1391,7 @@ public object Jbig2Decoder {
             val syms = Known(s.refs.toList().mapNotNull { symbolsBySegment[it] })
 
             val strips = 1 shl logStrips
-            val region = Bitmap(ri.w, rowsShown(ri, s)).also { if (defPixel == 1) it.bits.fill(1) }
+            val region = Bitmap(ri.w, rowsDecoded(ri, s)).also { if (defPixel == 1) it.bits.fill(1) }
             val refCx = if (refine == 1) newCx() else IntArray(0)
 
             val io: TextIo
@@ -1408,6 +1461,7 @@ public object Jbig2Decoder {
             val w = sym.w + rdw
             val h = sym.h + rdh
             if (w !in 0..MAX_SYMBOL_SIDE || h !in 0..MAX_SYMBOL_SIDE) throw ImageDecodeException("JBIG2: a symbol refined to ${w}x$h")
+            spend(w.toLong() * h)
             return decodeRefinement(mq, cx, w, h, template, sym, (rdw shr 1) + rdx, (rdh shr 1) + rdy, at, false)
         }
 

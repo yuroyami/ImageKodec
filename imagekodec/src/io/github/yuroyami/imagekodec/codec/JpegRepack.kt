@@ -33,10 +33,19 @@ internal object JpegRepack {
         val vMax = components.maxOf { it.v }
         val mcusWide = (width + 8 * hMax - 1) / (8 * hMax)
         val mcusHigh = (height + 8 * vMax - 1) / (8 * vMax)
+
+        /** The blocks that the scans have visited so far. */
+        var visits = 0L
     }
 
     /** As many scans as [JpegDecoder] reads: each walks the whole image, and a header of ten bytes is enough for one. */
     private const val MAX_SCANS = 512
+
+    /**
+     * How often the scans of a file may visit each of its blocks, on average. A run of finished blocks takes a few bits, so
+     * the size of a scan does not bound this. Encoders write about ten scans, and jpegtran's scripts no more than that.
+     */
+    private const val MAX_VISITS = 64L
 
     private class Unsupported : Exception()
 
@@ -322,6 +331,8 @@ internal object JpegRepack {
         val ah = (d[p + 2].toInt() and 0xFF) shr 4
         val al = d[p + 2].toInt() and 15
         val sequential = !f.progressive
+        f.visits += comps.sumOf { it.blocksWide.toLong() * it.blocksHigh }
+        if (f.visits > MAX_VISITS * f.components.sumOf { it.blocksWide.toLong() * it.blocksHigh }) throw Unsupported()
         if (f.progressive && (ss > se || se > 63 || (ss == 0 && se != 0) || (ss > 0 && count != 1) || al > 13)) throw Unsupported()
         val r = BitReader(d, headerEnd)
         val predictions = IntArray(count)

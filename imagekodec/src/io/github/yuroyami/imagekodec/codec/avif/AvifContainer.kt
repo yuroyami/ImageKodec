@@ -632,7 +632,12 @@ internal class AvifContainer(
                 val dataReference = r.u16()
                 val baseOffset = r.sized(baseOffsetSize)
                 val extentCount = r.u16()
-                val extents = ArrayList<LongArray>(minOf(extentCount, r.remaining))
+                // The three fields may have no bytes at all, so the count needs a check of its own.
+                val extentSize = indexSize + offsetSize + lengthSize
+                if (extentCount > 1 && extentCount.toLong() * maxOf(extentSize, 1) > (if (extentSize == 0) 1 else r.remaining)) {
+                    r.fail("lists $extentCount extents of $extentSize bytes in ${r.remaining} bytes")
+                }
+                val extents = ArrayList<LongArray>(extentCount)
                 for (e in 0 until extentCount) {
                     r.sized(indexSize)
                     val offset = r.sized(offsetSize)
@@ -751,9 +756,13 @@ internal class AvifContainer(
 
         private fun readTracks(data: ByteArray, moov: IsoBox): List<AvifTrack> {
             val out = ArrayList<AvifTrack>()
+            // The tables of a track take 32 bytes for each sample, and samples of one size are listed in no bytes at all.
+            var samplesLeft = data.size
             for (trak in IsoReader.children(data, moov)) {
                 if (trak.type != fourcc("trak")) continue
-                out += readTrack(data, trak) ?: continue
+                val track = readTrack(data, trak, samplesLeft) ?: continue
+                samplesLeft -= track.sizes.size
+                out += track
             }
             return out
         }
@@ -768,7 +777,8 @@ internal class AvifContainer(
             return if (hi >= 0x80000000L) -1L else (hi shl 32) or lo
         }
 
-        private fun readTrack(data: ByteArray, trak: IsoBox): AvifTrack? {
+        /** [most] is how many samples the track may have, so that all the tracks have one for each byte of the file or fewer. */
+        private fun readTrack(data: ByteArray, trak: IsoBox, most: Int): AvifTrack? {
             val tkhd = child(data, trak, "tkhd") ?: return null
             val tr = IsoReader(data, tkhd)
             val (tv, _) = tr.fullBox()
@@ -848,7 +858,7 @@ internal class AvifContainer(
                 val fixed = r.u32()
                 val count = r.u32()
                 if (fixed == 0L && count > r.remaining / 4) r.fail("lists $count samples")
-                if (fixed != 0L && count > data.size) r.fail("lists $count samples")
+                if (count > most) r.fail("lists $count samples")
                 LongArray(count.toInt()) { if (fixed != 0L) fixed else r.u32() }
             } else {
                 val stz2 = child(data, stbl, "stz2") ?: return null
@@ -857,7 +867,7 @@ internal class AvifContainer(
                 r.skip(3)
                 val field = r.u8()
                 val count = r.u32()
-                if (field !in listOf(4, 8, 16) || count > r.remaining.toLong() * 8 / field) r.fail("lists $count samples of $field bits")
+                if (field !in listOf(4, 8, 16) || count > most || count > r.remaining.toLong() * 8 / field) r.fail("lists $count samples of $field bits")
                 var nibble = -1
                 LongArray(count.toInt()) {
                     when (field) {

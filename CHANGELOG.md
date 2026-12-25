@@ -163,6 +163,38 @@ Compile again everything that calls ImageKodec.
 
 ### Fixed
 
+- A still decode of a JPEG XL file counts the frames that a viewer does not show, and a frame that is blended counts
+  the whole image. Past the work limit, `decode` throws `ImageTooLargeException` and `probe` gives
+  `isDecodable = false`. Before, a small file could keep `decode` busy for a very long time.
+- A GIF frame larger than the screen of its file counts its own pixels toward the work limit, in
+  `decodeAnimation` and in `framesThatFit`.
+- A JPEG XR file too small for the size in its header is refused before its pixels are allocated.
+- A JPEG XR file with hard tile edges could end in an `IndexOutOfBoundsException`, and on WebAssembly in a trap,
+  when it has few macroblocks in a row.
+- An AVIF or HEIC file whose `iloc` box lists more extents than it has bytes for is refused. A few kilobytes could
+  take hundreds of megabytes in `probe`.
+- A JPEG 2000 file is refused when the samples of all its components pass the size budget of four components, or when
+  a tile declares far more precincts than its data can hold. The packets that a header declares past the end of the
+  data are no longer walked.
+- `Jbig2Decoder` keeps the colour of the page for the rows that cut-off arithmetic data does not reach, where it drew
+  random dots. It returns null for a stream whose regions and characters cover the page dozens of times over, and for
+  a halftone region far wider than its page. Huffman text with many symbols decodes much faster, and a refinement or
+  text region runs the `cancellationCheck`.
+- An RGB TIFF of an unusual depth, such as 10 or 12 bits, with a ReferenceBlackWhite tag decodes. It ended in an
+  `IndexOutOfBoundsException`, or took gigabytes at 28 bits. The tag has no effect on signed and floating-point samples.
+- A TIFF is refused when its tiles together unpack to far more than the page, or when its JPEG strips code far more
+  rows than they fill. A file of 5 KB could take 16 seconds. An old-style JPEG TIFF with a tile side of 0 is an
+  `ImageDecodeException`, where it ended in an `ArithmeticException`.
+- `repackJpeg` returns a JPEG unchanged when its scans visit each block more than 64 times on average.
+- A lossless WebP keeps only the prefix codes that it uses. One of a single pixel could take 800 MB.
+- An ICC profile that ends inside a `lut8Type` or `lut16Type` tag is one without that tag, where a conversion to sRGB
+  ended in an `IndexOutOfBoundsException`.
+- An AV1 tile group that does not start at the next tile of its frame is refused, as the specification asks.
+- An AVIF sample transform to fewer than 8 bits is refused in `probe` and `decode`. A transform runs the
+  `cancellationCheck` for each row, and its powers take fewer steps.
+- The tracks of an AVIF or HEIC sequence may not list more samples than the file has bytes, and an alpha track
+  without samples is an `ImageDecodeException`.
+- `KiteImage` reports the decoder's own error for a file whose header gives a side of 0 or below.
 - `readMetadata` no longer reads chunks behind the end of a WebP's RIFF.
 - A run-length BMP of 34 MB or more whose jumps to the right add up past `Int.MAX_VALUE` ended in an
   `IndexOutOfBoundsException`, and on WebAssembly in a trap (#201).

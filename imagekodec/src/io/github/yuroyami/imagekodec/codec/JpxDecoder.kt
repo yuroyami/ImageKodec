@@ -579,6 +579,10 @@ public object JpxDecoder {
         Jp2Limits.sizeRefusal(imgW, imgH, data.size)?.let {
             throw ImageDecodeException("$it at byte ${r.pos}")
         }
+        val samples = (0 until s.comps).sumOf { c ->
+            (ceilDiv(s.xsiz, s.dx[c]) - ceilDiv(s.xosiz, s.dx[c])).toLong() * (ceilDiv(s.ysiz, s.dy[c]) - ceilDiv(s.yosiz, s.dy[c]))
+        }
+        Jp2Limits.sampleRefusal(samples, data.size)?.let { throw ImageDecodeException(it) }
 
         // Drop at most the levels that every coding style in the file has (A.6.1 picks one of these
         // per tile and component), and none where the reduced grid of a component would be empty.
@@ -719,6 +723,22 @@ public object JpxDecoder {
         val ty1 = min(s.ytosiz.toLong() + (tj + 1L) * s.ytsiz, s.ysiz.toLong()).toInt()
         if (tx1 <= tx0 || ty1 <= ty0) return
 
+        // The model below takes hundreds of bytes for each precinct, and a header of a few bytes can ask for one a sample.
+        var precincts = 0L
+        for (c in 0 until s.comps) {
+            val cod = codFor(c)
+            for (rr in 0..cod.decompositions) {
+                val lev = cod.decompositions - rr
+                fun count(t0: Int, t1: Int, d: Int, pp: Int): Long {
+                    val from = ceilShift(ceilDiv(t0, d), lev)
+                    val to = ceilShift(ceilDiv(t1, d), lev)
+                    return if (to > from) (ceilDiv(to, 1 shl pp) - (from shr pp)).toLong() else 0L
+                }
+                precincts += count(tx0, tx1, s.dx[c], cod.ppx[rr]) * count(ty0, ty1, s.dy[c], cod.ppy[rr])
+            }
+        }
+        Jp2Limits.precinctRefusal(precincts, stream.body.size + (stream.headers?.size ?: 0))?.let { throw ImageDecodeException(it) }
+
         // Build the component/resolution/band/precinct/code-block model.
         val comps = ArrayList<TileComp>(s.comps)
         for (c in 0 until s.comps) {
@@ -841,7 +861,7 @@ public object JpxDecoder {
         fun packet(l: Int, rr: Int, c: Int, p: Int) {
             val tc = comps.getOrNull(c) ?: return
             val res = tc.resolutions.getOrNull(rr) ?: return
-            if (p >= res.numPw * res.numPh) return
+            if (reader.finished || p >= res.numPw * res.numPh) return
             if (seen != null && !seen.add((((l.toLong() shl 6) or rr.toLong()) shl 5 or c.toLong()) shl 32 or p.toLong())) return
             reader.readPacket(res, p, l, tc.cod.cbStyle)
         }
@@ -873,16 +893,22 @@ public object JpxDecoder {
             val r1 = min(e.resEnd, maxRes)
             val c0 = e.compStart
             val c1 = min(e.compEnd, comps.size)
+            // The packets past the end of the data are empty, and a header can declare a thousand for each precinct.
             when (e.progression) {
                 0 -> for (l in 0 until l1) for (rr in r0 until r1) for (c in c0 until c1) {
+                    if (reader.finished) return
                     val res = comps[c].resolutions.getOrNull(rr) ?: continue
                     for (p in 0 until res.numPw * res.numPh) packet(l, rr, c, p)
                 }
                 1 -> for (rr in r0 until r1) for (l in 0 until l1) for (c in c0 until c1) {
+                    if (reader.finished) return
                     val res = comps[c].resolutions.getOrNull(rr) ?: continue
                     for (p in 0 until res.numPw * res.numPh) packet(l, rr, c, p)
                 }
-                else -> for (v in visits(e.progression, r0, r1, c0, c1)) for (l in 0 until l1) packet(l, v.r, v.c, v.p)
+                else -> for (v in visits(e.progression, r0, r1, c0, c1)) {
+                    if (reader.finished) return
+                    for (l in 0 until l1) packet(l, v.r, v.c, v.p)
+                }
             }
         }
     }
@@ -921,8 +947,11 @@ public object JpxDecoder {
         var pos = 0
         private var headerPos = 0
 
+        /** Whether the data has ended, so that no packet is left to read. */
+        val finished: Boolean get() = if (headers == null) pos >= d.size else headerPos >= headers.size
+
         fun readPacket(res: Resolution, p: Int, layer: Int, style: Int) {
-            if (headers == null && pos >= d.size || headers != null && headerPos >= headers.size) return
+            if (finished) return
             if (sop && pos + 6 <= d.size &&
                 (d[pos].toInt() and 0xFF) == 0xFF && (d[pos + 1].toInt() and 0xFF) == 0x91
             ) {

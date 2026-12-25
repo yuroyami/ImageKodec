@@ -83,7 +83,7 @@ internal class JxlFrameDecoder(
         if (dim.xsizePadded.toLong() * dim.ysizePadded > 2 * Budget.MAX_PIXELS) {
             jxlFail("frame padded to ${dim.xsizePadded} by ${dim.ysizePadded} passes the pixel ceiling")
         }
-        onDecode?.invoke(dim.xsizeUpsampled.toLong() * dim.ysizeUpsampled)
+        onDecode?.invoke(JxlDecoder.frameWork(image, fh))
         count(fh, false)
         val toc = JxlToc.read(headerReader, fh.numTocEntries)
         if (toc.end > limit) jxlFail("data ends before the frame's sections")

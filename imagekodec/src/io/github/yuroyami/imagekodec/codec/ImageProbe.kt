@@ -235,7 +235,19 @@ internal object ImageProbe {
 
     // --- GIF --------------------------------------------------------------------
 
-    private fun gif(data: ByteArray): ImageInfo {
+    /** How many frames of the GIF [data], from the first one, decode within [cap] pixels of work. */
+    fun gifFramesWithin(data: ByteArray, cap: Long): Int {
+        var work = 0L
+        var fit = 0
+        gif(data) { pixels ->
+            work += pixels
+            if (work <= cap) fit++
+        }
+        return fit
+    }
+
+    /** [onFrame] gets the work of each frame in turn, as [GifDecoder.frameWork] counts it. */
+    private fun gif(data: ByteArray, onFrame: ((Long) -> Unit)? = null): ImageInfo {
         var icc: ByteArray? = null
         val r = ByteReader(data, pos = 6)
         var width = r.u16le()
@@ -288,6 +300,7 @@ internal object ImageProbe {
                         r.skip(1)                                // LZW minimum code size
                         skipSubBlocks(r)                         // compressed data, never decoded
                         frames++
+                        onFrame?.invoke(GifDecoder.frameWork(width, height, right - left, bottom - top))
                     }
                     0x21 -> {                                    // extension
                         val label = r.u8()
@@ -627,7 +640,7 @@ internal object ImageProbe {
             }
             ?: TiffDecoder.samplesRefusal(photometric, spp)
             ?: TiffDecoder.sizeRefusal(width, height, data.size, compression, bits, sampleFormat, spp, separate = planar == 2)
-            ?: if (tiled) TiffDecoder.tileRefusal(tileWidth, tileLength, data.size, compression, bits, spp, separate = planar == 2) else null
+            ?: if (tiled) TiffDecoder.tileRefusal(width, height, tileWidth, tileLength, data.size, compression, bits, spp, separate = planar == 2) else null
         return ImageInfo(
             format = ImageFormat.TIFF,
             width = width,
@@ -728,6 +741,10 @@ internal object ImageProbe {
     ): String? {
         if (comps !in 1..16) return "JPEG 2000 with $comps components (1 to 16 are decodable)"
         Jp2Limits.sizeRefusal(w, h, data.size)?.let { return it }
+        // Xsiz, Ysiz, XOsiz and YOsiz, which the caller has read already.
+        val header = Jp2Headers.Reader(data, siz + 4, sizEnd, stream.start)
+        val area = LongArray(4) { header.u32long() }
+        var samples = 0L
         for (c in 0 until comps) {
             val at = siz + 38 + c * 3
             if (at > sizEnd - 3) break
@@ -736,7 +753,10 @@ internal object ImageProbe {
             if ((data[at + 1].toInt() and 0xFF) == 0 || (data[at + 2].toInt() and 0xFF) == 0) {
                 return "JPEG 2000 with a zero component subsampling factor"
             }
+            fun side(end: Long, start: Long, d: Int) = (end + d - 1) / d - (start + d - 1) / d
+            samples += side(area[0], area[2], data[at + 1].toInt() and 0xFF) * side(area[1], area[3], data[at + 2].toInt() and 0xFF)
         }
+        Jp2Limits.sampleRefusal(samples, data.size)?.let { return it }
         val r = Jp2Headers.Reader(data, sizEnd, stream.end, stream.start)
         var mainPoc = emptyList<Jp2Headers.Poc>()
         val tilePoc = HashMap<Int, List<Jp2Headers.Poc>>()

@@ -287,6 +287,8 @@ internal class IccLut private constructor(
             return when (type) {
                 "mft1", "mft2" -> {
                     val sixteen = type == "mft2"
+                    // The matrix ends at byte 48, and the lengths of the tables of a lut16Type follow it.
+                    if (size < if (sixteen) 52 else 48) return null
                     val inputs = u8(at + 8)
                     val outputs = u8(at + 9)
                     val grid = u8(at + 10)

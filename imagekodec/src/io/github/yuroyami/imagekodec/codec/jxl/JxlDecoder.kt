@@ -10,6 +10,7 @@ import io.github.yuroyami.imagekodec.ColorProfile
 import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageFormat
 import io.github.yuroyami.imagekodec.ImageInfo
+import io.github.yuroyami.imagekodec.ImageTooLargeException
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
 import io.github.yuroyami.imagekodec.KiteFrame
@@ -33,6 +34,7 @@ internal object JxlDecoder {
         val header: JxlImageHeader,
         val icc: ByteArray?,
         val firstFrame: Int,
+        val fileSize: Int,
     )
 
     /** Reads everything before the first frame. A profile cut short by the end of a peeked file is left out when [lenient]. */
@@ -55,7 +57,7 @@ internal object JxlDecoder {
         }
         // libjxl writes a lossy picture into the profile it comes with, through a colour engine.
         if (header.xybEncoded && header.color.wantIcc) icc?.let { header.iccInverse = IccInverse.of(it) }
-        return Stream(cs, header, icc, first)
+        return Stream(cs, header, icc, first, data.size)
     }
 
     /** Colour and alpha at the pixel ceiling. An image of more channels has to be smaller. */
@@ -97,7 +99,7 @@ internal object JxlDecoder {
         val s = open(data, lenient = true)
         val h = s.header
         val frames = if (h.animation != null) shownFrames(s) else 1
-        val reason = unsupported(h, s.icc) ?: refusal(h, h.width, h.height)?.let { "JPEG XL image of $it" }
+        val reason = unsupported(h, s.icc) ?: refusal(h, h.width, h.height)?.let { "JPEG XL image of $it" } ?: workRefusal(s)
         return ImageInfo(
             format = ImageFormat.JXL,
             width = h.width,
@@ -111,6 +113,22 @@ internal object JxlDecoder {
             unsupportedReason = reason,
             colorProfile = colorProfile(h, s.icc),
         ).also { it.colorChannels = if (h.color.isGray) 1 else if (blackChannel(h) >= 0) 4 else 3 }
+    }
+
+    /** Why the frames of [s] up to the first one a viewer shows, hidden ones included, take too much work for the size of the file, or null. */
+    private fun workRefusal(s: Stream): String? {
+        val cap = Budget.workCap(s.fileSize, 8, Budget.MAX_PIXELS)
+        val work = codedPixels(s, 1)
+        return if (work > cap) "JPEG XL: the frames up to the first shown one take $work pixels of work, past the limit of $cap" else null
+    }
+
+    /**
+     * The pixels that the frame of header [fh] takes to decode and draw: its own, or those of the whole image where it
+     * is blended, because each blend makes a new canvas.
+     */
+    internal fun frameWork(h: JxlImageHeader, fh: JxlFrameHeader): Long {
+        val own = fh.dim.xsizeUpsampled.toLong() * fh.dim.ysizeUpsampled
+        return if (JxlBlend.needsBlending(fh)) maxOf(own, h.width.toLong() * h.height) else own
     }
 
     /** The first frame a viewer shows, as 8-bit ARGB. [cancel] runs before each group of each frame (#123). */
@@ -330,7 +348,7 @@ internal object JxlDecoder {
                     preview = false
                     continue
                 }
-                total += fh.dim.xsizeUpsampled.toLong() * fh.dim.ysizeUpsampled
+                total += frameWork(h, fh)
                 val regular = fh.type == JxlFrameHeader.REGULAR_FRAME || fh.type == JxlFrameHeader.SKIP_PROGRESSIVE
                 if (regular && (fh.duration != 0L || fh.isLast)) seen++
                 if (seen >= shown || fh.isLast) break
@@ -355,6 +373,8 @@ internal object JxlDecoder {
         val h = s.header
         // A frame may be smaller than the image, and it is blended into a canvas of the image's size.
         refusal(h, h.width, h.height)?.let { jxlFail("image of $it") }
+        // An animation counts its own work, of all the frames it asks for.
+        if (onDecode == null) workRefusal(s)?.let { throw ImageTooLargeException(it) }
         val cs = s.codestream
         val store = JxlFrameStore()
         val decoder = JxlFrameDecoder(h, store, cs.data, cs.end, cancel, onDecode)

@@ -264,6 +264,11 @@ class FuzzTest {
         // JPEG XR from jxrlib: both bitstream orders, every subsampling, tiles soft and hard, planar and
         // interleaved alpha, 16-bit, half and packed samples, and HD Photo's codec subversion (#125).
         *JxrFixtures.all.map { (name, data) -> "jxr-$name" to data }.toTypedArray(),
+        // A hard tile row that starts at the number of the column past the last one.
+        "jxr-hard-tiles" to JxrHardTiles.file(1, 2, tile = 16, overlap = 2, chroma = JxrChroma.Half),
+        "tiff-reference-12" to DamagedHeaderCostTest().referenced(12, 1000, 3000),
+        "avif-sample-transform" to DamagedHeaderCostTest().sampleTransform(16, byteArrayOf(2, 1, 1), 8),
+        "avif-alpha-sequence" to DamagedHeaderCostTest().alphaSequence(),
         // JPEG XR's 32bppRGBE (#189).
         "jxr-rgbe" to JxrFixtures.rgbe,
         // The passes of Adam7, alone and in the frames of an APNG (#296).

@@ -766,7 +766,10 @@ internal object AvifDecoder {
                 if (item.type == TMAP) {
                     return c.items[ids[0]]?.let { unsupported(c, it, depth + 1) } ?: "AVIF tone-mapped item without its base image"
                 }
-                if (item.type == SATO) c.itemHeadOrNull(item, AvifSampleTransform.MAX_BYTES)?.let { d -> AvifSampleTransform.unsupported(d, ids.size)?.let { return it } }
+                if (item.type == SATO) {
+                    c.itemHeadOrNull(item, AvifSampleTransform.MAX_BYTES)?.let { d -> AvifSampleTransform.unsupported(d, ids.size)?.let { return it } }
+                    item.property<AvifProperty.PixelInfo>()?.depths?.firstOrNull()?.let { d -> AvifSampleTransform.depthRefusal(d)?.let { return it } }
+                }
                 for (id in ids.toSet()) {
                     val input = c.items[id] ?: return "AVIF derived item ${item.id} refers to a missing item $id"
                     unsupported(c, input, depth + 1)?.let { return it }
@@ -1445,6 +1448,7 @@ internal object AvifDecoder {
      * comes from the sequence decoded in output order.
      */
     private fun trackPlanes(c: AvifContainer, track: AvifTrack, cancel: (() -> Unit)? = null): AvifPlanes {
+        if (track.sizes.isEmpty()) throw ImageDecodeException("AVIF: track ${track.id} has no samples")
         val codec = trackCodec(track)
         val config = configuration(track.properties, codec)
         val first = c.sampleSpan(track, 0)
@@ -1527,7 +1531,7 @@ internal object AvifDecoder {
                 val bits = item.property<AvifProperty.PixelInfo>()?.depths?.firstOrNull()
                     ?: throw ImageDecodeException("AVIF: sample transform item ${item.id} has no 'pixi'")
                 val full = item.property<AvifProperty.Nclx>()?.fullRange ?: sources.first().fullRange
-                AvifSampleTransform.apply(c.itemHead(item, AvifSampleTransform.MAX_BYTES), sources, bits, full)
+                AvifSampleTransform.apply(c.itemHead(item, AvifSampleTransform.MAX_BYTES), sources, bits, full, cancel)
             }
             TMAP -> outputPlanes(c, base(c, item, depth), depth + 1, cancel)
             IDEN -> outputPlanes(c, inputs(c, item).first(), depth + 1, cancel)

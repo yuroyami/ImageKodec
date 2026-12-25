@@ -2331,7 +2331,9 @@ public object ImageKodec {
         // AVIF and HEIC decode an alpha picture beside each colour picture.
         val heif = info.format == ImageFormat.AVIF || info.format == ImageFormat.HEIC
         val work = if (heif && info.hasAlpha) 2 * canvas else canvas
-        val fit = minOf(keptCap / kept, workCap / work, info.frameCount.toLong())
+        // A GIF frame may be larger than the screen it is drawn on.
+        val worked = if (info.format == ImageFormat.GIF) ImageProbe.gifFramesWithin(data, workCap).toLong() else workCap / work
+        val fit = minOf(keptCap / kept, worked, info.frameCount.toLong())
         return fit.toInt()
     }
 

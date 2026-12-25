@@ -251,20 +251,26 @@ internal object Vp8lDecoder {
 
         val greenAlphabet = NUM_LITERAL_CODES + NUM_LENGTH_CODES +
             (if (cacheBits > 0) 1 shl cacheBits else 0)
-        val groups = Array(groupCount) {
-            Group(
+        // Only the groups that a block names are kept: a picture of one pixel can declare 65,536 of them.
+        val named = BooleanArray(groupCount)
+        metaImage?.let { for (g in it) named[g] = true } ?: named.fill(true)
+        val groups = arrayOfNulls<Group>(groupCount)
+        for (g in 0 until groupCount) {
+            val group = Group(
                 green = readHuffmanCode(br, greenAlphabet),
                 red = readHuffmanCode(br, NUM_LITERAL_CODES),
                 blue = readHuffmanCode(br, NUM_LITERAL_CODES),
                 alpha = readHuffmanCode(br, NUM_LITERAL_CODES),
                 distance = readHuffmanCode(br, NUM_DISTANCE_CODES),
             )
+            if (named[g]) groups[g] = group
         }
 
         // A nonzero-bit operation emits at most 4096 pixels (VP8L section
         // 4.2.2). Singleton literals/cache entries and short singleton copies
         // have no such ratio, so only apply this bound when every group reads.
         val allOperationsReadBits = groups.none { group ->
+            if (group == null) return@none false
             val code = group.green.single
             when {
                 code < 0 -> false
@@ -289,10 +295,9 @@ internal object Vp8lDecoder {
         var nextCheck = 0
 
         fun groupAt(px: Int, py: Int): Group {
-            val meta = metaImage ?: return groups[0]
+            val meta = metaImage ?: return groups[0]!!
             val idx = meta[(py shr metaBits) * metaWidth + (px shr metaBits)]
-            if (idx >= groups.size) err("prefix group index $idx out of ${groups.size}")
-            return groups[idx]
+            return groups[idx] ?: err("prefix group $idx is missing")
         }
 
         var group = groupAt(0, 0)

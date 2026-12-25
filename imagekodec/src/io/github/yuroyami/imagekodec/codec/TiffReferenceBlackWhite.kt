@@ -59,23 +59,36 @@ internal class TiffReferenceBlackWhite private constructor(private val pairs: Lo
         return if (reversed) -value else value
     }
 
-    fun rgbTables(bits: Int): Array<IntArray>? {
-        val max = (1 shl bits) - 1
-        val default = (0..2).all { c ->
-            pairs[c * 4] == 0L && pairs[c * 4 + 2] == max.toLong() * pairs[c * 4 + 3]
-        }
-        if (default) return null
-        return Array(3) { c -> IntArray(max + 1) { expanded(it, c, 255).roundedByte(16) } }
+    /** Whether RGB codes of [bits] bits already run from the declared black to the declared white. */
+    private fun isFullRange(bits: Int): Boolean {
+        val max = (1L shl bits) - 1
+        return (0..2).all { c -> pairs[c * 4] == 0L && pairs[c * 4 + 2] % pairs[c * 4 + 3] == 0L && pairs[c * 4 + 2] / pairs[c * 4 + 3] == max }
     }
 
-    /** [rgbTables] at 16 bits a channel, for every code of a [bits]-bit sample. */
-    fun rgbTables16(bits: Int): Array<IntArray>? {
-        val max = (1 shl bits) - 1
-        val default = (0..2).all { c ->
-            pairs[c * 4] == 0L && pairs[c * 4 + 2] == max.toLong() * pairs[c * 4 + 3]
+    /**
+     * The 8-bit value of each RGB sample as the decoder holds it, in [held] bits, for codes of [bits] bits in the file; null
+     * when the range changes nothing. A code of an unusual depth is held scaled to 16 bits, so the tables never outgrow that.
+     */
+    fun rgbTables(bits: Int, held: Int): Array<IntArray>? =
+        if (isFullRange(bits)) null else Array(3) { c -> IntArray(1 shl held) { scaled(it, c, bits, held, 255) } }
+
+    /** [rgbTables] with values of 16 bits. */
+    fun rgbTables16(bits: Int, held: Int): Array<IntArray>? =
+        if (isFullRange(bits)) null else Array(3) { c -> IntArray(1 shl held) { scaled(it, c, bits, held, 65535) } }
+
+    private fun scaled(value: Int, channel: Int, bits: Int, held: Int, codingRange: Int): Int {
+        val max = (1L shl bits) - 1
+        val heldMax = (1L shl held) - 1
+        if (bits <= 16) {
+            val code = if (bits == held) value else ((value * max + heldMax / 2) / heldMax).toInt()
+            return expanded(code, channel, codingRange).let { if (codingRange == 255) it.roundedByte(16) else it.rounded(16, codingRange) }
         }
-        if (default) return null
-        return Array(3) { c -> IntArray(max + 1) { expanded(it, c, 65535).rounded(16, 65535) } }
+        // The held value keeps 16 of the bits of such a code, which a Double has room for.
+        val at = channel * 4
+        val black = pairs[at].toDouble() / pairs[at + 1]
+        val white = pairs[at + 2].toDouble() / pairs[at + 3]
+        val code = value.toDouble() * max / heldMax
+        return ((code - black) / (white - black) * codingRange + 0.5).coerceIn(0.0, codingRange.toDouble()).toInt()
     }
 
     fun ycbcrTables(): Array<Array<TiffFixed128>>? {

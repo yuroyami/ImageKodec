@@ -290,6 +290,9 @@ internal object AvifSampleTransform {
         return Expression(bits, tokens, constants)
     }
 
+    /** Why a sample transform cannot give samples of [depth] bits, or null. AV1 colour starts at 8 bits, as its limited range does. */
+    fun depthRefusal(depth: Int): String? = if (depth in 8..16) null else "AVIF sample transform to $depth bits"
+
     /** Why the sample transform in [data] cannot be computed, or null. */
     fun unsupported(data: ByteArray, inputs: Int): String? = try {
         read(data, inputs)
@@ -301,8 +304,9 @@ internal object AvifSampleTransform {
     /** The work of the sample transform in [data] on each sample, in tokens. A power multiplies up to 64 times. */
     fun work(data: ByteArray, inputs: Int): Int = read(data, inputs).tokens.sumOf { if (it == POWER) 64 else 1 }
 
-    fun apply(data: ByteArray, inputs: List<AvifPlanes>, depth: Int, fullRange: Boolean): AvifPlanes {
-        if (depth !in 1..16) throw UnsupportedImageException("AVIF sample transform to $depth bits")
+    /** [cancel] runs before each row. */
+    fun apply(data: ByteArray, inputs: List<AvifPlanes>, depth: Int, fullRange: Boolean, cancel: (() -> Unit)? = null): AvifPlanes {
+        depthRefusal(depth)?.let { throw UnsupportedImageException(it) }
         val e = read(data, inputs.size)
         val f = inputs.first()
         for (input in inputs) {
@@ -325,6 +329,7 @@ internal object AvifSampleTransform {
             val hi = if (fullRange) (1L shl depth) - 1 else ((if (luma) 235L else 240L) shl (depth - 8))
             val out = ShortArray(w * h)
             for (y in 0 until h) for (x in 0 until w) {
+                if (x == 0) cancel?.invoke()
                 var top = 0
                 for (k in e.tokens.indices) {
                     val t = e.tokens[k]
@@ -392,20 +397,25 @@ internal object AvifSampleTransform {
 
     /**
      * [l] to the power [r], truncated: a negative power of anything but 1 or -1 truncates to 0.
-     * A base of 2 or more saturates within 64 multiplications, so a huge power never loops.
+     * Squaring takes six rounds at most, since a base of 2 or more saturates at the 63rd power.
      */
-    private fun pow(l: Long, r: Long, min: Long, max: Long): Long {
+    internal fun pow(l: Long, r: Long, min: Long, max: Long): Long {
         if (l == 0L) return 0
         if (l == 1L) return 1
         if (l == -1L) return if (r % 2 == 0L) 1 else -1
         if (r < 0) return 0
+        val saturated = if (l < 0 && r % 2 != 0L) min else max
+        if (r > 63) return saturated
+        // The product, or null past 64 bits. No factor is 0 or -1 here, so the division finds every overflow.
+        fun product(a: Long, b: Long): Long? = (a * b).takeIf { it / b == a }
         var result = 1L
-        var k = 0L
-        while (k < r) {
-            result = mulSat(result, l, min, max)
-            if (result == min || result == max) return if (l < 0 && r % 2 != 0L) min else max
-            k++
+        var base = l
+        var left = r.toInt()
+        while (true) {
+            if (left and 1 == 1) result = product(result, base) ?: return saturated
+            left = left shr 1
+            if (left == 0) return clamp(result, min, max)
+            base = product(base, base) ?: return saturated
         }
-        return result
     }
 }
