@@ -92,6 +92,12 @@ for i in range(im.n_frames):
     }
 
     @Test
+    fun aHoleAfterAnOpaqueFirstFrame() {
+        assumeTrue("python3 or ffmpeg is not installed", Tools.hasAll("python3", "ffmpeg"))
+        check("hole", List(8) { t -> picture(4, 1) { x, _ -> if (x == 2 && t >= 3) 0 else argb(0xFF, 40 * x, 200, 25 * t) } }, List(8) { 50 })
+    }
+
+    @Test
     fun randomChangesWithClearPixels() {
         assumeTrue("python3 or ffmpeg is not installed", Tools.hasAll("python3", "ffmpeg"))
         val random = Random(17)

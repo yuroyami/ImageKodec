@@ -136,6 +136,29 @@ class GifAnimationEncodeTest {
         assertEquals(false, ImageKodec.probe(ImageKodec.encodeGif(animation(frames))).hasAlpha)
     }
 
+    /** Whether the first graphic control block declares a transparent index. */
+    private fun firstFrameDeclaresTransparency(gif: ByteArray): Boolean {
+        var at = 13 + 3 * (2 shl (gif[10].toInt() and 7))
+        while ((gif[at + 1].toInt() and 0xFF) == 0xFF) at += 19        // the loop extension
+        assertEquals(0xF9, gif[at + 1].toInt() and 0xFF)
+        return gif[at + 3].toInt() and 1 == 1
+    }
+
+    @Test
+    fun anOpaqueFirstFrameDeclaresTheClearPixelsOfALaterOne() {
+        // Pillow takes the canvas of the whole animation from the first frame.
+        fun frames(hole: Int) = List(8) { t -> KiteBitmap(4, 1, IntArray(4) { if (it == 2 && t >= 3) hole else argb(0xFF, 40 * it, 200, 25 * t) }) }
+        val holed = ImageKodec.encodeGif(animation(frames(0)))
+        assertTrue(firstFrameDeclaresTransparency(holed))
+        assertEquals(true, ImageKodec.probe(holed).hasAlpha)
+        assertRoundTrip("hole", frames(0), holed)
+
+        val opaque = ImageKodec.encodeGif(animation(frames(-1)))
+        assertEquals(false, firstFrameDeclaresTransparency(opaque))
+        assertEquals(false, ImageKodec.probe(opaque).hasAlpha)
+        assertRoundTrip("opaque", frames(-1), opaque)
+    }
+
     @Test
     fun aLongAnimationThatHardlyChangesStaysWithinTheDecodersLimits() {
         // The decoder takes 4096 pixels for each byte of the file, and these frames need a few dozen bytes each.

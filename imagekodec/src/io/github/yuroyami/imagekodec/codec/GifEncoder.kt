@@ -173,9 +173,11 @@ internal object GifEncoder {
 
             // Graphic control extension: disposal, delay, transparent index. The index is declared only
             // where it matters, so that an opaque animation does not declare transparency. ffmpeg
-            // clears a disposed frame to the background colour without it.
+            // clears a disposed frame to the background colour without it, and Pillow shows the clear
+            // pixels of every frame as black when the first one does not declare it.
             val disposal = if (cleared != null) 2 else if (animated) 1 else 0
-            val transparent = quant.transparentIndex >= 0 && (cleared != null || quant.transparentIndex.toByte() in indices)
+            val transparent = quant.transparentIndex >= 0 &&
+                (cleared != null || (index == 0 && quant.hasClear) || quant.transparentIndex.toByte() in indices)
             val packed = (disposal shl 2) or (if (transparent) 1 else 0)
             out.append(0x21.toByte()); out.append(0xF9.toByte()); out.append(4)
             out.append(packed.toByte())
