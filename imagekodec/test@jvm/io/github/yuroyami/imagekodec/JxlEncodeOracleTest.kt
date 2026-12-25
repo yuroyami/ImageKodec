@@ -171,8 +171,15 @@ class JxlEncodeOracleTest {
         val d = worst(want, got)
         assertTrue(d <= bound, "$name: ImageKodec reads it $d of 65535 away from djxl")
         // And the picture is the source's, near enough for its distance.
-        val score = ImageKodec.ssimulacra2(source, ImageKodec.decode(jxl))
-        assertTrue(score > 50.0, "$name scores $score against its source")
+        val back = ImageKodec.decode(jxl)
+        if (source.width >= 8 && source.height >= 8) {
+            val score = ImageKodec.ssimulacra2(source, back)
+            assertTrue(score > 50.0, "$name scores $score against its source")
+        } else {
+            // SSIMULACRA 2 takes no picture under 8 pixels a side.
+            val off = source.argb.indices.sumOf { i -> (0..2).sumOf { abs(((source.argb[i] ushr (8 * it)) and 255) - ((back.argb[i] ushr (8 * it)) and 255)) } } / (3.0 * source.argb.size)
+            assertTrue(off < 16, "$name is $off levels away from its source on average")
+        }
     }
 
     @Test
