@@ -1359,6 +1359,9 @@ internal object TiffDecoder {
         if (output.size > expected) output.copyOf(expected) else output
     } catch (e: ArchiveException) {
         throw ImageDecodeException("TIFF: $name strip failed: ${e.message}", e)
+    } catch (e: IndexOutOfBoundsException) {
+        // ArchiveKodec 0.2.0 lets some damaged frames through to this.
+        throw ImageDecodeException("TIFF: $name strip is damaged", e)
     }
 
     /** The ratio check is off: a blank strip of zstd or xz can pass 10,000:1. */
