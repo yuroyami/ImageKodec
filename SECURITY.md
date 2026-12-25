@@ -39,22 +39,31 @@ null instead. Anything else from a decoder entry point is a bug worth reporting:
 
 ## Guards already in place
 
+[Limits](docs/limits.md) gives the numbers of each, format by format.
+
 - **Dimension and pixel-count ceilings** on every decoder.
 - **An input-relative budget**: declared dimensions are also checked against what
   the input size could plausibly produce, so a corrupt header in a small file
-  cannot reserve a large buffer. WebP, AVIF, JPEG XL, fax-compressed TIFF,
-  `CcittFax` and `Jbig2Decoder` take only the pixel ceiling, because a valid file
+  cannot reserve a large buffer. WebP, AVIF, HEIC, JPEG XL, JPEG XR, fax-compressed
+  TIFF, `CcittFax` and `Jbig2Decoder` take only the pixel ceiling, because a valid file
   of those kinds can need very few bytes for a large image, as a blank scanned
   page does.
 - **Two frame checks on animations**: the frames that a decode keeps must fit the
   pixel budget, and the pixels that it decodes, summed over every frame, must
   stay within a work budget of the input size, at most 2^30 pixels. Hidden JPEG XL
   frames, AVIF and HEIC crops, and later AVIF and HEIC pictures count toward the
-  work. `docs/limits.md` gives the numbers.
+  work.
 - **A work budget for derived HEIF images**: the pixels that an AVIF or HEIC overlay, grid or
   sample transform makes and uses, summed over every use of an input, must stay within a budget
   of the input size, at most 2^30 pixels, and the pictures it keeps in memory for a later use
   within the pixel budget. Both are counted from the headers, so `probe` refuses the same files.
+- **A bound on shared data**: the strips or tiles of a compressed TIFF page, and the coded items and
+  samples of an AVIF or HEIC file, may name the same bytes, but not more than 64 MiB and 16 times
+  the size of the file in all.
+- **Work bounds of single formats**: the splines, patches and samples of a JPEG XL file, and the
+  symbols and patterns of a JBIG2 page.
+- **A metadata budget**: the compressed EXIF and XMP boxes of a JPEG XL file unpack to 16 MB
+  together at most.
 - **Exact-size inflate caps** on PNG and TIFF: the expected decompressed size is
   computed from the headers and enforced during inflation, not after.
 - **Bounds-checked readers** throughout, so truncation surfaces as a decode error
@@ -68,6 +77,7 @@ null instead. Anything else from a decoder entry point is a bug worth reporting:
 ## Reducing your own exposure
 
 `ImageKodec.probe(bytes)` reads only the header. Use it to reject images by
-dimension, frame count or format before committing to a decode, and use
-`KiteBitmap.scaled` (or the Coil integration, which does it for you) so a large
-source does not stay resident at full size.
+dimension, frame count or format before committing to a decode. For a picture that is
+shown small, use `ImageKodec.decodeDownscaledTo` or `decodeScaled`, or the Compose and Coil
+modules, which do it for you. A JPEG, JPEG 2000 or JPEG XR and an AVIF or HEIC grid then shrink as they
+decode, so the full-size pixels never exist. The other formats still decode in full first.

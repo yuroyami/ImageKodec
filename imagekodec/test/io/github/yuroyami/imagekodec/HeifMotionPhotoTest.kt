@@ -41,6 +41,9 @@ class HeifMotionPhotoTest {
         references += Triple("cdsc", 2L, longArrayOf(1))
     }.build()
 
+    /** A HEIC with a video in its `mpvd` box, for the fuzz corpus. */
+    internal fun heicWithVideo(): ByteArray = still("heic", listOf("mif1", "heic"), "hvc1") + box("mpvd", video)
+
     @Test
     fun theMpvdBoxOfAHeicOrAnAvifIsTheVideo() {
         for ((major, brands, type) in listOf(Triple("heic", listOf("mif1", "heic"), "hvc1"), Triple("avif", listOf("mif1", "avif"), "av01"))) {

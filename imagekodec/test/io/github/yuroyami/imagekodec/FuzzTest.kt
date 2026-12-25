@@ -141,6 +141,7 @@ class FuzzTest {
         "jpeg-ultra-hdr" to ultraHdrJpeg(),
         "jpeg-motion-google" to (withXmp(ultraHdrJpeg(), motionPhotoXmp(40)) + motionVideo(40)),
         "jpeg-motion-samsung" to (ultraHdrJpeg() + samsungTrailer(motionVideo(40))),
+        "jpeg-thumbnail" to ThumbnailTest().jpegWithThumbnail(sample(16, 16), ImageKodec.encodeJpeg(sample(8, 6), 80)),
         "tiff-ccitt-g4" to faxTiff(faxBits("001000111010".repeat(4) + "11111111"), 4),
         "tiff-ccitt-g4-vertical" to faxTiff(faxBits("0011011011" + "0000010" + "1"), 4),
         "tiff-ccitt-g3" to faxTiff(group3EolStream(true), 3, width = 7, t4Options = 4),
@@ -226,7 +227,7 @@ class FuzzTest {
         // An AVIF the core's own encoder writes: 4:4:4 with alpha, palette blocks among intra ones, CDEF and restoration (#176).
         "avif-encoded" to ImageKodec.encodeAvif(
             KiteBitmap(24, 16, IntArray(24 * 16) { i -> (((i % 24) * 9 + (i / 24) * 40) shl 24) or (if ((i % 24) / 6 % 2 == 0) 0x1080E0 else 0xF0F020) or ((i % 7) * 3) }),
-            HeifEncodeOptions(quality = 60, chroma = HeifChroma.Yuv444),
+            HeifEncodeOptions(quality = 60, chroma = HeifChroma.Yuv444, thumbnailSize = 12),
         ),
         // An animated AVIF the core's own encoder writes: a key frame, then inter frames with an alpha track (#177).
         "avif-sequence-encoded" to ImageKodec.encodeAvif(
@@ -340,6 +341,8 @@ class FuzzTest {
         "bmp-nested" to embeddedBmp(5, ImageKodec.encodeBmp(sample(6, 4))),
         // Grids that name one grid 256 times, three deep: 16.7 million visits without a memo (#166).
         "heif-nested-grids" to nestedGridSeed(),
+        // A HEIC Motion Photo. The core has no HEVC decoder, so only its container is read here (#232).
+        "heic-motion" to HeifMotionPhotoTest().heicWithVideo(),
     )
 
     private fun nestedGridSeed(): ByteArray = HeifBuilder().apply {
@@ -485,7 +488,31 @@ class FuzzTest {
     private val shard = FuzzShard.fromEnvironment()
 
     private fun exercise(label: String, bytes: ByteArray) {
-        if (shard.takesNext()) withDeadline(label + FuzzSettings.replay, DEADLINE_MILLIS) { exerciseEveryPath(label, bytes) }
+        if (shard.takesNext()) withDeadline(label + FuzzSettings.replay, DEADLINE_MILLIS) {
+            exerciseEveryPath(label, bytes)
+            exerciseSmallPaths(label, bytes)
+        }
+    }
+
+    /**
+     * The functions that read the header alone, the thumbnail, and the two decodes whose path mostly
+     * runs in [exerciseEveryPath] too, so that every function that takes a file's bytes meets the
+     * damage (#232). `FuzzCoverageTest` finds one that neither names.
+     */
+    private fun exerciseSmallPaths(label: String, bytes: ByteArray) {
+        val picture = ImageKodec.probeOrNull(bytes)?.let { argbBytes(it.width, it.height) } ?: 0L
+        fun check(name: String, body: () -> Unit) = mustFailCleanly("$label $name", picture, body)
+        check("detect") { ImageKodec.detect(bytes) }
+        check("framesThatFit") { ImageKodec.framesThatFit(bytes) }
+        check("framesThatFit 1x1") { ImageKodec.framesThatFit(bytes, 1, 1) }
+        val format = ImageFormat.sniff(bytes)
+        val variant = variantOf(label)
+        if (variant == 0) check("decodeThumbnail") { ImageKodec.decodeThumbnail(bytes, 6, 6, applyOrientation = true) }
+        if (format == ImageFormat.JP2 && variant == 1) check("decodeJpxComponents") { ImageKodec.decodeJpxComponents(bytes) }
+        // The other formats decode whole and then scale, or, in HEIF, take the path of decodeScaled.
+        if (variant == 2 && (format == ImageFormat.JPEG || format == ImageFormat.JP2 || format == ImageFormat.JXR)) {
+            check("decodeDownscaledTo") { ImageKodec.decodeDownscaledTo(bytes, 1, 1, applyOrientation = true) }
+        }
     }
 
     /**

@@ -94,9 +94,8 @@ class ThumbnailTest {
         assertNull(ImageKodec.decodeThumbnail(ImageKodec.encodePng(KiteBitmap(2, 2, IntArray(4)))))
     }
 
-    @Test
-    fun aJpegGivesTheThumbnailInItsExif() {
-        val thumb = ImageKodec.encodeJpeg(KiteBitmap(8, 6, IntArray(48) { 0xFF336699.toInt() }), 90)
+    /** [photo] as a JPEG that carries [thumb], a JPEG file, in its EXIF. */
+    internal fun jpegWithThumbnail(photo: KiteBitmap, thumb: ByteArray): ByteArray {
         // A little-endian TIFF: IFD0 with no entries, then IFD1 with the thumbnail's offset and length.
         fun le16(v: Int) = byteArrayOf(v.toByte(), (v ushr 8).toByte())
         fun le32(v: Int) = byteArrayOf(v.toByte(), (v ushr 8).toByte(), (v ushr 16).toByte(), (v ushr 24).toByte())
@@ -104,7 +103,13 @@ class ThumbnailTest {
         val dataAt = ifd1At + 2 + 2 * 12 + 4
         val tiff = byteArrayOf(0x49, 0x49, 0x2A, 0) + le32(8) + le16(0) + le32(ifd1At) +
             le16(2) + le16(0x0201) + le16(4) + le32(1) + le32(dataAt) + le16(0x0202) + le16(4) + le32(1) + le32(thumb.size) + le32(0) + thumb
-        val photo = ImageKodec.encodeJpeg(KiteBitmap(40, 30, IntArray(1200) { 0xFF808080.toInt() }), 90, ImageMetadata(exif = tiff))
+        return ImageKodec.encodeJpeg(photo, 90, ImageMetadata(exif = tiff))
+    }
+
+    @Test
+    fun aJpegGivesTheThumbnailInItsExif() {
+        val thumb = ImageKodec.encodeJpeg(KiteBitmap(8, 6, IntArray(48) { 0xFF336699.toInt() }), 90)
+        val photo = jpegWithThumbnail(KiteBitmap(40, 30, IntArray(1200) { 0xFF808080.toInt() }), thumb)
         val got = assertNotNull(ImageKodec.decodeThumbnail(photo))
         assertContentEquals(ImageKodec.decode(thumb).argb, got.argb)
         val info = ImageKodec.probe(photo)
