@@ -41,5 +41,6 @@ expectsError("bitmap scale") { _ = try bitmap.scaled(maxWidth: 0, maxHeight: 1) 
 expectsError("animation scale") { _ = try animation.scaled(maxWidth: 0, maxHeight: 1) }
 expectsError("bitmap exact downscale") { _ = try bitmap.downscaledTo(targetWidth: 2, targetHeight: 1) }
 expectsError("animation exact downscale") { _ = try animation.downscaledTo(targetWidth: 0, targetHeight: 1) }
-precondition(caught == 10)
-print("All ten argument failures were recovered in Swift; the large play count is exact")
+expectsError("gain map constructor") { _ = try GainMap(jpeg: KotlinByteArray(size: 10), primaryIso: nil) }
+precondition(caught == 11)
+print("All eleven argument failures were recovered in Swift; the large play count is exact")

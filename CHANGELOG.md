@@ -163,6 +163,9 @@ reviewable in the diff.
 - An AVIF or HEIC item whose coded picture is over 2^20 pixels and over four times its `ispe`, or its HEVC
   conformance window, is refused before it decodes. A damaged file of 380 bytes allocated 267 MB for a
   picture of 12 by 10 (#274).
+- The constructor of `GainMap` carries `@Throws`, so Swift catches the error for a gain map that is not a
+  JPEG, where the app ended. So do `registerHeifCodec`, `encodeTiff(bitmap)`, `encodeTiff16(bitmap)` and
+  `encodePng(bitmap, metadata)`, which can refuse an argument too. Swift code calls them with `try` (#233).
 - `encodeJpeg` takes the gain map fields out of an XMP packet in one pass. Before, 64 KB of text made to
   be slow took over a minute. `readMetadata` stops at MPF entries that name more bytes than the file has,
   which could take half a minute.

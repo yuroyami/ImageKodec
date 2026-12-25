@@ -17,7 +17,7 @@ package io.github.yuroyami.imagekodec
  *   the version of the gain map metadata, or null when the main image has none.
  * @throws ImageDecodeException when [jpeg] is not a JPEG whose size can be read
  */
-public class GainMap(
+public class GainMap @Throws(ImageDecodeException::class) public constructor(
     public val jpeg: ByteArray,
     public val primaryIso: ByteArray? = null,
 ) {

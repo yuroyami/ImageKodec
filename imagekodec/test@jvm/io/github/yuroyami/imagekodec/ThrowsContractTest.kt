@@ -3,7 +3,10 @@ package io.github.yuroyami.imagekodec
 import io.github.yuroyami.imagekodec.codec.CcittFax
 import io.github.yuroyami.imagekodec.codec.CcittOptions
 import io.github.yuroyami.imagekodec.codec.JpxDecoder
+import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -12,6 +15,7 @@ import kotlin.test.assertTrue
  * JVM the annotation becomes a `throws` clause, so it can be checked here by reflection: the entry
  * points that the kdoc says throw must declare the exception the kdoc names.
  */
+@OptIn(ExperimentalHeifCodecApi::class)
 class ThrowsContractTest {
 
     private val bytes = ByteArray::class.java
@@ -42,6 +46,43 @@ class ThrowsContractTest {
         declares(ImageKodec::class.java, "decodeAnimationFrames", ex, bytes, boolean, int, target, check, Function1::class.java)
         declares(ImageKodec::class.java, "decodeAnimationFrames", ex, bytes, int, int, boolean, int, target, check, Function1::class.java)
         declares(CcittFax::class.java, "decode", ex, bytes, int, CcittOptions::class.java)
+        assertTrue(ex in GainMap::class.java.getConstructor(bytes, bytes).exceptionTypes, "GainMap constructor should declare ImageDecodeException")
+        assertFailsWith<ImageDecodeException> { GainMap(ByteArray(10)) }
+    }
+
+    /** Every public declaration of the published modules whose KDoc has a `@throws` also has the annotation for it (#233). */
+    @Test
+    fun everyDocumentedExceptionIsDeclared() {
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "project.yaml").exists() }
+        val sources = listOf("imagekodec", "imagekodec-heic", "imagekodec-compose", "imagekodec-coil")
+            .flatMap { module -> File(root, module).listFiles { f -> f.name.startsWith("src") }!!.toList() }
+            .flatMap { it.walk().filter { f -> f.extension == "kt" } }
+        val kdoc = Regex("/\\*\\*(.*?)\\*/", RegexOption.DOT_MATCHES_ALL)
+        val tag = Regex("@throws\\s+\\[?(\\w+)")
+        // The annotations stand before a function, and between the name and the constructor of a class.
+        val annotations = "((?:\\s*@\\w+(?:\\([^)]*\\))?)*)"
+        val declaration = Regex("$annotations\\s*((?:[a-z]+\\s+)*?)(?:class\\s+\\w+$annotations|fun\\s|constructor\\b)")
+        var checked = 0
+        for (file in sources) {
+            val text = file.readText()
+            for (doc in kdoc.findAll(text)) {
+                val named = tag.findAll(doc.groupValues[1]).map { it.groupValues[1] }.toSet()
+                if (named.isEmpty()) continue
+                val where = "${file.name}:${text.substring(0, doc.range.last).count { it == '\n' } + 1}"
+                val found = declaration.matchAt(text, doc.range.last + 1) ?: error("$where: no declaration after a KDoc with @throws")
+                if ("public" !in found.groupValues[2]) continue
+                val declared = Regex("(\\w+)::class").findAll(found.groupValues[1] + found.groupValues[3]).map { it.groupValues[1] }.toSet()
+                // An annotation covers the subclasses of what it names.
+                val missing = named.filter { it !in declared && !(it in DECODE_SUBTYPES && "ImageDecodeException" in declared) }
+                assertEquals(emptyList(), missing, "$where documents an exception that @Throws leaves out")
+                checked++
+            }
+        }
+        assertTrue(checked > 60, "only $checked declarations were read")
+    }
+
+    private companion object {
+        val DECODE_SUBTYPES = setOf("UnsupportedImageException", "ImageTooLargeException")
     }
 
     @Test
@@ -59,6 +100,10 @@ class ThrowsContractTest {
         declares(ImageKodec::class.java, "decodeAnimationFrames", ex, bytes, boolean, int, target, check, Function1::class.java)
         declares(ImageKodec::class.java, "decodeAnimationFrames", ex, bytes, int, int, boolean, int, target, check, Function1::class.java)
         declares(KiteBitmap16::class.java, "get", ex, int, int, int)
+        declares(ImageKodec::class.java, "registerHeifCodec", ex, HeifCodec::class.java)
+        declares(ImageKodec::class.java, "encodeTiff", ex, KiteBitmap::class.java)
+        declares(ImageKodec::class.java, "encodeTiff16", ex, KiteBitmap16::class.java)
+        declares(ImageKodec::class.java, "encodePng", ex, KiteBitmap::class.java, ImageMetadata::class.java)
         declares(ImageKodec::class.java, "encodeGif", ex, KiteBitmap::class.java, boolean)
         declares(ImageKodec::class.java, "encodeGif", ex, KiteAnimation::class.java, boolean)
         declares(ImageKodec::class.java, "encodePng", ex, KiteAnimation::class.java)

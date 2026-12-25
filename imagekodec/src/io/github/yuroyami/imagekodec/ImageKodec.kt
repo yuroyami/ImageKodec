@@ -62,8 +62,12 @@ public object ImageKodec {
     /**
      * Adds [codec] as the decoder of its HEIF item type, so that HEIF files whose items have that
      * type decode. A codec for a type that already has one replaces it. Safe from several threads.
+     *
+     * @throws IllegalArgumentException if its item type, its configuration type or one of its sample
+     *   entry types is not four characters
      */
     @ExperimentalHeifCodecApi
+    @Throws(IllegalArgumentException::class)
     public fun registerHeifCodec(codec: HeifCodec): Unit = HeifCodecs.register(codec)
 
     /**
@@ -1032,7 +1036,11 @@ public object ImageKodec {
      * the horizontal differencing predictor, as libtiff writes with `-c zip -p 2`. The
      * overload with [TiffEncodeOptions] writes the other compressions, tiles, bi-level and
      * palette pages, and [encodeTiffCmyk] writes CMYK.
+     *
+     * @throws IllegalArgumentException if a row of the file passes 2 GB, as one does from about 536
+     *   million pixels with alpha and 716 million without
      */
+    @Throws(IllegalArgumentException::class)
     public fun encodeTiff(bitmap: KiteBitmap): ByteArray = TiffEncoder.encode(listOf(bitmap))
 
     /**
@@ -1051,7 +1059,10 @@ public object ImageKodec {
      * two channels, RGB for three or four, the second or fourth an unassociated alpha
      * sample. Otherwise written as [encodeTiff] writes an 8-bit bitmap, and lossless:
      * [decode16] returns the same samples.
+     *
+     * @throws IllegalArgumentException if a row of the file passes 2 GB
      */
+    @Throws(IllegalArgumentException::class)
     public fun encodeTiff16(bitmap: KiteBitmap16): ByteArray = TiffEncoder.encode16(listOf(bitmap))
 
     /**
@@ -1400,7 +1411,10 @@ public object ImageKodec {
      * profile is written as [encodePng] with options writes it, in a gray colour type, which such
      * a profile needs. Any other file is in colour and takes an RGB profile only (#283). Pixels
      * that are upright already take [ImageMetadata.upright], as for [encodeJpeg].
+     *
+     * @throws IllegalArgumentException if the rows of a gray file pass 2 GB
      */
+    @Throws(IllegalArgumentException::class)
     public fun encodePng(bitmap: KiteBitmap, metadata: ImageMetadata): ByteArray = PngEncoder.encode(bitmap, metadata)
 
     /**
