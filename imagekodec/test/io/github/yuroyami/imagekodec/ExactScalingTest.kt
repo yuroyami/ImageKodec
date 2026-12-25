@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec
 
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -26,6 +27,43 @@ class ExactScalingTest {
                 val actual = source.downscaledTo(dw, dh)
                 assertEquals(dw to dh, actual.width to actual.height)
                 assertContentEquals(areaAverage(source, dw, dh), actual.argb, "$width x $height -> $dw x $dh")
+            }
+        }
+    }
+
+    /** The sums divide as `Double`, so hold them to 64-bit integers where a quotient changes, up to the largest bin (#226). */
+    @Test
+    fun theDivisionOfTheSumsIsExact() {
+        val random = Random(226)
+        fun check(area: Long, a: Long, c: Long) {
+            if (a !in 1..255 * area || c !in 0..255 * a) return
+            val rgb = ((c + a / 2) / a).toInt()
+            val want = argb(((a + area / 2) / area).toInt(), rgb, rgb, rgb)
+            val sum = c.toDouble()
+            assertEquals(want, averaged(a.toDouble(), sum, sum, sum, area.toDouble()), "$c / $a / $area")
+        }
+        fun edges(area: Long, a: Long) {
+            val edge = random.nextInt(256) * a - a / 2
+            for (d in -1L..1L) check(area, a, edge + d)
+        }
+        val areas = (1L..2_000L) + (0L..2_000L).map { Int.MAX_VALUE - it } + List(20_000) { random.nextLong(Int.MAX_VALUE.toLong()) + 1 }
+        for (area in areas) {
+            val edge = random.nextInt(256) * area - area / 2
+            for (d in -1L..1L) edges(area, edge + d)
+            edges(area, 255 * area)
+            edges(area, random.nextLong(255 * area) + 1)
+        }
+    }
+
+    /** An `Int` holds the colour sums of 33,025 white pixels, and a bin of this row has more (#226). */
+    @Test
+    fun aBinOfMorePixelsThanAnIntCanSumIsExact() {
+        for (width in listOf(33_026, 33_027, 33_028, 100_001)) {
+            val white = KiteBitmap(width, 1, IntArray(width) { -1 })
+            assertContentEquals(intArrayOf(-1), white.downscaledTo(1, 1).argb, "$width")
+            val mixed = KiteBitmap(width, 2, IntArray(2 * width) { i -> argb(255 - (i and 3), 255 - (i * 61 and 7), 255, i * 13 and 255) })
+            for ((dw, dh) in listOf(1 to 1, 1 to 2, 2 to 1, 3 to 2)) {
+                assertContentEquals(areaAverage(mixed, dw, dh), mixed.downscaledTo(dw, dh).argb, "$width -> $dw x $dh")
             }
         }
     }

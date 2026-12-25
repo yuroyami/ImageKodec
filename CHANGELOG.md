@@ -136,6 +136,9 @@ reviewable in the diff.
   before it starts, `decodeAnimation` of a still included (#227).
 - A conversion to sRGB through an ICC profile with tables reads the table once, not up to four times, and allocates
   nothing for each pixel. One pixel with a 1.3 MB profile allocated 17 MB and now allocates 5.5 MB (#269).
+- Scaling a bitmap down and turning it by a quarter take less time, for the same pixels. This covers `scaled`,
+  `downscaledTo`, `decodeScaled`, the grids of HEIC and AVIF, and the turns that swap the axes. On JavaScript scaling
+  12 megapixels down took 4 to 22 seconds and now takes 0.02 to 0.35 seconds (#226).
 
 ### Fixed
 

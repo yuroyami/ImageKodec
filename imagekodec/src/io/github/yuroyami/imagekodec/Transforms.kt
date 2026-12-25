@@ -11,19 +11,9 @@ package io.github.yuroyami.imagekodec
  */
 
 /** Rotate a quarter turn clockwise. Width and height swap. */
-public fun KiteBitmap.rotated90(): KiteBitmap {
-    val dw = height
-    val dh = width
-    val out = IntArray(dw * dh)
+public fun KiteBitmap.rotated90(): KiteBitmap =
     // dst(x, y) = src(y, height - 1 - x)
-    for (y in 0 until dh) {
-        val dstRow = y * dw
-        for (x in 0 until dw) {
-            out[dstRow + x] = argb[(height - 1 - x) * width + y]
-        }
-    }
-    return KiteBitmap(dw, dh, out)
-}
+    turned(origin = (height - 1) * width, alongRow = -width, alongColumn = 1)
 
 /** Rotate a half turn. Dimensions are unchanged. */
 public fun KiteBitmap.rotated180(): KiteBitmap {
@@ -34,20 +24,9 @@ public fun KiteBitmap.rotated180(): KiteBitmap {
 }
 
 /** Rotate a quarter turn counter-clockwise. Width and height swap. */
-public fun KiteBitmap.rotated270(): KiteBitmap {
-    val dw = height
-    val dh = width
-    val out = IntArray(dw * dh)
+public fun KiteBitmap.rotated270(): KiteBitmap =
     // dst(x, y) = src(width - 1 - y, x)
-    for (y in 0 until dh) {
-        val dstRow = y * dw
-        val srcCol = width - 1 - y
-        for (x in 0 until dw) {
-            out[dstRow + x] = argb[x * width + srcCol]
-        }
-    }
-    return KiteBitmap(dw, dh, out)
-}
+    turned(origin = width - 1, alongRow = width, alongColumn = -1)
 
 /** Mirror left-to-right. */
 public fun KiteBitmap.flippedHorizontal(): KiteBitmap {
@@ -69,27 +48,33 @@ public fun KiteBitmap.flippedVertical(): KiteBitmap {
 }
 
 /** Mirror across the main diagonal: `dst(x, y) = src(y, x)`. Axes swap. */
-public fun KiteBitmap.transposed(): KiteBitmap {
-    val dw = height
-    val dh = width
-    val out = IntArray(dw * dh)
-    for (y in 0 until dh) {
-        val dstRow = y * dw
-        for (x in 0 until dw) out[dstRow + x] = argb[x * width + y]
-    }
-    return KiteBitmap(dw, dh, out)
-}
+public fun KiteBitmap.transposed(): KiteBitmap = turned(origin = 0, alongRow = width, alongColumn = 1)
 
 /** Mirror across the anti-diagonal. Axes swap. */
-public fun KiteBitmap.transversed(): KiteBitmap {
+public fun KiteBitmap.transversed(): KiteBitmap =
+    // dst(x, y) = src(width - 1 - y, height - 1 - x)
+    turned(origin = argb.size - 1, alongRow = -width, alongColumn = -1)
+
+/**
+ * This bitmap with its axes swapped: the first output pixel is the source's at [origin], and the source index moves
+ * by [alongRow] for a step right in the output and by [alongColumn] for a step down.
+ */
+private fun KiteBitmap.turned(origin: Int, alongRow: Int, alongColumn: Int): KiteBitmap {
     val dw = height
     val dh = width
     val out = IntArray(dw * dh)
-    // dst(x, y) = src(width - 1 - y, height - 1 - x)
-    for (y in 0 until dh) {
-        val dstRow = y * dw
-        val srcCol = width - 1 - y
-        for (x in 0 until dw) out[dstRow + x] = argb[(height - 1 - x) * width + srcCol]
+    // An output row reads a source column, each pixel of it from another cache line. Within a tile the next rows read
+    // the same lines again (#226).
+    val side = 32
+    for (top in 0 until dh step side) for (left in 0 until dw step side) {
+        val right = minOf(left + side, dw)
+        for (y in top until minOf(top + side, dh)) {
+            var src = origin + y * alongColumn + left * alongRow
+            for (at in y * dw + left until y * dw + right) {
+                out[at] = argb[src]
+                src += alongRow
+            }
+        }
     }
     return KiteBitmap(dw, dh, out)
 }

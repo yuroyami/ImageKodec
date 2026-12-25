@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /**
  * Transforms are pure index remaps, so every expectation here is exact. Pixels
@@ -106,6 +107,39 @@ class TransformsTest {
         assertEquals(b.width, a.width)
         assertEquals(b.height, a.height)
         for (i in a.argb.indices) assertEquals(b.argb[i], a.argb[i], "at $i")
+    }
+
+    /** The turns copy in tiles of 32 by 32, so the sizes lie on both sides of whole tiles (#226). */
+    @Test
+    fun everyOrientationOfAnImageOfSeveralTilesIsExact() {
+        for ((w, h) in listOf(32 to 32, 33 to 31, 64 to 65, 100 to 70, 1 to 80, 80 to 1)) {
+            val src = coords(w, h)
+            for (channels in 1..4) {
+                val wide = KiteBitmap16(w, h, channels, ShortArray(w * h * channels) { (it * 31).toShort() })
+                for (o in Orientation.entries) {
+                    val out = src.oriented(o)
+                    val out16 = wide.oriented(o)
+                    assertEquals(out.width to out.height, out16.width to out16.height)
+                    for (y in 0 until out.height) for (x in 0 until out.width) {
+                        val (sx, sy) = when (o) {
+                            Orientation.Normal -> x to y
+                            Orientation.FlipHorizontal -> w - 1 - x to y
+                            Orientation.Rotate180 -> w - 1 - x to h - 1 - y
+                            Orientation.FlipVertical -> x to h - 1 - y
+                            Orientation.Transpose -> y to x
+                            Orientation.Rotate90 -> y to h - 1 - x
+                            Orientation.Transverse -> w - 1 - y to h - 1 - x
+                            Orientation.Rotate270 -> w - 1 - y to x
+                        }
+                        if (out[x, y] != px(sx, sy)) fail("$o of ${w}x$h at ($x, $y)")
+                        for (c in 0 until channels) {
+                            val want = wide.samples[(sy * w + sx) * channels + c]
+                            if (out16.samples[(y * out16.width + x) * channels + c] != want) fail("$o of ${w}x$h at 16 bits, channel $c at ($x, $y)")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Test

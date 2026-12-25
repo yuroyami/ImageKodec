@@ -65,55 +65,59 @@ public fun KiteBitmap.downscaledTo(targetWidth: Int, targetHeight: Int): KiteBit
     // axes are scaled by the destination size, so the weights are whole numbers and every target
     // gives the same pixels: source pixel x covers [x * dw, (x + 1) * dw) and bin d covers
     // [d * sw, (d + 1) * sw). A pixel that straddles two bins counts in each by its share (#122).
-    val xs = AxisWeights(width, dw)
-    val ys = AxisWeights(height, dh)
+    val xs = AxisBins(width, dw)
+    val ys = AxisBins(height, dh)
     // Each bin covers width * height scaled units, the sum of its weights.
-    val area = width.toLong() * height
+    val area = width.toDouble() * height
 
     val out = IntArray(dw * dh)
     for (dy in 0 until dh) {
-        val yFirst = ys.first(dy)
-        val yCount = ys.count(dy)
+        if (dy > 0) ys.next()
+        xs.reset()
         for (dx in 0 until dw) {
-            val xFirst = xs.first(dx)
-            val xCount = xs.count(dx)
-            var sumA = 0L
-            var sumR = 0L
-            var sumG = 0L
-            var sumB = 0L
-            for (j in 0 until yCount) {
-                val y = yFirst + j
-                val wy = ys.weight(dy, y).toLong()
-                val srcBase = y * width
-                for (i in 0 until xCount) {
-                    val x = xFirst + i
-                    val p = argb[srcBase + x]
-                    if (p ushr 24 == 0) continue
-                    val wa = (p ushr 24) * wy * xs.weight(dx, x)
-                    sumA += wa
-                    sumR += ((p ushr 16) and 0xFF) * wa
-                    sumG += ((p ushr 8) and 0xFF) * wa
-                    sumB += (p and 0xFF) * wa
+            if (dx > 0) xs.next()
+            var sumA = 0.0
+            var sumR = 0.0
+            var sumG = 0.0
+            var sumB = 0.0
+            for (y in ys.first..ys.last) {
+                val wy = ys.weight(y).toDouble()
+                xs.sumRow(argb, y * width) { a, r, g, b ->
+                    sumA += a * wy
+                    sumR += r * wy
+                    sumG += g * wy
+                    sumB += b * wy
                 }
             }
-            out[dy * dw + dx] = if (sumA == 0L) {
-                0
-            } else {
-                (((sumA + area / 2) / area).toInt() shl 24) or
-                    (((sumR + sumA / 2) / sumA).toInt() shl 16) or
-                    (((sumG + sumA / 2) / sumA).toInt() shl 8) or
-                    ((sumB + sumA / 2) / sumA).toInt()
-            }
+            out[dy * dw + dx] = averaged(sumA, sumR, sumG, sumB, area)
         }
     }
     return KiteBitmap(dw, dh, out)
 }
 
 /**
+ * The pixel of a bin of [area] scaled units, from its alpha and its alpha-weighted colours, each rounded to nearest.
+ *
+ * The sums are whole numbers in a `Double`, which divides much faster than a 64-bit integer, most of all on
+ * JavaScript. The result is exact. No sum passes 255 * 255 * [area], which is below 2^47, so none is rounded. A
+ * quotient x / y of whole numbers below the whole number q is at least 1 / y below it. It could round up to q only
+ * from q / 2^53 or less, and 1 / y is more than that while q * y, at most x + y, is below 2^53.
+ */
+internal fun averaged(a: Double, r: Double, g: Double, b: Double, area: Double): Int = if (a == 0.0) {
+    0
+} else {
+    val half = a * 0.5
+    (((a + area * 0.5) / area).toInt() shl 24) or
+        (((r + half) / a).toInt() shl 16) or
+        (((g + half) / a).toInt() shl 8) or
+        ((b + half) / a).toInt()
+}
+
+/**
  * [downscaledTo] fed one source row at a time, top to bottom, so that a decoder can scale a band
  * of rows and drop it (#151). Each output pixel sums the same whole-number products as
  * [downscaledTo] and divides them the same way, so the result is the same, pixel for pixel. It
- * keeps the sums of two output rows, as a source row reaches into at most two bins of a reduction.
+ * keeps the sums of one output row.
  */
 internal class BandScaler(
     private val sourceWidth: Int,
@@ -127,12 +131,12 @@ internal class BandScaler(
         }
     }
 
-    private val xs = AxisWeights(sourceWidth, targetWidth)
-    private val ys = AxisWeights(sourceHeight, targetHeight)
-    private val area = sourceWidth.toLong() * sourceHeight
+    private val xs = AxisBins(sourceWidth, targetWidth)
+    private val ys = AxisBins(sourceHeight, targetHeight)
+    private val area = sourceWidth.toDouble() * sourceHeight
 
-    /** A, R, G and B sums of output rows of even and of odd index, interleaved by pixel. */
-    private val sums = LongArray(2 * 4 * targetWidth)
+    /** A, R, G and B sums of the output row under way, interleaved by pixel. */
+    private val sums = DoubleArray(4 * targetWidth)
     private val out = IntArray(targetWidth * targetHeight)
     private var rowsIn = 0
     private var rowsOut = 0
@@ -141,45 +145,37 @@ internal class BandScaler(
     fun add(argb: IntArray, offset: Int) {
         check(rowsIn < sourceHeight) { "all $sourceHeight rows were already added" }
         val y = rowsIn++
-        // Bin d covers [d * sh, (d + 1) * sh) and row y covers [y * dh, (y + 1) * dh), as in downscaledTo.
-        var dy = (y.toLong() * targetHeight / sourceHeight).toInt()
-        while (dy < targetHeight && dy.toLong() * sourceHeight < (y + 1).toLong() * targetHeight) {
-            val wy = ys.weight(dy, y).toLong()
-            val base = (dy and 1) * 4 * targetWidth
-            for (x in 0 until sourceWidth) {
-                val p = argb[offset + x]
-                if (p ushr 24 == 0) continue
-                var dx = (x.toLong() * targetWidth / sourceWidth).toInt()
-                while (dx < targetWidth && dx.toLong() * sourceWidth < (x + 1).toLong() * targetWidth) {
-                    val wa = (p ushr 24) * wy * xs.weight(dx, x)
-                    val s = base + dx * 4
-                    sums[s] += wa
-                    sums[s + 1] += ((p ushr 16) and 0xFF) * wa
-                    sums[s + 2] += ((p ushr 8) and 0xFF) * wa
-                    sums[s + 3] += (p and 0xFF) * wa
-                    dx++
-                }
-            }
-            dy++
-        }
-        while (rowsOut < targetHeight && ys.first(rowsOut) + ys.count(rowsOut) <= rowsIn) finish(rowsOut++)
+        sum(ys.weight(y), argb, offset)
+        if (y < ys.last) return
+        finish()
+        if (rowsOut == targetHeight) return
+        ys.next()
+        // The row straddles two bins, and the second one starts with the rest of it.
+        if (ys.first == y) sum(ys.firstWeight, argb, offset)
     }
 
-    private fun finish(dy: Int) {
-        val base = (dy and 1) * 4 * targetWidth
+    private fun sum(weight: Int, argb: IntArray, offset: Int) {
+        val wy = weight.toDouble()
+        xs.reset()
         for (dx in 0 until targetWidth) {
-            val s = base + dx * 4
-            val sumA = sums[s]
-            out[dy * targetWidth + dx] = if (sumA == 0L) {
-                0
-            } else {
-                (((sumA + area / 2) / area).toInt() shl 24) or
-                    (((sums[s + 1] + sumA / 2) / sumA).toInt() shl 16) or
-                    (((sums[s + 2] + sumA / 2) / sumA).toInt() shl 8) or
-                    ((sums[s + 3] + sumA / 2) / sumA).toInt()
+            if (dx > 0) xs.next()
+            val s = dx * 4
+            xs.sumRow(argb, offset) { a, r, g, b ->
+                sums[s] += a * wy
+                sums[s + 1] += r * wy
+                sums[s + 2] += g * wy
+                sums[s + 3] += b * wy
             }
         }
-        sums.fill(0L, base, base + 4 * targetWidth)
+    }
+
+    private fun finish() {
+        val row = rowsOut++ * targetWidth
+        for (dx in 0 until targetWidth) {
+            val s = dx * 4
+            out[row + dx] = averaged(sums[s], sums[s + 1], sums[s + 2], sums[s + 3], area)
+        }
+        sums.fill(0.0)
     }
 
     /** The scaled image, once every source row is in. */
@@ -189,25 +185,112 @@ internal class BandScaler(
     }
 }
 
-/**
- * The source pixels of each destination bin along one axis of [sourceSize] pixels scaled to
- * [destinationSize], with the whole-number weights of [downscaledTo].
- */
-private class AxisWeights(private val sourceSize: Int, private val destinationSize: Int) {
-    /** The first source pixel of bin [d]. Nothing is tabled, so a scale allocates only its output. */
-    fun first(d: Int): Int = (d.toLong() * sourceSize / destinationSize).toInt()
+/** How many pixels an `Int` sums: each adds at most 255 * 255, a full colour times a full alpha. */
+private const val INT_SUM_PIXELS = Int.MAX_VALUE / (255 * 255)
 
-    /** How many source pixels bin [d] touches: its last one may straddle into bin d + 1. */
-    fun count(d: Int): Int {
-        val end = (d + 1).toLong() * sourceSize
-        return (end / destinationSize).toInt() - first(d) + if (end % destinationSize != 0L) 1 else 0
+/**
+ * Walks the bins of one axis of [sourceSize] pixels scaled to [destinationSize]: the first and the last source pixel
+ * of the bin it stands on and the overlap of those two with it, in units of 1 / [destinationSize] of a pixel. A pixel
+ * between them lies in the bin whole and weighs [destinationSize]. Nothing is tabled, so a scale allocates only its
+ * output.
+ */
+private class AxisBins(private val sourceSize: Int, val destinationSize: Int) {
+    private val pixels = sourceSize / destinationSize
+    private val rest = sourceSize % destinationSize
+
+    var first = 0
+        private set
+    var last = 0
+        private set
+    var firstWeight = 0
+        private set
+    var lastWeight = 0
+        private set
+
+    /** Where the next bin starts: a source pixel, and how much of it belongs to this bin. */
+    private var end = 0
+    private var endShare = 0
+
+    init {
+        reset()
     }
 
-    /** The overlap of source pixel [x] with bin [d], in units of 1 / [destinationSize] of a pixel. */
-    fun weight(d: Int, x: Int): Int {
-        val lo = maxOf(x.toLong() * destinationSize, d.toLong() * sourceSize)
-        val hi = minOf((x + 1).toLong() * destinationSize, (d + 1).toLong() * sourceSize)
-        return (hi - lo).toInt()
+    /** Goes to the first bin. */
+    fun reset() {
+        end = 0
+        endShare = 0
+        next()
+    }
+
+    /** Goes to the next bin. */
+    fun next() {
+        first = end
+        firstWeight = destinationSize - endShare
+        end += pixels
+        if (endShare >= destinationSize - rest) {
+            end++
+            endShare -= destinationSize - rest
+        } else {
+            endShare += rest
+        }
+        last = if (endShare == 0) end - 1 else end
+        lastWeight = if (endShare == 0) destinationSize else endShare
+    }
+
+    /** The overlap of source pixel [x], which is in the bin, with it. */
+    fun weight(x: Int): Int = if (x == first) firstWeight else if (x == last) lastWeight else destinationSize
+
+    /**
+     * Hands [add] the sums of alpha, and of red, green and blue times alpha, over the pixels of the bin in the row of
+     * [argb] that starts at [offset], each weighted by its overlap.
+     */
+    inline fun sumRow(argb: IntArray, offset: Int, add: (a: Double, r: Double, g: Double, b: Double) -> Unit) {
+        var a = 0.0
+        var r = 0.0
+        var g = 0.0
+        var b = 0.0
+        var x = offset + first
+        if (firstWeight != destinationSize) {
+            val p = argb[x++]
+            val pa = p ushr 24
+            val weight = firstWeight.toDouble()
+            a = pa * weight
+            r = ((p ushr 16) and 0xFF) * pa * weight
+            g = ((p ushr 8) and 0xFF) * pa * weight
+            b = (p and 0xFF) * pa * weight
+        }
+        // The pixels that lie in the bin whole share a weight, so one product weights their sums.
+        val to = if (lastWeight != destinationSize) offset + last else offset + last + 1
+        while (x < to) {
+            val stop = if (to - x > INT_SUM_PIXELS) x + INT_SUM_PIXELS else to
+            var sumA = 0
+            var sumR = 0
+            var sumG = 0
+            var sumB = 0
+            while (x < stop) {
+                val p = argb[x++]
+                val pa = p ushr 24
+                sumA += pa
+                sumR += ((p ushr 16) and 0xFF) * pa
+                sumG += ((p ushr 8) and 0xFF) * pa
+                sumB += (p and 0xFF) * pa
+            }
+            val weight = destinationSize.toDouble()
+            a += sumA * weight
+            r += sumR * weight
+            g += sumG * weight
+            b += sumB * weight
+        }
+        if (lastWeight != destinationSize) {
+            val p = argb[to]
+            val pa = p ushr 24
+            val weight = lastWeight.toDouble()
+            a += pa * weight
+            r += ((p ushr 16) and 0xFF) * pa * weight
+            g += ((p ushr 8) and 0xFF) * pa * weight
+            b += (p and 0xFF) * pa * weight
+        }
+        add(a, r, g, b)
     }
 }
 
