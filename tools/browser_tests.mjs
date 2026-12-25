@@ -1,7 +1,8 @@
 // Runs a Kotlin test program in headless Chrome, for the modules that draw with Skiko, whose WebAssembly
-// build loads in a browser only (#240). It prints what the page logs and exits with 1 when a test fails.
+// build loads in a browser only (#240). It prints what the page logs and exits with 1 when a test fails, or
+// when fewer tests than <least> ran: a page that is slow between two suites ends early.
 //
-//   node tools/browser_tests.mjs <program folder> <program.mjs> <folder with skiko.mjs> [mocha.js]
+//   node tools/browser_tests.mjs <program folder> <program.mjs> <least> <folder with skiko.mjs> [mocha.js]
 //
 // Kotlin/JS tests need mocha's browser build, the last argument. Kotlin/Wasm tests bring their own runner,
 // which logs TeamCity messages. The Kotlin Toolchain runs no JS tests, and only the wasmJs ones in Chrome.
@@ -11,9 +12,9 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 
-const [folder, program, skiko, mocha] = process.argv.slice(2);
-if (!skiko) {
-  console.error("usage: browser_tests.mjs <program folder> <program.mjs> <folder with skiko.mjs> [mocha.js]");
+const [folder, program, least, skiko, mocha] = process.argv.slice(2);
+if (!skiko || !(Number(least) >= 1)) {
+  console.error("usage: browser_tests.mjs <program folder> <program.mjs> <least> <folder with skiko.mjs> [mocha.js]");
   process.exit(2);
 }
 const LIMIT_MILLIS = 180_000;
@@ -89,6 +90,6 @@ const result = await new Promise(resolve => {
 });
 chrome?.kill();
 await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
-const problem = result.problem ?? (result.failures > 0 ? `${result.failures} failed` : result.tests === 0 ? "no test ran" : null);
+const problem = result.problem ?? (result.failures > 0 ? `${result.failures} failed` : result.tests < Number(least) ? `${result.tests} tests ran, not ${least} or more` : null);
 console.log(problem ? `::error::${program}: ${problem}` : `${program}: ${result.tests} tests passed`);
 process.exit(problem ? 1 : 0);

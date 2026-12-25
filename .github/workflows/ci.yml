@@ -391,9 +391,12 @@ jobs:
           mocha="$RUNNER_TEMP/mocha/node_modules/mocha/mocha.js"
           web=build/artifacts/CompiledWebArtifact
           failed=0
-          for module in imagekodec-compose imagekodec-coil; do
-            node tools/browser_tests.mjs "$web/${module}wasmJsTestdebug/kotlin-output" "${module}_test.mjs" "$RUNNER_TEMP/skiko" || failed=1
-            node tools/browser_tests.mjs "$web/${module}jsTestrelease/kotlin-output" "${module}_test.mjs" "$RUNNER_TEMP/skiko" "$mocha" || failed=1
+          # Each module with the number of its tests.
+          for pair in imagekodec-compose:1 imagekodec-coil:2; do
+            module=${pair%:*}
+            least=${pair#*:}
+            node tools/browser_tests.mjs "$web/${module}wasmJsTestdebug/kotlin-output" "${module}_test.mjs" "$least" "$RUNNER_TEMP/skiko" || failed=1
+            node tools/browser_tests.mjs "$web/${module}jsTestrelease/kotlin-output" "${module}_test.mjs" "$least" "$RUNNER_TEMP/skiko" "$mocha" || failed=1
           done
           exit $failed
 
