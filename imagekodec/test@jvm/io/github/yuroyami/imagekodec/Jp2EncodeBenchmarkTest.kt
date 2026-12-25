@@ -4,7 +4,7 @@ import org.junit.Assume.assumeTrue
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
-import kotlin.math.log10
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
  * wavelet at that ratio (`-I -r`), and this encoder codes it to no more than OpenJPEG's file size;
  * the two are then held at equal size, both decoded by ImageKodec, by PSNR over the three channels
  * and by SSIMULACRA 2. The lossless sizes compare `opj_compress` with no option against
- * `lossless = true`, and the quality mapping prints the PSNR reached at a few qualities. The
+ * `lossless = true`, and the quality mapping holds the PSNR reached at a few qualities to the target. The
  * encode times are this encoder's in process after a warm-up, and `opj_compress`'s whole run,
  * reading the PPM and writing the file included.
  *
@@ -42,16 +42,6 @@ class Jp2EncodeBenchmarkTest {
             body[i * 3] = (p ushr 16).toByte(); body[i * 3 + 1] = (p ushr 8).toByte(); body[i * 3 + 2] = p.toByte()
         }
         return File(dir, "src.ppm").apply { writeBytes(header + body) }
-    }
-
-    private fun psnr(a: KiteBitmap, b: KiteBitmap): Double {
-        var se = 0.0
-        for (i in a.argb.indices) for (shift in intArrayOf(0, 8, 16)) {
-            val d = ((a.argb[i] ushr shift) and 0xFF) - ((b.argb[i] ushr shift) and 0xFF)
-            se += d * d
-        }
-        val mse = se / (a.argb.size * 3)
-        return if (mse == 0.0) 99.0 else 10 * log10(255.0 * 255.0 / mse)
     }
 
     /** opj_compress of [src] with [args]: the file and the milliseconds of the whole run. */
@@ -135,7 +125,10 @@ class Jp2EncodeBenchmarkTest {
                 reached += psnr(scene.bitmap, ImageKodec.decode(file)) / scenes.size
                 bytes += file.size / scenes.size
             }
-            println("| $quality | ${"%.2f".format(20 + 0.28 * quality)} | ${"%.2f".format(reached)} | $bytes |")
+            val target = 20 + 0.28 * quality
+            println("| $quality | ${"%.2f".format(target)} | ${"%.2f".format(reached)} | $bytes |")
+            // The rate control stops on a bit plane's pass, and clipping to 0 to 255 takes back some error, most at low quality.
+            assertTrue(abs(reached - target) <= 1.0, "quality $quality reaches $reached dB on average, not $target")
         }
     }
 }

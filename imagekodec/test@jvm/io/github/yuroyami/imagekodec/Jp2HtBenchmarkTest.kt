@@ -1,6 +1,5 @@
 package io.github.yuroyami.imagekodec
 
-import kotlin.math.log10
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -17,16 +16,6 @@ import kotlin.test.assertTrue
  * files are 4 to 35 percent larger.
  */
 class Jp2HtBenchmarkTest {
-
-    private fun psnr(a: KiteBitmap, b: KiteBitmap): Double {
-        var se = 0.0
-        for (i in a.argb.indices) for (shift in intArrayOf(0, 8, 16)) {
-            val d = ((a.argb[i] ushr shift) and 0xFF) - ((b.argb[i] ushr shift) and 0xFF)
-            se += d * d
-        }
-        val mse = se / (a.argb.size * 3)
-        return if (mse == 0.0) 99.0 else 10 * log10(255.0 * 255.0 / mse)
-    }
 
     private inline fun <T> timed(block: () -> T): Pair<T, Long> {
         val start = System.nanoTime()

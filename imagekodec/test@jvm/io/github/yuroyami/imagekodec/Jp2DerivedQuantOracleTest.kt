@@ -43,10 +43,9 @@ class Jp2DerivedQuantOracleTest {
             val ours = assertNotNull(JpxDecoder.decode(bytes, 1 shl levels))
             assertEquals(w, ours.width); assertEquals(h, ours.height)
             assertEquals(w * h, ours.pixelBytes.size)
-            val tolerance = 4
             for (i in ours.pixelBytes.indices) {
                 val delta = kotlin.math.abs((ours.pixelBytes[i].toInt() and 255) - (pgm[at + i].toInt() and 255))
-                assertTrue(delta <= tolerance, "$name/$scope/r$levels sample $i differs by $delta")
+                assertTrue(delta <= 1, "$name/$scope/r$levels sample $i differs by $delta")
             }
         }
     }

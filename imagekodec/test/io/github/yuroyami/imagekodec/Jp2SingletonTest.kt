@@ -28,11 +28,11 @@ class Jp2SingletonTest {
             assertTrue(delta <= tolerance, "$name sample $i differs by $delta")
         }
     }
-    @Test fun irreversibleHorizontalSingletonsMatchOpenjpeg() { compare("horizontal", 4) }
-    @Test fun irreversibleVerticalSingletonsMatchOpenjpeg() { compare("vertical", 4) }
-    @Test fun irreversibleCornerSingletonsMatchOpenjpeg() { compare("corner", 4) }
+    @Test fun irreversibleHorizontalSingletonsMatchOpenjpeg() { compare("horizontal", 1) }
+    @Test fun irreversibleVerticalSingletonsMatchOpenjpeg() { compare("vertical", 1) }
+    @Test fun irreversibleCornerSingletonsMatchOpenjpeg() { compare("corner", 1) }
     @Test fun reversibleSingletonsStayExact() { compare("reversible", 0) }
-    @Test fun ordinaryOpenjpegTilesKeepTheirPixels() { compare("ordinary", 4) }
+    @Test fun ordinaryOpenjpegTilesKeepTheirPixels() { compare("ordinary", 1) }
 
     private val sizes = mapOf(
         "horizontal" to (32 to 16),

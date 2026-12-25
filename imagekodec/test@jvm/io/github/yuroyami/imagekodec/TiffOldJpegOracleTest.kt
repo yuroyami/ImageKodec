@@ -322,8 +322,11 @@ class TiffOldJpegOracleTest {
         return tiff(fields, listOf(header) + tiles)
     }
 
-    /** Our decode of [bytes] against libtiff's, within a mean and a worst channel difference. */
-    private fun compare(name: String, bytes: ByteArray, meanLimit: Double = 0.6, worstLimit: Int = 6): String {
+    /**
+     * Our decode of [bytes] against libtiff's, within a mean and a worst channel difference. The two
+     * inverse DCTs round now and then to different sides, which moves a few samples by up to 3 levels.
+     */
+    private fun compare(name: String, bytes: ByteArray, meanLimit: Double = 0.05, worstLimit: Int = 4): String {
         val file = temp(name, ".tif").apply { writeBytes(bytes) }
         val reference = temp("$name-rgba", ".tif")
         val (code, text) = run(Tools.require("tiff2rgba").path, "-c", "none", file.path, reference.path)
@@ -363,7 +366,8 @@ class TiffOldJpegOracleTest {
         val reports = listOf(
             compare("tables-one-strip", bareTables(2, 2, mcuRows = 0)),
             compare("tables-strips", bareTables(2, 1, mcuRows = 2)),
-            compare("tables-studio", bareTables(2, 2, mcuRows = 0, studio = true)),
+            // libtiff truncates its ReferenceBlackWhite tables, which alone makes a mean of about half a level (#8).
+            compare("tables-studio", bareTables(2, 2, mcuRows = 0, studio = true), meanLimit = 0.65),
             compare("tables-tiles", bareTables(2, 2, mcuRows = 2, tileWidth = 112)),
         )
         println(reports.joinToString("\n"))

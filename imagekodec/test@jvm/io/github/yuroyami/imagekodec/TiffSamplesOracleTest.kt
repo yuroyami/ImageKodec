@@ -192,7 +192,7 @@ class TiffSamplesOracleTest {
             val report = "separate ${sub}x$sub, $strips strip(s), tile $tile, against $reader: mean $mean, worst $worst"
             // The two read the JPEG planes with different inverse DCTs (libjpeg's islow, and
             // ImageIO's, against this library's), which moves single samples by a few levels.
-            assertTrue(mean <= 0.6 && worst <= 6, report)
+            assertTrue(mean <= 0.05 && worst <= 4, report)
             reports += report
         }
         println(reports.joinToString("\n"))

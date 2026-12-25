@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec
 
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -33,21 +34,6 @@ class Jp2EncoderTest {
             if (gray) (a shl 24) or (r * 0x010101) else (a shl 24) or (r shl 16) or (g shl 8) or b
         }
         return KiteBitmap(w, h, argb)
-    }
-
-    private fun psnr(a: KiteBitmap, b: KiteBitmap): Double {
-        var se = 0L
-        for (i in a.argb.indices) for (shift in intArrayOf(0, 8, 16, 24)) {
-            val d = ((a.argb[i] ushr shift) and 0xFF) - ((b.argb[i] ushr shift) and 0xFF)
-            se += d * d
-        }
-        if (se == 0L) return 99.0
-        val mse = se.toDouble() / (a.argb.size * 4)
-        // 10 log10(255^2 / mse), with the logarithm counted out in halvings so no Float literal is compared.
-        var ratio = 255.0 * 255.0 / mse
-        var db = 0.0
-        while (ratio >= 2.0) { ratio /= 2.0; db += 3.0103 }
-        return db
     }
 
     private val sizes = listOf(1 to 1, 1 to 9, 9 to 1, 2 to 2, 31 to 17, 17 to 31, 64 to 3, 65 to 33)
@@ -115,7 +101,9 @@ class Jp2EncoderTest {
             val back = ImageKodec.decode(bytes)
             assertEquals(w, back.width)
             assertEquals(h, back.height)
-            assertTrue(psnr(bitmap, back) >= 33.0, "${w}x$h alpha=$alpha: ${psnr(bitmap, back)} dB")
+            val db = psnr(bitmap, back, withAlpha = alpha)
+            // Quality 90 aims at 45.2 dB. The worst of these small pictures reaches 44.4.
+            assertTrue(db >= 43.5, "${w}x$h alpha=$alpha: $db dB")
         }
         // More quality is never a smaller file, and the ratios of the layers are kept.
         val bitmap = picture(96, 64, seed = 5)
@@ -126,6 +114,20 @@ class Jp2EncoderTest {
         for (ratio in listOf(8.0, 16.0, 40.0)) {
             val bytes = ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(ratios = listOf(ratio)))
             assertTrue(bytes.size <= raw / ratio, "ratio $ratio gave ${bytes.size} bytes")
+        }
+    }
+
+    @Test
+    fun aLossyFileReachesThePsnrOfItsQuality() {
+        for (ht in listOf(false, true)) for (gray in listOf(false, true)) for (alpha in listOf(false, true)) {
+            val bitmap = picture(160, 128, gray, alpha, seed = 7)
+            for (quality in listOf(25, 50, 75, 90)) {
+                val bytes = ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(quality = quality, highThroughput = ht))
+                val db = psnr(bitmap, ImageKodec.decode(bytes), withAlpha = alpha)
+                val target = 20 + 0.28 * quality
+                // The worst is 1.96 dB off. An encoder that stops one bit plane early misses by 6.
+                assertTrue(abs(db - target) <= 2.5, "quality $quality, ht=$ht, gray=$gray, alpha=$alpha: $db dB, not $target")
+            }
         }
     }
 
@@ -145,7 +147,12 @@ class Jp2EncoderTest {
         for (o in options) {
             val bytes = ImageKodec.encodeJp2(bitmap, o)
             val back = ImageKodec.decode(bytes)
-            if (o.lossless) assertContentEquals(bitmap.argb, back.argb, "$o") else assertTrue(psnr(bitmap, back) > 20.0, "$o")
+            if (o.lossless) assertContentEquals(bitmap.argb, back.argb, "$o") else {
+                val db = psnr(bitmap, back, withAlpha = true)
+                // Quality 75 aims at 41 dB and reaches 41.1; the last layer at a ratio of 10 reaches 21.2.
+                val least = if (o.ratios.isEmpty()) 40.0 else 20.0
+                assertTrue(db > least, "$db dB: $o")
+            }
             for (r in listOf(2, 4)) {
                 val reduced = ImageKodec.decodeReduced(bytes, r)
                 assertEquals((45 + r - 1) / r, reduced.width, "$o reduced by $r")

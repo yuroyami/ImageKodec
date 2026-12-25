@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec
 import io.github.yuroyami.imagekodec.codec.HtBlockDecoder
 import io.github.yuroyami.imagekodec.codec.HtBlockEncoder
 import io.github.yuroyami.imagekodec.codec.JpxDecoder
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -129,28 +130,14 @@ class Jp2HtTest {
         }
     }
 
-    private fun psnr(a: KiteBitmap, b: KiteBitmap): Double {
-        var se = 0L
-        for (i in a.argb.indices) for (shift in intArrayOf(0, 8, 16, 24)) {
-            val d = ((a.argb[i] ushr shift) and 0xFF) - ((b.argb[i] ushr shift) and 0xFF)
-            se += d * d
-        }
-        if (se == 0L) return 99.0
-        var ratio = 255.0 * 255.0 * a.argb.size * 4 / se
-        var db = 0.0
-        while (ratio >= 2.0) { ratio /= 2.0; db += 3.0103 }
-        return db
-    }
-
     @Test
     fun lossyHtDecodesCloseToTheSource() {
         val bitmap = argbPicture(65, 33, gray = false, alpha = true, seed = 4)
-        var last = 0.0
         for (quality in listOf(20, 60, 90)) {
             val bytes = ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(quality = quality, highThroughput = true))
-            val db = psnr(bitmap, ImageKodec.decode(bytes))
-            assertTrue(db > 20.0 && db >= last - 0.5, "quality $quality: $db dB after $last")
-            last = db
+            val db = psnr(bitmap, ImageKodec.decode(bytes), withAlpha = true)
+            // The quality aims at 20 + 0.28 dB a step, and the worst of the three is 0.6 dB off.
+            assertTrue(abs(db - (20 + 0.28 * quality)) <= 1.0, "quality $quality: $db dB")
         }
         val small = ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(ratios = listOf(30.0), highThroughput = true))
         assertTrue(small.size <= 65 * 33 * 4 / 30 + 64, "ratio 30 gave ${small.size} bytes")

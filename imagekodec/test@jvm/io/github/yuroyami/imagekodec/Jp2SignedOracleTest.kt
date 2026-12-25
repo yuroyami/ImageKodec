@@ -104,7 +104,7 @@ class Jp2SignedOracleTest {
             val masks = if (profile == "gray") listOf(0, 1)
                 else if (profile == "alpha") listOf(0, 2, 3) else listOf(0, 5, 7)
             for (mask in masks) for (levels in 0..2) {
-                compare(Jp2SignedTest().irreversible(profile, mask), count, levels, "$profile signedMask=$mask", tolerance = 4)
+                compare(Jp2SignedTest().irreversible(profile, mask), count, levels, "$profile signedMask=$mask", tolerance = 1)
             }
         }
     }

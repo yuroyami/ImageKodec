@@ -95,8 +95,8 @@ class Jp2DecoderTest {
             }
         }
         val mean = sum.toDouble() / (32 * 24 * 3)
-        assertTrue(worst <= 8, "max diff $worst > 8 (mean $mean)")
-        assertTrue(mean <= 2.0, "mean diff $mean > 2.0")
+        assertTrue(worst <= 1, "max diff $worst > 1 (mean $mean)")
+        assertTrue(mean <= 0.05, "mean diff $mean > 0.05")
     }
 
     @Test

@@ -43,7 +43,7 @@ class Jp2DerivedQuantTest {
         val expected = hex(references.getValue(name))
         for (i in expected.indices) {
             val difference = kotlin.math.abs((expected[i].toInt() and 255) - (derived.pixelBytes[i].toInt() and 255))
-            assertTrue(difference <= 4, "$name/$scope sample $i differs by $difference")
+            assertTrue(difference <= 1, "$name/$scope sample $i differs by $difference")
         }
     }
 

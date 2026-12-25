@@ -41,7 +41,7 @@ class Jp2SingletonOracleTest {
             val ours = assertNotNull(JpxDecoder.decode(bytes, 1 shl levels))
             assertEquals(w, ours.width); assertEquals(h, ours.height)
             assertEquals(w * h, ours.pixelBytes.size)
-            val tolerance = if (name == "reversible") 0 else 4
+            val tolerance = if (name == "reversible") 0 else 1
             for (i in ours.pixelBytes.indices) {
                 val delta = kotlin.math.abs((ours.pixelBytes[i].toInt() and 255) - (pgm[at + i].toInt() and 255))
                 assertTrue(delta <= tolerance, "$name/r$levels sample $i differs by $delta")
