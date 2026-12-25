@@ -66,7 +66,7 @@ class HeicQualityTest {
         assumeTrue("heif-enc is needed", Tools.hasAll("heif-enc", "timeout"))
         val scenes = PhotoScenes.all()
         val pixels = scenes.sumOf { it.bitmap.width.toLong() * it.bitmap.height }
-        val dir = File(System.getProperty("java.io.tmpdir"), "kite-heic-quality").apply { mkdirs() }
+        val dir = Tools.tempDir("kite-heic-quality")
         val pngs = scenes.map { s -> File(dir, "${s.name}.png").apply { writeBytes(ImageKodec.encodePng(s.bitmap)) } }
         val rows = ArrayList<String>()
         fun mean(files: List<ByteArray>): Pair<Long, Double> =

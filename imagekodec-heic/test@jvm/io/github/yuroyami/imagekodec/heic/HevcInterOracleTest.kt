@@ -91,7 +91,7 @@ class HevcInterOracleTest {
         assumeTrue("ffmpeg or dec265 not installed", Tools.hasAll("ffmpeg", "dec265"))
         val hm = Tools.find("TAppDecoderStatic") ?: Tools.find("TAppDecoder")
         Tools.present(hm != null, "HM's TAppDecoderStatic not found")
-        val dir = File(System.getProperty("java.io.tmpdir"), "kite-hevc-inter").apply { mkdirs() }
+        val dir = Tools.tempDir("kite-hevc-inter")
         var compared = 0
         var skippedLibde265 = 0
         var hmChecked = 0

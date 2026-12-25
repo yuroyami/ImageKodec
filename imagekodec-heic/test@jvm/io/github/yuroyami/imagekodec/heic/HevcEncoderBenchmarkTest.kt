@@ -145,7 +145,7 @@ class HevcEncoderBenchmarkTest {
     @Test
     fun sizeAtEqualScoreAgainstX265() {
         org.junit.Assume.assumeTrue("ffmpeg lacks libx265", Tools.ffmpegHas("libx265"))
-        val dir = File(System.getProperty("java.io.tmpdir"), "kite-hevc-bench").apply { mkdirs() }
+        val dir = Tools.tempDir("kite-hevc-bench")
         val qualities = listOf(50, 75)
         val crfs = listOf(8, 12, 16, 20, 24, 28, 32, 36, 40, 44)
         val rows = ArrayList<String>()

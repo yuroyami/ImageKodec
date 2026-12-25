@@ -39,7 +39,7 @@ class HeicEncodeOracleTest {
         ImageKodecHeic.install()
     }
 
-    private val dir = File(System.getProperty("java.io.tmpdir"), "kite-heic-encode").apply { mkdirs() }
+    private val dir = Tools.tempDir("kite-heic-encode")
 
     private fun run(vararg args: String): Pair<Int, String> {
         val proc = ProcessBuilder(listOf("timeout", "-s", "KILL", "120") + args.toList()).redirectErrorStream(true).start()

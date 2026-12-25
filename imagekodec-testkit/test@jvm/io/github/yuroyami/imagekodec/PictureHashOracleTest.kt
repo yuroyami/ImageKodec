@@ -66,7 +66,7 @@ class PictureHashOracleTest {
     @Test
     fun everyHashTypeMatchesX265() {
         assumeTrue(Tools.hasAll("ffmpeg"))
-        val dir = File(System.getProperty("java.io.tmpdir"), "imagekodec-hash").apply { mkdirs() }
+        val dir = Tools.tempDir("imagekodec-hash")
         var checked = 0
         for (case in cases) for (hashType in 1..3) {
             val stream = File(dir, "${case.pixFmt}-$hashType.hevc")

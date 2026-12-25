@@ -63,7 +63,7 @@ class Av1EncoderBenchmarkTest {
         assumeTrue("set IMAGEKODEC_AV1_BENCHMARK=1 to run", System.getenv("IMAGEKODEC_AV1_BENCHMARK") == "1")
         assumeTrue("avifenc is needed", Tools.hasAll("avifenc", "timeout"))
         val efforts = (System.getenv("IMAGEKODEC_AV1_BENCHMARK_EFFORTS") ?: "2").split(',').map { it.trim().toInt() }
-        val dir = File(System.getProperty("java.io.tmpdir"), "kite-av1-bench").apply { mkdirs() }
+        val dir = Tools.tempDir("kite-av1-bench")
         val scenes = PhotoScenes.all()
         val cpu = ManagementFactory.getThreadMXBean()
         // Warm-up, so the JIT has compiled the encoder before the clock runs.

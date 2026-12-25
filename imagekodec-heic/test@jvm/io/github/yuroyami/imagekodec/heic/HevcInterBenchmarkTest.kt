@@ -199,7 +199,7 @@ class HevcInterBenchmarkTest {
     fun sizeAtEqualScoreAgainstX265() {
         org.junit.Assume.assumeTrue("set IMAGEKODEC_HEVC_INTER_BENCH=1 to run", System.getenv("IMAGEKODEC_HEVC_INTER_BENCH") == "1")
         org.junit.Assume.assumeTrue("ffmpeg not installed", Tools.hasAll("ffmpeg"))
-        val dir = File(System.getProperty("java.io.tmpdir"), "kite-hevc-inter-bench").apply { mkdirs() }
+        val dir = Tools.tempDir("kite-hevc-inter-bench")
         val crfs = listOf(6, 10, 14, 18, 22, 26, 30, 34, 38, 42)
         val rows = ArrayList<String>()
         val ratios = HashMap<String, MutableList<Double>>()

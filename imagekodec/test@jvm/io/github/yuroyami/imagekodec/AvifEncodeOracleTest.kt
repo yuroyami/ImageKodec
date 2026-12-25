@@ -23,7 +23,7 @@ import kotlin.test.assertTrue
  */
 class AvifEncodeOracleTest {
 
-    private val dir = File(System.getProperty("java.io.tmpdir"), "kite-avif-encode").apply { mkdirs() }
+    private val dir = Tools.tempDir("kite-avif-encode")
 
     private fun run(vararg args: String): Pair<Int, String> {
         val proc = ProcessBuilder(listOf("timeout", "-s", "KILL", "300") + args.toList()).redirectErrorStream(true).start()

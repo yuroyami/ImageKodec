@@ -137,6 +137,14 @@ public object Tools {
         return program.takeIf { present(code == 0, "could not build tools/$name with ${libraries.joinToString(" ")}: $log") }
     }
 
+    /**
+     * A new folder for the files of one test, deleted when the JVM ends. A folder of a fixed name is
+     * shared by two test runs on one machine, and each deletes the files that the other still reads.
+     */
+    fun tempDir(name: String): File = kotlin.io.path.createTempDirectory(name).toFile().also { dir ->
+        Runtime.getRuntime().addShutdownHook(Thread { dir.deleteRecursively() })
+    }
+
     private fun output(vararg command: String): Pair<Int, String> {
         val process = ProcessBuilder(*command).redirectErrorStream(true).start()
         process.outputStream.close()

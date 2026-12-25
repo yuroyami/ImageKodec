@@ -64,7 +64,7 @@ class HeicEncodeBenchmarkTest {
             pool.awaitTermination(1, TimeUnit.MINUTES)
         }
         if (Tools.hasAll("heif-enc", "timeout")) {
-            val dir = File(System.getProperty("java.io.tmpdir"), "kite-heic-bench").apply { mkdirs() }
+            val dir = Tools.tempDir("kite-heic-bench")
             val png = File(dir, "scene.png").apply { writeBytes(ImageKodec.encodePng(scene)) }
             for (quality in listOf(50, 80)) {
                 val out = File(dir, "scene.heic").apply { delete() }

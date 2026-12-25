@@ -79,7 +79,7 @@ class HevcEncoderOracleTest {
     @Test
     fun threeDecodersAgree() {
         assumeTrue("ffmpeg or dec265 not installed", Tools.hasAll("ffmpeg", "dec265"))
-        val dir = File(System.getProperty("java.io.tmpdir"), "kite-hevc-encoder").apply { mkdirs() }
+        val dir = Tools.tempDir("kite-hevc-encoder")
         var compared = 0
         var skippedLibde265 = 0
         for (case in cases) {
@@ -137,7 +137,7 @@ class HevcEncoderOracleTest {
     @Test
     fun ffmpegReadsTheHeaders() {
         assumeTrue("ffmpeg not installed", Tools.hasAll("ffmpeg"))
-        val dir = File(System.getProperty("java.io.tmpdir"), "kite-hevc-encoder").apply { mkdirs() }
+        val dir = Tools.tempDir("kite-hevc-encoder")
         // Profile and level by format, depth and size: general_profile_idc, the RExt flags and general_level_idc.
         val expected = listOf(
             Triple(Triple(1, 8, 64 to 64), 3, 30),

@@ -67,7 +67,7 @@ class AvifSequenceBenchmarkTest {
         assumeTrue("set IMAGEKODEC_AVIS_BENCHMARK=1 to run", System.getenv("IMAGEKODEC_AVIS_BENCHMARK") == "1")
         assumeTrue("ffmpeg is needed", Tools.hasAll("ffmpeg", "timeout"))
         val ffmpeg = Tools.require("ffmpeg").path
-        val dir = File(System.getProperty("java.io.tmpdir"), "kite-avis-bench").apply { mkdirs() }
+        val dir = Tools.tempDir("kite-avis-bench")
         val frames = (System.getenv("IMAGEKODEC_AVIS_BENCHMARK_FRAMES") ?: "24").toInt()
         val scenes = listOf("landscape" to PhotoScenes.landscape().bitmap, "city" to PhotoScenes.city().bitmap)
             .map { (name, bitmap) -> name to AnimatedScenes.pan(bitmap, 256, 192, frames) }
