@@ -75,14 +75,7 @@ class Jp2EncoderTest {
             val h = 5 + channels
             val max = (1 shl bits) - 1
             val samples = ShortArray(w * h * channels) { i ->
-                val v = ((i * 2654435761L) ushr 7).toInt() and max
-                // As decode16 widens a sample of this depth.
-                val wide = when {
-                    bits == 16 -> v
-                    bits >= 8 -> (v shl (16 - bits)) or (v shr (2 * bits - 16))
-                    else -> (v * 255 / max) * 257
-                }
-                wide.toShort()
+                wideSample(((i * 2654435761L) ushr 7).toInt() and max, bits)
             }
             val bitmap = KiteBitmap16(w, h, channels, samples)
             val bytes = ImageKodec.encodeJp2Wide(bitmap, Jp2EncodeOptions(lossless = true, bitsPerSample = bits))

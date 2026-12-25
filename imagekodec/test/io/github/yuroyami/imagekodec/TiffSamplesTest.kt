@@ -192,21 +192,57 @@ class TiffSamplesTest {
         return planes
     }
 
+    /**
+     * [count] floats of [bits] bits between black and white whose last bit shows. Each odd one is the
+     * least float that `fraction` rounds up to a 16-bit level, and each even one the float before the
+     * least of another level: an error that lowers the first or raises the second, in whichever byte,
+     * gives another sample.
+     */
+    private fun floatsAtRoundingEdges(count: Int, bits: Int): LongArray {
+        fun powerOfTwo(exponent: Int) = (exponent + bias(bits)).toLong() shl fractionBits(bits)
+        return LongArray(count) { i ->
+            val level = 4096 + i * (57344 / count)
+            // Positive floats are in the order of their bits, so a search between 2^-5 and 1 finds the edge.
+            var below = powerOfTwo(-5)
+            var above = powerOfTwo(0)
+            while (above - below > 1) {
+                val middle = (below + above) ushr 1
+                if (fraction(floatOf(middle, bits)) >= level) above = middle else below = middle
+            }
+            if (i % 2 == 0) below else above
+        }
+    }
+
+    private fun fractionBits(bits: Int) = when (bits) { 16 -> 10; 24 -> 16; 32 -> 23; else -> 52 }
+
+    private fun bias(bits: Int) = (1 shl (bits - 2 - fractionBits(bits))) - 1
+
+    /** The value of [raw], a positive normal float of [bits] bits. */
+    private fun floatOf(raw: Long, bits: Int): Double {
+        val n = fractionBits(bits)
+        val exponent = (raw ushr n).toInt() - bias(bits)
+        return Double.fromBits(((1023L + exponent) shl 52) or ((raw and ((1L shl n) - 1)) shl (52 - n)))
+    }
+
     @Test
     fun theFloatingPointPredictorRestoresEveryWidth() {
         for (bits in listOf(16, 24, 32, 64)) for (le in listOf(true, false)) {
             val size = bits / 8
             val w = 7
             val h = 3
-            val raw = ByteArray(w * h * 3 * size) { ((it * 73) xor (it shr 3)).toByte() }
+            val floats = floatsAtRoundingEdges(w * h * 3, bits)
+            val raw = words(floats, size, le)
             val predicted = ByteArray(raw.size)
             for (y in 0 until h) {
                 val rowBytes = w * 3 * size
                 predictRow(raw.copyOfRange(y * rowBytes, (y + 1) * rowBytes), w * 3, size, 3, le).copyInto(predicted, y * rowBytes)
             }
-            val plain = samplesTiff(w, h, 3, bits, 3, raw, le)
+            val expected = IntArray(floats.size) { fraction(floatOf(floats[it], bits)) }
+            assertTrue(expected.all { it in 1..65534 } && expected.distinct().size > 50, "$bits-bit samples between black and white")
+            val order = if (le) "II" else "MM"
+            assertSamples(expected, samplesTiff(w, h, 3, bits, 3, raw, le), "$bits-bit floats, $order")
             val coded = samplesTiff(w, h, 3, bits, 3, Zlib.compress(predicted), le, compression = 8, predictor = 3)
-            assertContentEquals(ImageKodec.decode16(plain).samples, ImageKodec.decode16(coded).samples, "$bits-bit predictor 3, ${if (le) "II" else "MM"}")
+            assertSamples(expected, coded, "$bits-bit predictor 3, $order")
         }
     }
 

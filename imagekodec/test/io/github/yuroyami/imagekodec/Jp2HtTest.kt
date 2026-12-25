@@ -34,7 +34,7 @@ class Jp2HtTest {
                 (gradient * 0.7 + edge + random.nextInt(-3, 4) / 64.0).coerceIn(0.0, 1.0)
             }
             val q = (v * max + 0.5).toInt()
-            samples[(y * w + x) * channels + c] = (if (bits == 16) q else (q shl (16 - bits)) or (q shr (2 * bits - 16))).toShort()
+            samples[(y * w + x) * channels + c] = wideSample(q, bits)
         }
         return KiteBitmap16(w, h, channels, samples)
     }
@@ -65,13 +65,13 @@ class Jp2HtTest {
         assertEquals(40, bitmap.width)
         assertEquals(28, bitmap.height)
         assertEquals(LOSSY_FIXTURE_HASH, hash(bitmap.argb))
-        // Every reduction of the files decodes.
-        for (file in listOf(Jp2HtFixtures.rgbaLossless, Jp2HtFixtures.rgbLossy, Jp2HtFixtures.gray12)) {
-            for (r in listOf(2, 4)) {
+        val reductions = listOf("rgba" to Jp2HtFixtures.rgbaLossless, "rgb" to Jp2HtFixtures.rgbLossy, "gray12" to Jp2HtFixtures.gray12).flatMap { (name, file) ->
+            listOf(2, 4).map { r ->
                 val reduced = ImageKodec.decodeReduced(file, r)
-                assertTrue(reduced.width >= 1 && reduced.height >= 1)
+                "$name 1/$r ${reduced.width}x${reduced.height} ${hash(reduced.argb)}"
             }
         }
+        assertEquals(REDUCED, reductions, reductions.joinToString("\n"))
     }
 
     @Test
@@ -126,7 +126,7 @@ class Jp2HtTest {
             val bytes = ImageKodec.encodeJp2Wide(picture, Jp2EncodeOptions(lossless = true, bitsPerSample = bits, levels = 2, highThroughput = true))
             val back = ImageKodec.decode16(bytes)
             assertEquals(channels, back.channels)
-            if (bits >= 8) assertContentEquals(picture.samples, back.samples, "$bits bits, $channels channels")
+            assertContentEquals(picture.samples, back.samples, "$bits bits, $channels channels")
         }
     }
 
@@ -316,6 +316,12 @@ class Jp2HtTest {
     private companion object {
         /** ImageKodec's decode of [Jp2HtFixtures.rgbLossy] on the JVM, within one level of `opj_decompress`'s. */
         const val LOSSY_FIXTURE_HASH = "1ff4875"
+
+        /** ImageKodec's reductions of the fixtures on the JVM; `Jp2HtOracleTest` holds reductions of HT files to `opj_decompress -r`. */
+        val REDUCED = listOf(
+            "rgba 1/2 12x8 8554650f", "rgba 1/4 6x4 ec14cd53", "rgb 1/2 20x14 239b1fe9",
+            "rgb 1/4 10x7 2a4adf75", "gray12 1/2 15x11 65701273", "gray12 1/4 8x6 b854d11e",
+        )
 
         /** The output of the JVM, which every other target must give byte for byte. */
         val EXPECTED = listOf(
