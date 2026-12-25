@@ -375,12 +375,12 @@ internal object JpegliEncoder {
 
     // ---- encode.cc, encode_streaming.cc ----
 
-    /** jpegli's encode of [bitmap] at [quality] 1..100, with the raw APPn [segments] after SOI. */
-    fun encode(bitmap: KiteBitmap, quality: Int, segments: ByteArray?): ByteArray {
-        require(quality in 1..100) { "JPEG quality must be 1..100, was $quality" }
+    /** jpegli's encode of [bitmap] at [quality] 0..100, 0 read as 1, with the raw APPn [segments] after SOI. */
+    fun encode(bitmap: KiteBitmap, quality: Int, segments: ByteArray?, cancel: (() -> Unit)?): ByteArray {
+        JpegEncoder.requireQuality(quality)
         JpegEncoder.checkSides(bitmap.width, bitmap.height)
-        val frame = frame(JpegEncoder.Source.of(bitmap), quality, gray = false, cancel = null)
-        return JpegWriter.writeDct(frame, JpegHeaderPlan(false, -1, segments), JpegCodingPlan(false, false, false, 0), null)
+        val frame = frame(JpegEncoder.Source.of(bitmap), quality.coerceAtLeast(1), gray = false, cancel = cancel)
+        return JpegWriter.writeDct(frame, JpegHeaderPlan(false, -1, segments), JpegCodingPlan(false, false, false, 0), cancel)
     }
 
     /**

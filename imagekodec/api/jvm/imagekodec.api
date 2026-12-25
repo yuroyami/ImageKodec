@@ -141,6 +141,20 @@ public final class io/github/yuroyami/imagekodec/GainMapMetadata {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class io/github/yuroyami/imagekodec/GifEncodeOptions {
+	public fun <init> ()V
+	public fun <init> (Lkotlin/jvm/functions/Function1;)V
+	public final fun getDither ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/imagekodec/GifEncodeOptions$Builder {
+	public fun <init> ()V
+	public final fun build ()Lio/github/yuroyami/imagekodec/GifEncodeOptions;
+	public final synthetic fun getDither ()Z
+	public final fun setDither (Z)V
+}
+
 public final class io/github/yuroyami/imagekodec/HeifChroma : java/lang/Enum {
 	public static final field Yuv420 Lio/github/yuroyami/imagekodec/HeifChroma;
 	public static final field Yuv422 Lio/github/yuroyami/imagekodec/HeifChroma;
@@ -369,162 +383,346 @@ public final class io/github/yuroyami/imagekodec/ImageInfo {
 
 public final class io/github/yuroyami/imagekodec/ImageKodec {
 	public static final field INSTANCE Lio/github/yuroyami/imagekodec/ImageKodec;
-	public final fun auxiliaryImages ([B)Ljava/util/List;
-	public final fun convertCmykToSrgb (II[BLio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public final fun convertCmykToSrgb (II[SLio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
-	public static synthetic fun convertCmykToSrgb$default (Lio/github/yuroyami/imagekodec/ImageKodec;II[BLio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public static synthetic fun convertCmykToSrgb$default (Lio/github/yuroyami/imagekodec/ImageKodec;II[SLio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
-	public final fun convertToSrgb (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
-	public final fun convertToSrgb (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public static synthetic fun convertToSrgb$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
-	public static synthetic fun convertToSrgb$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public final fun decode ([BZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public static synthetic fun decode$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public final fun decode16 ([BIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
-	public static synthetic fun decode16$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
-	public final fun decodeAnimation ([BZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteAnimation;
-	public static synthetic fun decodeAnimation$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteAnimation;
-	public final fun decodeAnimationDownscaledTo ([BIIZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteAnimation;
-	public static synthetic fun decodeAnimationDownscaledTo$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BIIZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteAnimation;
-	public final fun decodeAnimationFrames ([BIIZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
-	public final fun decodeAnimationFrames ([BZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
-	public static synthetic fun decodeAnimationFrames$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BIIZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
-	public static synthetic fun decodeAnimationFrames$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
-	public final fun decodeAuxiliaryImage ([BILkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
-	public static synthetic fun decodeAuxiliaryImage$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BILkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
-	public final fun decodeDownscaledTo ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public static synthetic fun decodeDownscaledTo$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public final fun decodeGainMap ([BLkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/HeifGainMap;
-	public static synthetic fun decodeGainMap$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/HeifGainMap;
-	public final fun decodeJpegComponents ([BILkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/JpegComponents;
-	public static synthetic fun decodeJpegComponents$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BILkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/JpegComponents;
-	public final fun decodeJpxComponents ([BILkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/JpxComponents;
-	public static synthetic fun decodeJpxComponents$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BILkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/JpxComponents;
-	public final fun decodePage ([BIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public static synthetic fun decodePage$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public final fun decodePartial ([BLkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/PartialImage;
-	public static synthetic fun decodePartial$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/PartialImage;
-	public final fun decodeReduced ([BILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public static synthetic fun decodeReduced$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public final fun decodeScaled ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public static synthetic fun decodeScaled$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public final fun decodeThumbnail ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public static synthetic fun decodeThumbnail$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
-	public final fun detect ([B)Lio/github/yuroyami/imagekodec/ImageFormat;
-	public final fun encodeAvif (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public final fun encodeAvif (Lio/github/yuroyami/imagekodec/KiteBitmap;I)[B
-	public final fun encodeAvif (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeAvif$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public static synthetic fun encodeAvif$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;IILjava/lang/Object;)[B
-	public static synthetic fun encodeAvif$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeAvif16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeAvif16$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeBmp (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
-	public final fun encodeBmp (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/BmpEncodeOptions;)[B
-	public final fun encodeBmp (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/BmpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
-	public final fun encodeCcitt (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
-	public final fun encodeCcitt (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/CcittEncodeOptions;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeCcitt$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/CcittEncodeOptions;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/ImageMetadata;Z)[B
-	public final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteAnimation;Z)[B
-	public final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;Z)[B
-	public final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteBitmap;Z)[B
-	public static synthetic fun encodeGif$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/ImageMetadata;ZILjava/lang/Object;)[B
-	public static synthetic fun encodeGif$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteAnimation;ZILjava/lang/Object;)[B
-	public static synthetic fun encodeGif$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;ZILjava/lang/Object;)[B
-	public static synthetic fun encodeGif$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;ZILjava/lang/Object;)[B
-	public final fun encodeHeic (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public final fun encodeHeic (Lio/github/yuroyami/imagekodec/KiteBitmap;I)[B
-	public final fun encodeHeic (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeHeic$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public static synthetic fun encodeHeic$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;IILjava/lang/Object;)[B
-	public static synthetic fun encodeHeic$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeHeic16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeHeic16$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeJbig2 (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
-	public final fun encodeJbig2 (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/Jbig2EncodeOptions;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeJbig2$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/Jbig2EncodeOptions;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeJp2 (Lio/github/yuroyami/imagekodec/KiteBitmap;I)[B
-	public final fun encodeJp2 (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeJp2$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;IILjava/lang/Object;)[B
-	public static synthetic fun encodeJp2$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeJp2Wide (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeJp2Wide$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;I)[B
-	public final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;ILio/github/yuroyami/imagekodec/ImageMetadata;)[B
-	public final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;ILio/github/yuroyami/imagekodec/ImageMetadata;Lio/github/yuroyami/imagekodec/JpegEncoderKind;)[B
-	public final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;ILio/github/yuroyami/imagekodec/JpegEncoderKind;)[B
-	public final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JpegEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeJpeg$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;IILjava/lang/Object;)[B
-	public static synthetic fun encodeJpeg$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JpegEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeJpeg16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JpegEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeJpeg16$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JpegEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeJxl (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public final fun encodeJxl (Lio/github/yuroyami/imagekodec/KiteBitmap;I)[B
-	public final fun encodeJxl (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeJxl$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public static synthetic fun encodeJxl$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;IILjava/lang/Object;)[B
-	public static synthetic fun encodeJxl$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeJxl16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeJxl16$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeJxr (Lio/github/yuroyami/imagekodec/KiteBitmap;I)[B
-	public final fun encodeJxr (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeJxr$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;IILjava/lang/Object;)[B
-	public static synthetic fun encodeJxr$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeJxr16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeJxr16$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeJxrCmyk (II[BLio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public final fun encodeJxrCmyk (II[SLio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeJxrCmyk$default (Lio/github/yuroyami/imagekodec/ImageKodec;II[BLio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public static synthetic fun encodeJxrCmyk$default (Lio/github/yuroyami/imagekodec/ImageKodec;II[SLio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodePng (Lio/github/yuroyami/imagekodec/KiteAnimation;)[B
-	public final fun encodePng (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public final fun encodePng (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
-	public final fun encodePng (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
-	public final fun encodePng (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodePng$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public static synthetic fun encodePng$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodePng16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodePng16$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeTiff (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
-	public final fun encodeTiff (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public final fun encodeTiff (Ljava/util/List;)[B
-	public final fun encodeTiff (Ljava/util/List;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeTiff$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public static synthetic fun encodeTiff$default (Lio/github/yuroyami/imagekodec/ImageKodec;Ljava/util/List;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeTiff16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;)[B
-	public final fun encodeTiff16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public final fun encodeTiff16 (Ljava/util/List;)[B
-	public final fun encodeTiff16 (Ljava/util/List;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeTiff16$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public static synthetic fun encodeTiff16$default (Lio/github/yuroyami/imagekodec/ImageKodec;Ljava/util/List;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeTiffCmyk (II[BLio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public final fun encodeTiffCmyk (II[SLio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeTiffCmyk$default (Lio/github/yuroyami/imagekodec/ImageKodec;II[BLio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public static synthetic fun encodeTiffCmyk$default (Lio/github/yuroyami/imagekodec/ImageKodec;II[SLio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
-	public final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteBitmap;I)[B
-	public final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
-	public final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeWebp$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public static synthetic fun encodeWebp$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun encodeWebpLossless (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
-	public static synthetic fun encodeWebpLossless$default (Lio/github/yuroyami/imagekodec/ImageKodec;Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
-	public final fun framesThatFit ([B)I
-	public final fun framesThatFit ([BII)I
-	public final fun motionPhoto ([B)Lio/github/yuroyami/imagekodec/MotionPhotoInfo;
-	public final fun probe ([B)Lio/github/yuroyami/imagekodec/ImageInfo;
-	public final fun probeOrNull ([B)Lio/github/yuroyami/imagekodec/ImageInfo;
-	public final fun probePage ([BI)Lio/github/yuroyami/imagekodec/ImageInfo;
-	public final fun readMetadata ([B)Lio/github/yuroyami/imagekodec/ImageMetadata;
-	public final fun registerHeifCodec (Lio/github/yuroyami/imagekodec/HeifCodec;)V
-	public final fun registerHeifEncoder (Lio/github/yuroyami/imagekodec/HeifEncoder;)V
-	public final fun removeMotion ([B)[B
-	public final fun repackJpeg ([BZ)[B
-	public static synthetic fun repackJpeg$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BZILjava/lang/Object;)[B
-	public final fun setTileRunner (Lio/github/yuroyami/imagekodec/TileRunner;)V
-	public final fun ssimulacra2 (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/KiteBitmap;)D
+	public static final fun auxiliaryImages ([B)Ljava/util/List;
+	public static final fun convertCmykToSrgb (II[BLio/github/yuroyami/imagekodec/ColorProfile;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun convertCmykToSrgb (II[BLio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun convertCmykToSrgb (II[BLio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun convertCmykToSrgb (II[SLio/github/yuroyami/imagekodec/ColorProfile;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static final fun convertCmykToSrgb (II[SLio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static final fun convertCmykToSrgb (II[SLio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static synthetic fun convertCmykToSrgb$default (II[BLio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static synthetic fun convertCmykToSrgb$default (II[SLio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static final fun convertToSrgb (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/ColorProfile;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static final fun convertToSrgb (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static final fun convertToSrgb (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static final fun convertToSrgb (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ColorProfile;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun convertToSrgb (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun convertToSrgb (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static synthetic fun convertToSrgb$default (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static synthetic fun convertToSrgb$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ColorProfile;Lio/github/yuroyami/imagekodec/RenderingIntent;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decode ([B)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decode ([BZ)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decode ([BZLio/github/yuroyami/imagekodec/ColorTarget;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decode ([BZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static synthetic fun decode$default ([BZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decode16 ([B)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static final fun decode16 ([BI)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static final fun decode16 ([BIZ)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static final fun decode16 ([BIZLio/github/yuroyami/imagekodec/ColorTarget;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static final fun decode16 ([BIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static synthetic fun decode16$default ([BIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static final fun decodeAnimation ([B)Lio/github/yuroyami/imagekodec/KiteAnimation;
+	public static final fun decodeAnimation ([BZ)Lio/github/yuroyami/imagekodec/KiteAnimation;
+	public static final fun decodeAnimation ([BZI)Lio/github/yuroyami/imagekodec/KiteAnimation;
+	public static final fun decodeAnimation ([BZILio/github/yuroyami/imagekodec/ColorTarget;)Lio/github/yuroyami/imagekodec/KiteAnimation;
+	public static final fun decodeAnimation ([BZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteAnimation;
+	public static synthetic fun decodeAnimation$default ([BZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteAnimation;
+	public static final fun decodeAnimationDownscaledTo ([BII)Lio/github/yuroyami/imagekodec/KiteAnimation;
+	public static final fun decodeAnimationDownscaledTo ([BIIZ)Lio/github/yuroyami/imagekodec/KiteAnimation;
+	public static final fun decodeAnimationDownscaledTo ([BIIZI)Lio/github/yuroyami/imagekodec/KiteAnimation;
+	public static final fun decodeAnimationDownscaledTo ([BIIZILio/github/yuroyami/imagekodec/ColorTarget;)Lio/github/yuroyami/imagekodec/KiteAnimation;
+	public static final fun decodeAnimationDownscaledTo ([BIIZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteAnimation;
+	public static synthetic fun decodeAnimationDownscaledTo$default ([BIIZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteAnimation;
+	public static final fun decodeAnimationFrames ([BIILkotlin/jvm/functions/Function1;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public static final fun decodeAnimationFrames ([BIIZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public static final fun decodeAnimationFrames ([BIIZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public static final fun decodeAnimationFrames ([BIIZILkotlin/jvm/functions/Function1;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public static final fun decodeAnimationFrames ([BIIZLkotlin/jvm/functions/Function1;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public static final fun decodeAnimationFrames ([BLkotlin/jvm/functions/Function1;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public static final fun decodeAnimationFrames ([BZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public static final fun decodeAnimationFrames ([BZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public static final fun decodeAnimationFrames ([BZILkotlin/jvm/functions/Function1;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public static final fun decodeAnimationFrames ([BZLkotlin/jvm/functions/Function1;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public static synthetic fun decodeAnimationFrames$default ([BIIZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public static synthetic fun decodeAnimationFrames$default ([BZILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteAnimationTiming;
+	public static final fun decodeAuxiliaryImage ([BI)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static final fun decodeAuxiliaryImage ([BILkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static synthetic fun decodeAuxiliaryImage$default ([BILkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap16;
+	public static final fun decodeDownscaledTo ([BII)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeDownscaledTo ([BIIZ)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeDownscaledTo ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeDownscaledTo ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static synthetic fun decodeDownscaledTo$default ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeGainMap ([B)Lio/github/yuroyami/imagekodec/HeifGainMap;
+	public static final fun decodeGainMap ([BLkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/HeifGainMap;
+	public static synthetic fun decodeGainMap$default ([BLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/HeifGainMap;
+	public static final fun decodeJpegComponents ([B)Lio/github/yuroyami/imagekodec/JpegComponents;
+	public static final fun decodeJpegComponents ([BI)Lio/github/yuroyami/imagekodec/JpegComponents;
+	public static final fun decodeJpegComponents ([BILkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/JpegComponents;
+	public static synthetic fun decodeJpegComponents$default ([BILkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/JpegComponents;
+	public static final fun decodeJpxComponents ([B)Lio/github/yuroyami/imagekodec/JpxComponents;
+	public static final fun decodeJpxComponents ([BI)Lio/github/yuroyami/imagekodec/JpxComponents;
+	public static final fun decodeJpxComponents ([BILkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/JpxComponents;
+	public static synthetic fun decodeJpxComponents$default ([BILkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/JpxComponents;
+	public static final fun decodePage ([BI)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodePage ([BIZ)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodePage ([BIZLio/github/yuroyami/imagekodec/ColorTarget;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodePage ([BIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static synthetic fun decodePage$default ([BIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodePartial ([B)Lio/github/yuroyami/imagekodec/PartialImage;
+	public static final fun decodePartial ([BLkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/PartialImage;
+	public static synthetic fun decodePartial$default ([BLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/PartialImage;
+	public static final fun decodeReduced ([BI)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeReduced ([BIZ)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeReduced ([BIZLio/github/yuroyami/imagekodec/ColorTarget;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeReduced ([BIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static synthetic fun decodeReduced$default ([BIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeScaled ([BII)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeScaled ([BIIZ)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeScaled ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeScaled ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static synthetic fun decodeScaled$default ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeThumbnail ([B)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeThumbnail ([BI)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeThumbnail ([BII)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeThumbnail ([BIIZ)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeThumbnail ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeThumbnail ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static synthetic fun decodeThumbnail$default ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun detect ([B)Lio/github/yuroyami/imagekodec/ImageFormat;
+	public static final fun encodeAvif (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;)[B
+	public static final fun encodeAvif (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeAvif (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeAvif (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
+	public static final fun encodeAvif (Lio/github/yuroyami/imagekodec/KiteBitmap;I)[B
+	public static final fun encodeAvif (Lio/github/yuroyami/imagekodec/KiteBitmap;ILkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeAvif (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;)[B
+	public static final fun encodeAvif (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeAvif (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeAvif$default (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeAvif$default (Lio/github/yuroyami/imagekodec/KiteBitmap;ILkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeAvif$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeAvif16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;)[B
+	public static final fun encodeAvif16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeAvif16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeAvif16$default (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeBmp (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
+	public static final fun encodeBmp (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/BmpEncodeOptions;)[B
+	public static final fun encodeBmp (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/BmpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeBmp (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/BmpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeBmp$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/BmpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeCcitt (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
+	public static final fun encodeCcitt (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/CcittEncodeOptions;)[B
+	public static final fun encodeCcitt (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/CcittEncodeOptions;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeCcitt (Lio/github/yuroyami/imagekodec/KiteBitmap;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeCcitt$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/CcittEncodeOptions;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeCcitt$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteAnimation;)[B
+	public static final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/GifEncodeOptions;)[B
+	public static final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/GifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/GifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/ImageMetadata;Z)[B
+	public static final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteAnimation;Z)[B
+	public static final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
+	public static final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/GifEncodeOptions;)[B
+	public static final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/GifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/GifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;Z)[B
+	public static final fun encodeGif (Lio/github/yuroyami/imagekodec/KiteBitmap;Z)[B
+	public static synthetic fun encodeGif$default (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/GifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeGif$default (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/ImageMetadata;ZILjava/lang/Object;)[B
+	public static synthetic fun encodeGif$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/GifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeGif$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;ZILjava/lang/Object;)[B
+	public static final fun encodeHeic (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;)[B
+	public static final fun encodeHeic (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeHeic (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeHeic (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
+	public static final fun encodeHeic (Lio/github/yuroyami/imagekodec/KiteBitmap;I)[B
+	public static final fun encodeHeic (Lio/github/yuroyami/imagekodec/KiteBitmap;ILkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeHeic (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;)[B
+	public static final fun encodeHeic (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeHeic (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeHeic$default (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeHeic$default (Lio/github/yuroyami/imagekodec/KiteBitmap;ILkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeHeic$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeHeic16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;)[B
+	public static final fun encodeHeic16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeHeic16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeHeic16$default (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/HeifEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeJbig2 (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
+	public static final fun encodeJbig2 (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/Jbig2EncodeOptions;)[B
+	public static final fun encodeJbig2 (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/Jbig2EncodeOptions;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeJbig2 (Lio/github/yuroyami/imagekodec/KiteBitmap;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeJbig2$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/Jbig2EncodeOptions;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeJbig2$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeJp2 (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
+	public static final fun encodeJp2 (Lio/github/yuroyami/imagekodec/KiteBitmap;I)[B
+	public static final fun encodeJp2 (Lio/github/yuroyami/imagekodec/KiteBitmap;ILkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeJp2 (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;)[B
+	public static final fun encodeJp2 (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeJp2 (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeJp2$default (Lio/github/yuroyami/imagekodec/KiteBitmap;ILkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeJp2$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeJp2Wide (Lio/github/yuroyami/imagekodec/KiteBitmap16;)[B
+	public static final fun encodeJp2Wide (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;)[B
+	public static final fun encodeJp2Wide (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeJp2Wide (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeJp2Wide$default (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeJp2_16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;)[B
+	public static final fun encodeJp2_16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;)[B
+	public static final fun encodeJp2_16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeJp2_16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeJp2_16$default (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/Jp2EncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
+	public static final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;I)[B
+	public static final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;ILio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;ILio/github/yuroyami/imagekodec/ImageMetadata;Lio/github/yuroyami/imagekodec/JpegEncoderKind;)[B
+	public static final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;ILio/github/yuroyami/imagekodec/ImageMetadata;Lio/github/yuroyami/imagekodec/JpegEncoderKind;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;ILio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;ILio/github/yuroyami/imagekodec/JpegEncoderKind;)[B
+	public static final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;ILio/github/yuroyami/imagekodec/JpegEncoderKind;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;ILkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JpegEncodeOptions;)[B
+	public static final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JpegEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeJpeg (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JpegEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeJpeg$default (Lio/github/yuroyami/imagekodec/KiteBitmap;ILio/github/yuroyami/imagekodec/ImageMetadata;Lio/github/yuroyami/imagekodec/JpegEncoderKind;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeJpeg$default (Lio/github/yuroyami/imagekodec/KiteBitmap;ILio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeJpeg$default (Lio/github/yuroyami/imagekodec/KiteBitmap;ILio/github/yuroyami/imagekodec/JpegEncoderKind;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeJpeg$default (Lio/github/yuroyami/imagekodec/KiteBitmap;ILkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeJpeg$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JpegEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeJpeg16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JpegEncodeOptions;)[B
+	public static final fun encodeJpeg16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JpegEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeJpeg16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JpegEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeJpeg16$default (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JpegEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeJxl (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;)[B
+	public static final fun encodeJxl (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeJxl (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeJxl (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
+	public static final fun encodeJxl (Lio/github/yuroyami/imagekodec/KiteBitmap;I)[B
+	public static final fun encodeJxl (Lio/github/yuroyami/imagekodec/KiteBitmap;ILkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeJxl (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;)[B
+	public static final fun encodeJxl (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeJxl (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeJxl$default (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeJxl$default (Lio/github/yuroyami/imagekodec/KiteBitmap;ILkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeJxl$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeJxl16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;)[B
+	public static final fun encodeJxl16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeJxl16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeJxl16$default (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JxlEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeJxr (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
+	public static final fun encodeJxr (Lio/github/yuroyami/imagekodec/KiteBitmap;I)[B
+	public static final fun encodeJxr (Lio/github/yuroyami/imagekodec/KiteBitmap;ILkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeJxr (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JxrEncodeOptions;)[B
+	public static final fun encodeJxr (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeJxr (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeJxr$default (Lio/github/yuroyami/imagekodec/KiteBitmap;ILkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeJxr$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeJxr16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JxrEncodeOptions;)[B
+	public static final fun encodeJxr16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeJxr16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeJxr16$default (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeJxrCmyk (II[B)[B
+	public static final fun encodeJxrCmyk (II[BLio/github/yuroyami/imagekodec/JxrEncodeOptions;)[B
+	public static final fun encodeJxrCmyk (II[BLio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeJxrCmyk (II[BLio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeJxrCmyk (II[S)[B
+	public static final fun encodeJxrCmyk (II[SLio/github/yuroyami/imagekodec/JxrEncodeOptions;)[B
+	public static final fun encodeJxrCmyk (II[SLio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeJxrCmyk (II[SLio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeJxrCmyk$default (II[BLio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeJxrCmyk$default (II[SLio/github/yuroyami/imagekodec/JxrEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodePng (Lio/github/yuroyami/imagekodec/KiteAnimation;)[B
+	public static final fun encodePng (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/PngEncodeOptions;)[B
+	public static final fun encodePng (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodePng (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodePng (Lio/github/yuroyami/imagekodec/KiteAnimation;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodePng (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
+	public static final fun encodePng (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodePng (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodePng (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/PngEncodeOptions;)[B
+	public static final fun encodePng (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodePng (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodePng (Lio/github/yuroyami/imagekodec/KiteBitmap;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodePng$default (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodePng$default (Lio/github/yuroyami/imagekodec/KiteAnimation;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodePng$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodePng$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodePng$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodePng16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;)[B
+	public static final fun encodePng16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/PngEncodeOptions;)[B
+	public static final fun encodePng16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodePng16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodePng16$default (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/PngEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeTiff (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
+	public static final fun encodeTiff (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;)[B
+	public static final fun encodeTiff (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeTiff (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeTiff (Lio/github/yuroyami/imagekodec/KiteBitmap;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeTiff (Ljava/util/List;)[B
+	public static final fun encodeTiff (Ljava/util/List;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;)[B
+	public static final fun encodeTiff (Ljava/util/List;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeTiff (Ljava/util/List;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeTiff (Ljava/util/List;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeTiff$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeTiff$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeTiff$default (Ljava/util/List;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeTiff$default (Ljava/util/List;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeTiff16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;)[B
+	public static final fun encodeTiff16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;)[B
+	public static final fun encodeTiff16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeTiff16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeTiff16 (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeTiff16 (Ljava/util/List;)[B
+	public static final fun encodeTiff16 (Ljava/util/List;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;)[B
+	public static final fun encodeTiff16 (Ljava/util/List;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeTiff16 (Ljava/util/List;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeTiff16 (Ljava/util/List;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeTiff16$default (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeTiff16$default (Lio/github/yuroyami/imagekodec/KiteBitmap16;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeTiff16$default (Ljava/util/List;Lio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeTiff16$default (Ljava/util/List;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeTiffCmyk (II[B)[B
+	public static final fun encodeTiffCmyk (II[BLio/github/yuroyami/imagekodec/TiffEncodeOptions;)[B
+	public static final fun encodeTiffCmyk (II[BLio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeTiffCmyk (II[BLio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeTiffCmyk (II[S)[B
+	public static final fun encodeTiffCmyk (II[SLio/github/yuroyami/imagekodec/TiffEncodeOptions;)[B
+	public static final fun encodeTiffCmyk (II[SLio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeTiffCmyk (II[SLio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeTiffCmyk$default (II[BLio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeTiffCmyk$default (II[SLio/github/yuroyami/imagekodec/TiffEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;)[B
+	public static final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
+	public static final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteBitmap;I)[B
+	public static final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteBitmap;ILkotlin/jvm/functions/Function0;)[B
+	public static final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;)[B
+	public static final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeWebp (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeWebp$default (Lio/github/yuroyami/imagekodec/KiteAnimation;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeWebp$default (Lio/github/yuroyami/imagekodec/KiteBitmap;ILkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static synthetic fun encodeWebp$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/WebpEncodeOptions;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun encodeWebpLossless (Lio/github/yuroyami/imagekodec/KiteBitmap;)[B
+	public static final fun encodeWebpLossless (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;)[B
+	public static final fun encodeWebpLossless (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun encodeWebpLossless$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/ImageMetadata;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun framesThatFit ([B)I
+	public static final fun framesThatFit ([BII)I
+	public static final fun motionPhoto ([B)Lio/github/yuroyami/imagekodec/MotionPhotoInfo;
+	public static final fun motionPhoto ([BLkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/MotionPhotoInfo;
+	public static synthetic fun motionPhoto$default ([BLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/MotionPhotoInfo;
+	public static final fun probe ([B)Lio/github/yuroyami/imagekodec/ImageInfo;
+	public static final fun probeOrNull ([B)Lio/github/yuroyami/imagekodec/ImageInfo;
+	public static final fun probePage ([BI)Lio/github/yuroyami/imagekodec/ImageInfo;
+	public static final fun readMetadata ([B)Lio/github/yuroyami/imagekodec/ImageMetadata;
+	public static final fun registerHeifCodec (Lio/github/yuroyami/imagekodec/HeifCodec;)V
+	public static final fun registerHeifEncoder (Lio/github/yuroyami/imagekodec/HeifEncoder;)V
+	public static final fun removeMotion ([B)[B
+	public static final fun removeMotion ([BLkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun removeMotion$default ([BLkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun repackJpeg ([B)[B
+	public static final fun repackJpeg ([BZ)[B
+	public static final fun repackJpeg ([BZLkotlin/jvm/functions/Function0;)[B
+	public static synthetic fun repackJpeg$default ([BZLkotlin/jvm/functions/Function0;ILjava/lang/Object;)[B
+	public static final fun setTileRunner (Lio/github/yuroyami/imagekodec/TileRunner;)V
+	public static final fun ssimulacra2 (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/KiteBitmap;)D
+	public static final fun ssimulacra2 (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/KiteBitmap;Lkotlin/jvm/functions/Function0;)D
+	public static synthetic fun ssimulacra2$default (Lio/github/yuroyami/imagekodec/KiteBitmap;Lio/github/yuroyami/imagekodec/KiteBitmap;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)D
 }
 
 public final class io/github/yuroyami/imagekodec/ImageMetadata {
@@ -847,6 +1045,7 @@ public final class io/github/yuroyami/imagekodec/JxrEncodeOptions {
 	public final fun getQuality ()I
 	public final fun getTileQualities ()Ljava/util/List;
 	public final fun getTileSize ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/github/yuroyami/imagekodec/JxrEncodeOptions$Builder {

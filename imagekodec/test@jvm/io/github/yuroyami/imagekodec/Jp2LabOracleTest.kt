@@ -78,7 +78,7 @@ class Jp2LabOracleTest {
                 )
             }
             val samples = ShortArray(w * h * 3) { j -> raw[j / 3][j % 3].let { v -> if (bits == 16) v else (v shl (16 - bits)) or (v shr (2 * bits - 16)) }.toShort() }
-            val plain = ImageKodec.encodeJp2Wide(KiteBitmap16(w, h, 3, samples), Jp2EncodeOptions(lossless = true, bitsPerSample = bits, levels = 3))
+            val plain = ImageKodec.encodeJp2_16(KiteBitmap16(w, h, 3, samples), Jp2EncodeOptions(lossless = true, bitsPerSample = bits, levels = 3))
             for (parameters in listOf(null, longArrayOf(100, 16, 255, 1L shl (bits - 1), 220, 1L shl (bits - 1), 0x00443635))) {
                 val file = asLab(plain, parameters)
                 val info = ImageKodec.probe(file)

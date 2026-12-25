@@ -6,6 +6,7 @@ import io.github.yuroyami.imagekodec.internal.DecodedFrames
 import io.github.yuroyami.imagekodec.internal.FrameHook
 import io.github.yuroyami.imagekodec.internal.Salvage
 import io.github.yuroyami.imagekodec.internal.cancellable
+import io.github.yuroyami.imagekodec.internal.cancellation
 import io.github.yuroyami.imagekodec.internal.Tiles
 import io.github.yuroyami.imagekodec.codec.BmpDecoder
 import io.github.yuroyami.imagekodec.codec.BmpEncoder
@@ -43,6 +44,8 @@ import io.github.yuroyami.imagekodec.internal.color.ColorManagement
 import io.github.yuroyami.imagekodec.internal.color.Ink
 import io.github.yuroyami.imagekodec.internal.color.SrgbConverter
 import io.github.yuroyami.imagekodec.internal.color.reducedBy
+import kotlin.jvm.JvmOverloads
+import kotlin.jvm.JvmStatic
 
 /**
  * The ImageKodec facade. Everything is pure computation on byte arrays: no I/O and
@@ -69,6 +72,7 @@ public object ImageKodec {
      */
     @ExperimentalHeifCodecApi
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
     public fun registerHeifCodec(codec: HeifCodec): Unit = HeifCodecs.register(codec)
 
     /**
@@ -80,6 +84,7 @@ public object ImageKodec {
      */
     @ExperimentalHeifCodecApi
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
     public fun registerHeifEncoder(encoder: HeifEncoder): Unit = HeifCodecs.registerEncoder(encoder)
 
     /**
@@ -96,9 +101,11 @@ public object ImageKodec {
      * tiles are derived images, or that names one tile more than once, decodes in order whatever the
      * runner.
      */
+    @JvmStatic
     public fun setTileRunner(runner: TileRunner): Unit = Tiles.set(runner)
 
     /** Identify [data]'s format from its magic bytes, or null if unrecognised. */
+    @JvmStatic
     public fun detect(data: ByteArray): ImageFormat? = ImageFormat.sniff(data)
 
     /**
@@ -115,6 +122,7 @@ public object ImageKodec {
      *   is malformed past the point of reading
      */
     @Throws(ImageDecodeException::class)
+    @JvmStatic
     public fun probe(data: ByteArray): ImageInfo = ImageProbe.probe(data)
 
     /**
@@ -129,6 +137,7 @@ public object ImageKodec {
      * @throws IllegalArgumentException if [page] is negative or the file has no such page
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
     public fun probePage(data: ByteArray, page: Int): ImageInfo {
         require(page >= 0) { "page must not be negative, was $page" }
         val format = detect(data)
@@ -140,6 +149,7 @@ public object ImageKodec {
     }
 
     /** [probe], but null instead of throwing on unrecognised or malformed input. */
+    @JvmStatic
     public fun probeOrNull(data: ByteArray): ImageInfo? =
         try {
             ImageProbe.probe(data)
@@ -184,6 +194,8 @@ public object ImageKodec {
      *   (see [ImageFormat]: sniffing is deliberately wider than decoding)
      */
     @Throws(ImageDecodeException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decode(
         data: ByteArray,
         applyOrientation: Boolean = false,
@@ -224,6 +236,8 @@ public object ImageKodec {
      *   or on an unknown format
      */
     @Throws(ImageDecodeException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decodePartial(data: ByteArray, cancellationCheck: (() -> Unit)? = null): PartialImage =
         cancellable(cancellationCheck) { cancel ->
             val salvage = Salvage()
@@ -247,6 +261,8 @@ public object ImageKodec {
      * @throws IllegalArgumentException if [maxWidth] or [maxHeight] is not positive
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decodeThumbnail(
         data: ByteArray,
         maxWidth: Int = Int.MAX_VALUE,
@@ -275,7 +291,7 @@ public object ImageKodec {
             ImageFormat.AVIF, ImageFormat.HEIC -> AvifDecoder.thumbnail(data, maxWidth, maxHeight, cancel)?.let { t ->
                 var bitmap = t.bitmap
                 if (colorTarget is ColorTarget.Srgb && (t.icc != null || t.cicp != null)) {
-                    ColorManagement.converter(ColorProfile { icc = t.icc; cicp = t.cicp }, colorTarget.intent, 3)?.let { bitmap = it.convert(bitmap) }
+                    ColorManagement.converter(ColorProfile { icc = t.icc; cicp = t.cicp }, colorTarget.intent, 3)?.let { bitmap = it.convert(bitmap, cancel) }
                 }
                 if (applyOrientation) bitmap.oriented(t.orientation) else bitmap
             }
@@ -293,6 +309,7 @@ public object ImageKodec {
      * @throws ImageDecodeException on a malformed HEIF file
      */
     @Throws(ImageDecodeException::class)
+    @JvmStatic
     public fun auxiliaryImages(data: ByteArray): List<AuxiliaryImage> = when (detect(data)) {
         ImageFormat.AVIF, ImageFormat.HEIC -> AvifDecoder.auxiliaryImages(data)
         else -> emptyList()
@@ -313,6 +330,8 @@ public object ImageKodec {
      * @throws IllegalArgumentException if [index] is not an index of [auxiliaryImages]
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decodeAuxiliaryImage(data: ByteArray, index: Int, cancellationCheck: (() -> Unit)? = null): KiteBitmap16 =
         cancellable(cancellationCheck) { cancel ->
             when (detect(data)) {
@@ -334,6 +353,8 @@ public object ImageKodec {
      *   the metadata is of a version this reader does not know
      */
     @Throws(ImageDecodeException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decodeGainMap(data: ByteArray, cancellationCheck: (() -> Unit)? = null): HeifGainMap? =
         cancellable(cancellationCheck) { cancel ->
             when (detect(data)) {
@@ -362,6 +383,8 @@ public object ImageKodec {
      * @throws IllegalArgumentException if [page] is negative or the file has no such page
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decodePage(
         data: ByteArray,
         page: Int,
@@ -422,6 +445,8 @@ public object ImageKodec {
      * @throws IllegalArgumentException if [page] is negative or the file has no such page
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decode16(
         data: ByteArray,
         page: Int = 0,
@@ -482,7 +507,7 @@ public object ImageKodec {
     /**
      * Decode [data] with each side divided by [reduction], rounded up: 1, 2, 4 or 8. Use it
      * for an image that will draw smaller than its pixels, such as a scan on a phone screen
-     * or a thumbnail. Like [decode] by default, it does not apply EXIF orientation.
+     * or a thumbnail. With [applyOrientation] the reduced image is turned as [decode] turns the full one.
      *
      * A JPEG reduces inside its inverse DCT, as libjpeg's scaled decode does, so the
      * full-size pixels never exist: a baseline 35-megapixel scan decoded at an eighth needs
@@ -504,16 +529,22 @@ public object ImageKodec {
      * @throws UnsupportedImageException on formats recognised but not yet decodable
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decodeReduced(
         data: ByteArray,
         reduction: Int,
+        applyOrientation: Boolean = false,
         colorTarget: ColorTarget = ColorTarget.Source,
         cancellationCheck: (() -> Unit)? = null,
     ): KiteBitmap {
         require(reduction == 1 || reduction == 2 || reduction == 4 || reduction == 8) {
             "reduction must be 1, 2, 4 or 8, was $reduction"
         }
-        return cancellable(cancellationCheck) { cancel -> inColor(data, 0, colorTarget, reduction, cancel) { reducedRaw(data, reduction, cancel) } }
+        return cancellable(cancellationCheck) { cancel ->
+            val bitmap = inColor(data, 0, colorTarget, reduction, cancel) { reducedRaw(data, reduction, cancel) }
+            if (applyOrientation) bitmap.oriented(probeOrNull(data)?.orientation ?: Orientation.Normal) else bitmap
+        }
     }
 
     private fun reducedRaw(data: ByteArray, reduction: Int, cancel: (() -> Unit)?): KiteBitmap {
@@ -551,6 +582,8 @@ public object ImageKodec {
      * @throws UnsupportedImageException on formats recognised but not yet decodable
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decodeScaled(
         data: ByteArray,
         maxWidth: Int,
@@ -586,6 +619,8 @@ public object ImageKodec {
      * @throws UnsupportedImageException on formats recognised but not yet decodable
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decodeDownscaledTo(
         data: ByteArray,
         width: Int,
@@ -649,7 +684,7 @@ public object ImageKodec {
             if (converter == null) {
                 band
             } else {
-                band16?.let { applied(converter, it) }?.toBitmap() ?: applied(converter, band) ?: band
+                band16?.let { applied(converter, it, cancel) }?.toBitmap() ?: applied(converter, band, cancel) ?: band
             }
         } ?: return decodeWith(data, applyOrientation, colorTarget, cancel).downscaledTo(width, height)
         return reduced.oriented(orientation)
@@ -701,6 +736,8 @@ public object ImageKodec {
      * @throws UnsupportedImageException on a JPEG feature this decoder does not implement
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decodeJpegComponents(data: ByteArray, reduction: Int = 1, cancellationCheck: (() -> Unit)? = null): JpegComponents {
         require(reduction == 1 || reduction == 2 || reduction == 4 || reduction == 8) {
             "reduction must be 1, 2, 4 or 8, was $reduction"
@@ -729,6 +766,8 @@ public object ImageKodec {
      * @throws UnsupportedImageException on a codestream feature this decoder does not implement
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decodeJpxComponents(data: ByteArray, reduction: Int = 1, cancellationCheck: (() -> Unit)? = null): JpxComponents {
         require(reduction == 1 || reduction == 2 || reduction == 4 || reduction == 8) {
             "reduction must be 1, 2, 4 or 8, was $reduction"
@@ -746,13 +785,32 @@ public object ImageKodec {
      * A profile this does not read, one that already is sRGB, a CMYK profile (whose ink
      * [convertCmykToSrgb] takes), or a gray one with a bitmap that is not gray gives [bitmap]
      * back.
+     *
+     * [cancellationCheck] runs every 16 rows, and may throw to stop the conversion; what it throws comes
+     * out of this call as it is.
      */
-    public fun convertToSrgb(bitmap: KiteBitmap, profile: ColorProfile, intent: RenderingIntent = RenderingIntent.Perceptual): KiteBitmap =
-        ColorManagement.converter(profile, intent)?.let { applied(it, bitmap) } ?: bitmap
+    @JvmStatic
+    @JvmOverloads
+    public fun convertToSrgb(
+        bitmap: KiteBitmap,
+        profile: ColorProfile,
+        intent: RenderingIntent = RenderingIntent.Perceptual,
+        cancellationCheck: (() -> Unit)? = null,
+    ): KiteBitmap = cancellable(cancellationCheck) { cancel ->
+        ColorManagement.converter(profile, intent)?.let { applied(it, bitmap, cancel) } ?: bitmap
+    }
 
-    /** [convertToSrgb] at 16 bits a sample, at full precision. */
-    public fun convertToSrgb(bitmap: KiteBitmap16, profile: ColorProfile, intent: RenderingIntent = RenderingIntent.Perceptual): KiteBitmap16 =
-        ColorManagement.converter(profile, intent)?.let { applied(it, bitmap) } ?: bitmap
+    /** [convertToSrgb] at 16 bits a sample, at full precision. [cancellationCheck] runs as there. */
+    @JvmStatic
+    @JvmOverloads
+    public fun convertToSrgb(
+        bitmap: KiteBitmap16,
+        profile: ColorProfile,
+        intent: RenderingIntent = RenderingIntent.Perceptual,
+        cancellationCheck: (() -> Unit)? = null,
+    ): KiteBitmap16 = cancellable(cancellationCheck) { cancel ->
+        ColorManagement.converter(profile, intent)?.let { applied(it, bitmap, cancel) } ?: bitmap
+    }
 
     /**
      * CMYK ink converted to opaque sRGB through the CMYK [profile] with [intent], or null when
@@ -761,53 +819,62 @@ public object ImageKodec {
      * ICCBased samples run; a CMYK JPEG's Adobe samples run the other way, and [decode] turns
      * them over itself.
      *
+     * [cancellationCheck] runs every 16 rows, and may throw to stop the conversion; what it throws
+     * comes out of this call as it is.
+     *
      * @throws IllegalArgumentException if [ink] does not hold [width] times [height] pixels
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun convertCmykToSrgb(
         width: Int,
         height: Int,
         ink: ByteArray,
         profile: ColorProfile,
         intent: RenderingIntent = RenderingIntent.Perceptual,
+        cancellationCheck: (() -> Unit)? = null,
     ): KiteBitmap? {
         require(width >= 0 && height >= 0 && ink.size.toLong() == width.toLong() * height * 4) {
             "${ink.size} bytes of ink for ${width}x$height pixels"
         }
         val converter = ColorManagement.converter(profile, intent)?.takeIf { it.channels == 4 } ?: return null
-        return converter.convertInk(Ink(width, height, ink = ink))
+        return cancellable(cancellationCheck) { converter.convertInk(Ink(width, height, ink = ink), it) }
     }
 
-    /** [convertCmykToSrgb] at 16 bits a sample, as RGB at full precision. */
+    /** [convertCmykToSrgb] at 16 bits a sample, as RGB at full precision. [cancellationCheck] runs as there. */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun convertCmykToSrgb(
         width: Int,
         height: Int,
         ink: ShortArray,
         profile: ColorProfile,
         intent: RenderingIntent = RenderingIntent.Perceptual,
+        cancellationCheck: (() -> Unit)? = null,
     ): KiteBitmap16? {
         require(width >= 0 && height >= 0 && ink.size.toLong() == width.toLong() * height * 4) {
             "${ink.size} samples of ink for ${width}x$height pixels"
         }
         val converter = ColorManagement.converter(profile, intent)?.takeIf { it.channels == 4 } ?: return null
-        return converter.convertInk16(Ink(width, height, ink16 = ink))
+        return cancellable(cancellationCheck) { converter.convertInk16(Ink(width, height, ink16 = ink), it) }
     }
 
     /**
      * [bitmap] through [converter], or null when the two do not fit: a CMYK conversion takes ink,
      * and a gray one turns down colour, as browsers ignore a profile whose space is not the image's.
      */
-    private fun applied(converter: SrgbConverter, bitmap: KiteBitmap): KiteBitmap? = when {
+    private fun applied(converter: SrgbConverter, bitmap: KiteBitmap, cancel: (() -> Unit)?): KiteBitmap? = when {
         converter.channels == 4 -> null
         converter.channels == 1 && !bitmap.isGray() -> null
-        else -> converter.convert(bitmap)
+        else -> converter.convert(bitmap, cancel)
     }
 
-    private fun applied(converter: SrgbConverter, bitmap: KiteBitmap16): KiteBitmap16? = when {
+    private fun applied(converter: SrgbConverter, bitmap: KiteBitmap16, cancel: (() -> Unit)?): KiteBitmap16? = when {
         converter.channels == 4 -> null
         converter.channels == 1 && bitmap.channels >= 3 && !bitmap.isGray() -> null
-        else -> converter.convert16(bitmap)
+        else -> converter.convert16(bitmap, cancel)
     }
 
     private fun KiteBitmap.isGray(): Boolean = argb.all { p -> (p shr 16) and 0xFF == (p shr 8) and 0xFF && (p shr 8) and 0xFF == p and 0xFF }
@@ -850,14 +917,14 @@ public object ImageKodec {
     ): KiteBitmap {
         val conversion = conversion(data, page, colorTarget) ?: return raw()
         val converter = conversion.converter
-        if (converter.channels == 4) return inkOf(data, page, reduction, wide = false, cancel)?.let { converter.convertInk(it) } ?: raw()
+        if (converter.channels == 4) return inkOf(data, page, reduction, wide = false, cancel)?.let { converter.convertInk(it, cancel) } ?: raw()
         // Samples deeper than 8 bits convert at their own precision and narrow after, so a steep
         // curve, PQ's above all, does not stretch the steps of their high byte into bands.
         if (reduction == 1 && conversion.bitDepth > 8) {
-            raw16(data, page, cancel)?.let { wide -> applied(converter, wide)?.let { return it.toBitmap() } }
+            raw16(data, page, cancel)?.let { wide -> applied(converter, wide, cancel)?.let { return it.toBitmap() } }
         }
         val bitmap = raw()
-        return applied(converter, bitmap) ?: bitmap
+        return applied(converter, bitmap, cancel) ?: bitmap
     }
 
     /** Page [page] of [data] at 16 bits, as [decode16] reads it before any conversion, or null for a format it widens. */
@@ -876,16 +943,16 @@ public object ImageKodec {
     /** [inColor] at 16 bits a sample. */
     private inline fun inColor16(data: ByteArray, page: Int, colorTarget: ColorTarget, noinline cancel: (() -> Unit)?, raw: () -> KiteBitmap16): KiteBitmap16 {
         val converter = conversion(data, page, colorTarget)?.converter ?: return raw()
-        if (converter.channels == 4) return inkOf(data, page, 1, wide = true, cancel)?.let { converter.convertInk16(it) } ?: raw()
+        if (converter.channels == 4) return inkOf(data, page, 1, wide = true, cancel)?.let { converter.convertInk16(it, cancel) } ?: raw()
         val bitmap = raw()
-        return applied(converter, bitmap) ?: bitmap
+        return applied(converter, bitmap, cancel) ?: bitmap
     }
 
     /** A page's conversion, and how deep its samples are. */
     private class Conversion(val converter: SrgbConverter, val bitDepth: Int) {
         /** For samples deeper than 8 bits, the conversion of a 16-bit frame, which narrows it after. */
-        fun wide(): ((KiteBitmap16) -> KiteBitmap)? =
-            if (bitDepth <= 8) null else { frame -> (applied(converter, frame) ?: frame).toBitmap() }
+        fun wide(cancel: (() -> Unit)?): ((KiteBitmap16) -> KiteBitmap)? =
+            if (bitDepth <= 8) null else { frame -> (applied(converter, frame, cancel) ?: frame).toBitmap() }
     }
 
     /** The conversion [colorTarget] asks of page [page] of [data], or null for none. */
@@ -933,8 +1000,14 @@ public object ImageKodec {
     /**
      * Encode [bitmap] as a PNG: 8-bit RGB, or RGBA when any pixel carries alpha.
      * Lossless: decoding the result returns the exact same pixels.
+     *
+     * [cancellationCheck] runs between rows, and may throw to stop the encode; what it throws comes out
+     * of this call as it is.
      */
-    public fun encodePng(bitmap: KiteBitmap): ByteArray = PngEncoder.encode(bitmap)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodePng(bitmap: KiteBitmap, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        cancellable(cancellationCheck) { PngEncoder.encode(bitmap, null, it) }
 
     /**
      * Encode [animation] as an animated PNG (APNG): 8-bit RGB, or RGBA when any frame
@@ -949,10 +1022,16 @@ public object ImageKodec {
      * An APNG states a delay as a fraction of 16-bit numbers, so one above 65,535 ms is rounded
      * to 10 ms, and one above 655,354 ms to a second.
      *
+     * [cancellationCheck] runs between the rows of each frame, and may throw to stop the encode; what
+     * it throws comes out of this call as it is.
+     *
      * @throws IllegalArgumentException if the play count does not fit APNG's 32 bits, or if a frame lasts longer than 65,535 seconds
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodePng(animation: KiteAnimation): ByteArray = PngEncoder.encode(animation)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodePng(animation: KiteAnimation, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        cancellable(cancellationCheck) { PngEncoder.encode(animation, it) }
 
     /**
      * Encode [bitmap] as a PNG in the colour type, bit depth and interlace [options] asks for,
@@ -974,6 +1053,8 @@ public object ImageKodec {
      *   profile's colour space, or if the rows need more than 2 GB
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodePng(
         bitmap: KiteBitmap,
         options: PngEncodeOptions,
@@ -999,6 +1080,8 @@ public object ImageKodec {
      * @throws IllegalArgumentException as [encodePng] with options does
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodePng16(
         bitmap: KiteBitmap16,
         options: PngEncodeOptions = PngEncodeOptions(),
@@ -1021,6 +1104,8 @@ public object ImageKodec {
      *   with options does
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodePng(
         animation: KiteAnimation,
         options: PngEncodeOptions,
@@ -1038,11 +1123,17 @@ public object ImageKodec {
      * overload with [TiffEncodeOptions] writes the other compressions, tiles, bi-level and
      * palette pages, and [encodeTiffCmyk] writes CMYK.
      *
+     * [cancellationCheck] runs before each strip, and may throw to stop the encode; what it throws
+     * comes out of this call as it is.
+     *
      * @throws IllegalArgumentException if a row of the file passes 2 GB, as one does from about 536
      *   million pixels with alpha and 716 million without
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeTiff(bitmap: KiteBitmap): ByteArray = TiffEncoder.encode(listOf(bitmap))
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeTiff(bitmap: KiteBitmap, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        TiffEncoder.encode(listOf(bitmap), TiffEncodeOptions(), ImageMetadata(), cancellationCheck)
 
     /**
      * Encode [pages] as one multi-page TIFF, a directory a page in order, each written as
@@ -1050,10 +1141,15 @@ public object ImageKodec {
      * than 65,535 pages leaves out because the tag cannot hold it.
      * [probe] reports their count as `pageCount`, and [decodePage] reads each back.
      *
+     * [cancellationCheck] runs as for a single bitmap.
+     *
      * @throws IllegalArgumentException if [pages] is empty
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeTiff(pages: List<KiteBitmap>): ByteArray = TiffEncoder.encode(pages)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeTiff(pages: List<KiteBitmap>, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        TiffEncoder.encode(pages, TiffEncodeOptions(), ImageMetadata(), cancellationCheck)
 
     /**
      * Encode [bitmap] as a 16-bit TIFF, keeping every bit [decode16] gives: gray for one or
@@ -1061,18 +1157,28 @@ public object ImageKodec {
      * sample. Otherwise written as [encodeTiff] writes an 8-bit bitmap, and lossless:
      * [decode16] returns the same samples.
      *
+     * [cancellationCheck] runs as for [encodeTiff].
+     *
      * @throws IllegalArgumentException if a row of the file passes 2 GB
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeTiff16(bitmap: KiteBitmap16): ByteArray = TiffEncoder.encode16(listOf(bitmap))
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeTiff16(bitmap: KiteBitmap16, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        TiffEncoder.encode16(listOf(bitmap), TiffEncodeOptions(), ImageMetadata(), cancellationCheck)
 
     /**
      * Encode [pages] as one multi-page 16-bit TIFF, each page as [encodeTiff16] writes one.
      *
+     * [cancellationCheck] runs as for [encodeTiff].
+     *
      * @throws IllegalArgumentException if [pages] is empty
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeTiff16(pages: List<KiteBitmap16>): ByteArray = TiffEncoder.encode16(pages)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeTiff16(pages: List<KiteBitmap16>, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        TiffEncoder.encode16(pages, TiffEncodeOptions(), ImageMetadata(), cancellationCheck)
 
     /**
      * Encode [bitmap] as a TIFF as [options] says (#184): the compression (none, PackBits, LZW,
@@ -1100,6 +1206,8 @@ public object ImageKodec {
      *   [TiffPhotometric.Gray]
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeTiff(
         bitmap: KiteBitmap,
         options: TiffEncodeOptions,
@@ -1115,6 +1223,8 @@ public object ImageKodec {
      * @throws IllegalArgumentException if [pages] is empty, or as [encodeTiff] with options does
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeTiff(
         pages: List<KiteBitmap>,
         options: TiffEncodeOptions,
@@ -1135,6 +1245,8 @@ public object ImageKodec {
      *   samples, which have no 16-bit form, or for a profile as [encodeTiff] with options does
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeTiff16(
         bitmap: KiteBitmap16,
         options: TiffEncodeOptions,
@@ -1149,6 +1261,8 @@ public object ImageKodec {
      * @throws IllegalArgumentException if [pages] is empty, or as [encodeTiff16] with options does
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeTiff16(
         pages: List<KiteBitmap16>,
         options: TiffEncodeOptions,
@@ -1170,6 +1284,8 @@ public object ImageKodec {
      *   is not positive, or [options] asks for CCITT, JPEG or a photometric other than Auto
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeTiffCmyk(
         width: Int,
         height: Int,
@@ -1181,6 +1297,8 @@ public object ImageKodec {
 
     /** [encodeTiffCmyk] at 16 bits a sample, from no ink (0) to full (65535). */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeTiffCmyk(
         width: Int,
         height: Int,
@@ -1207,6 +1325,8 @@ public object ImageKodec {
      *   WebP cannot store
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeWebpLossless(
         bitmap: KiteBitmap,
         metadata: ImageMetadata = ImageMetadata(),
@@ -1220,6 +1340,7 @@ public object ImageKodec {
      */
     @Deprecated("Use encodeWebpLossless. This writes a lossless file, and the other forms of encodeWebp a lossy one.", ReplaceWith("encodeWebpLossless(bitmap)"))
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
     public fun encodeWebp(bitmap: KiteBitmap): ByteArray = encodeWebpLossless(bitmap)
 
     /**
@@ -1227,12 +1348,16 @@ public object ImageKodec {
      * otherwise [WebpEncodeOptions]' defaults: a `VP8 ` image in YUV 4:2:0, with its alpha, when any
      * pixel carries some, kept exact in an `ALPH` chunk (#178).
      *
+     * [cancellationCheck] runs as for the overload with options.
+     *
      * @throws IllegalArgumentException if [quality] is outside 0..100, or a side of [bitmap] is
      *   larger than 16383, which a VP8 frame cannot store
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeWebp(bitmap: KiteBitmap, quality: Int): ByteArray =
-        WebpEncoder.encode(bitmap, WebpEncodeOptions { this.quality = quality }, ImageMetadata(), null)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeWebp(bitmap: KiteBitmap, quality: Int, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        encodeWebp(bitmap, WebpEncodeOptions { this.quality = quality }, cancellationCheck = cancellationCheck)
 
     /**
      * Encode [bitmap] as a WebP as [options] say (#178). It is lossy unless they ask for lossless: a
@@ -1248,6 +1373,8 @@ public object ImageKodec {
      *   lossless, 16383 lossy
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeWebp(
         bitmap: KiteBitmap,
         options: WebpEncodeOptions,
@@ -1273,6 +1400,8 @@ public object ImageKodec {
      *   does not fit WebP's 24 bits, or the loop count is above 65535
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeWebp(
         animation: KiteAnimation,
         options: WebpEncodeOptions,
@@ -1281,16 +1410,21 @@ public object ImageKodec {
     ): ByteArray = WebpEncoder.encodeAnimation(animation, options, metadata, cancellationCheck)
 
     /**
-     * Encode [bitmap] as a baseline JPEG at [quality] 1..100 (default 90).
-     * Alpha is discarded (JPEG has none); quality ≤ 90 uses 4:2:0 chroma
+     * Encode [bitmap] as a baseline JPEG at [quality] 0..100 (default 90). 0 writes what 1 writes,
+     * as libjpeg reads 0. Alpha is discarded (JPEG has none); quality ≤ 90 uses 4:2:0 chroma
      * subsampling, above that 4:4:4; stb_image_write's behavior.
      *
-     * @throws IllegalArgumentException if [quality] is outside 1..100, or a side of [bitmap]
+     * [cancellationCheck] runs once a row of MCUs, and may throw to stop the encode; what it throws
+     * comes out of this call as it is.
+     *
+     * @throws IllegalArgumentException if [quality] is outside 0..100, or a side of [bitmap]
      *   is larger than 65535, which the frame header cannot store
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeJpeg(bitmap: KiteBitmap, quality: Int = 90): ByteArray =
-        JpegEncoder.encode(bitmap, quality)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeJpeg(bitmap: KiteBitmap, quality: Int = 90, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        JpegEncoder.encode(bitmap, quality, null, JpegEncoderKind.Fast, cancellationCheck)
 
     /**
      * [encodeJpeg] that also writes [metadata]: the EXIF block as an APP1 `Exif` segment, the
@@ -1307,11 +1441,20 @@ public object ImageKodec {
      * A gray bitmap with a gray ICC profile becomes a file of one component, which such a profile
      * needs. Any other file is in colour and takes an RGB profile only (#283).
      *
+     * [cancellationCheck] runs as for the overload without metadata.
+     *
      * @throws IllegalArgumentException as [encodeJpeg] does
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeJpeg(bitmap: KiteBitmap, quality: Int, metadata: ImageMetadata): ByteArray =
-        JpegEncoder.encode(bitmap, quality, metadata)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeJpeg(
+        bitmap: KiteBitmap,
+        quality: Int,
+        metadata: ImageMetadata,
+        cancellationCheck: (() -> Unit)? = null,
+    ): ByteArray =
+        JpegEncoder.encode(bitmap, quality, metadata, JpegEncoderKind.Fast, cancellationCheck)
 
     /**
      * [encodeJpeg] with the encoder [encoder]. [JpegEncoderKind.Jpegli] ports Google's Jpegli
@@ -1321,22 +1464,42 @@ public object ImageKodec {
      * files are smaller than [JpegEncoderKind.Fast]'s at the same [quality], which means
      * something else to each encoder, and it is several times slower.
      *
+     * [cancellationCheck] runs once a row of MCUs, and may throw to stop the encode; what it throws
+     * comes out of this call as it is.
+     *
      * @throws IllegalArgumentException as [encodeJpeg] does
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeJpeg(bitmap: KiteBitmap, quality: Int, encoder: JpegEncoderKind): ByteArray =
-        JpegEncoder.encodeWith(bitmap, quality, null, encoder)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeJpeg(
+        bitmap: KiteBitmap,
+        quality: Int,
+        encoder: JpegEncoderKind,
+        cancellationCheck: (() -> Unit)? = null,
+    ): ByteArray =
+        JpegEncoder.encode(bitmap, quality, null, encoder, cancellationCheck)
 
     /**
      * [encodeJpeg] with the encoder [encoder] that also writes [metadata], as the overload without
      * an encoder does. [JpegEncoderKind.Jpegli] writes no JFIF header, so its segments come right
      * after SOI.
      *
+     * [cancellationCheck] runs as for the overload without metadata.
+     *
      * @throws IllegalArgumentException as [encodeJpeg] does
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeJpeg(bitmap: KiteBitmap, quality: Int, metadata: ImageMetadata, encoder: JpegEncoderKind): ByteArray =
-        JpegEncoder.encode(bitmap, quality, metadata, encoder)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeJpeg(
+        bitmap: KiteBitmap,
+        quality: Int,
+        metadata: ImageMetadata,
+        encoder: JpegEncoderKind,
+        cancellationCheck: (() -> Unit)? = null,
+    ): ByteArray =
+        JpegEncoder.encode(bitmap, quality, metadata, encoder, cancellationCheck)
 
     /**
      * Encode [bitmap] as a JPEG the way [options] ask (#183): baseline, progressive, arithmetic
@@ -1357,6 +1520,8 @@ public object ImageKodec {
      *   restart interval does not hold whole rows
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeJpeg(
         bitmap: KiteBitmap,
         options: JpegEncodeOptions,
@@ -1380,6 +1545,8 @@ public object ImageKodec {
      *   lossless restart interval does not hold whole rows
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeJpeg16(
         bitmap: KiteBitmap16,
         options: JpegEncodeOptions,
@@ -1400,8 +1567,14 @@ public object ImageKodec {
      * comes back unchanged, and so do arithmetic-coded, lossless and hierarchical files, a file that
      * replaces a quantization table between two scans that need it, and anything that is not a JPEG
      * it can read.
+     *
+     * [cancellationCheck] runs once a row of MCUs of each scan, and may throw to stop the work; what it
+     * throws comes out of this call as it is.
      */
-    public fun repackJpeg(bytes: ByteArray, progressive: Boolean = false): ByteArray = JpegRepack.repack(bytes, progressive)
+    @JvmStatic
+    @JvmOverloads
+    public fun repackJpeg(bytes: ByteArray, progressive: Boolean = false, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        cancellable(cancellationCheck) { JpegRepack.repack(bytes, progressive, it) }
 
     /**
      * How close [distorted] looks to [reference], by SSIMULACRA 2 (#134): 100 for identical
@@ -1415,11 +1588,17 @@ public object ImageKodec {
      * It reads the images a row at a time and keeps only the half-size image of the next scale,
      * so a 12-megapixel photo takes about 70 MB besides the two bitmaps.
      *
+     * [cancellationCheck] runs once a row of each scale, and may throw to stop the comparison; what it
+     * throws comes out of this call as it is.
+     *
      * @throws IllegalArgumentException if the two bitmaps are not of one size, or are under 8 pixels
      *   wide or high: the metric has no scale for them, and libjxl's tool refuses them too
      */
     @Throws(IllegalArgumentException::class)
-    public fun ssimulacra2(reference: KiteBitmap, distorted: KiteBitmap): Double = Ssimulacra2.score(reference, distorted)
+    @JvmStatic
+    @JvmOverloads
+    public fun ssimulacra2(reference: KiteBitmap, distorted: KiteBitmap, cancellationCheck: (() -> Unit)? = null): Double =
+        cancellable(cancellationCheck) { Ssimulacra2.score(reference, distorted, it) }
 
     /**
      * [encodePng] that also writes [metadata]: `iCCP`, `eXIf` and an `iTXt` chunk with the
@@ -1428,10 +1607,16 @@ public object ImageKodec {
      * a profile needs. Any other file is in colour and takes an RGB profile only (#283). Pixels
      * that are upright already take [ImageMetadata.upright], as for [encodeJpeg].
      *
+     * [cancellationCheck] runs between rows, and may throw to stop the encode; what it throws comes out
+     * of this call as it is.
+     *
      * @throws IllegalArgumentException if the rows of a gray file pass 2 GB
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodePng(bitmap: KiteBitmap, metadata: ImageMetadata): ByteArray = PngEncoder.encode(bitmap, metadata)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodePng(bitmap: KiteBitmap, metadata: ImageMetadata, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        cancellable(cancellationCheck) { PngEncoder.encode(bitmap, metadata, it) }
 
     /**
      * Lossless, where [encodeWebp] with options or a quality is lossy: [encodeWebpLossless] by its old name.
@@ -1440,11 +1625,14 @@ public object ImageKodec {
      */
     @Deprecated("Use encodeWebpLossless. This writes a lossless file, and the other forms of encodeWebp a lossy one.", ReplaceWith("encodeWebpLossless(bitmap, metadata)"))
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
     public fun encodeWebp(bitmap: KiteBitmap, metadata: ImageMetadata): ByteArray = encodeWebpLossless(bitmap, metadata)
 
     /**
      * Encode [bitmap] as a HEIC file at [quality], 0 to 100 (default 50), with the other settings of
      * [HeifEncodeOptions]: 8-bit 4:2:0, tiles of 512 for a larger picture. See the overload with options.
+     *
+     * [cancellationCheck] runs as for the overload with options.
      *
      * @throws IllegalArgumentException if [quality] is outside 0..100, or the picture is too large for a
      *   HEIF reader
@@ -1452,7 +1640,10 @@ public object ImageKodec {
      *   installed: add the module and call `ImageKodecHeic.install()`
      */
     @Throws(IllegalArgumentException::class, UnsupportedImageException::class)
-    public fun encodeHeic(bitmap: KiteBitmap, quality: Int = 50): ByteArray = encodeHeic(bitmap, HeifEncodeOptions { this.quality = quality })
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeHeic(bitmap: KiteBitmap, quality: Int = 50, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        encodeHeic(bitmap, HeifEncodeOptions { this.quality = quality }, cancellationCheck = cancellationCheck)
 
     /**
      * Encode [bitmap] as a HEIC file (#174): HEIF (ISO/IEC 23008-12) with HEVC pictures, coded by the
@@ -1480,6 +1671,8 @@ public object ImageKodec {
      *   installed: add the module and call `ImageKodecHeic.install()`
      */
     @Throws(IllegalArgumentException::class, UnsupportedImageException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeHeic(
         bitmap: KiteBitmap,
         options: HeifEncodeOptions,
@@ -1498,6 +1691,8 @@ public object ImageKodec {
      * @throws UnsupportedImageException as [encodeHeic] does
      */
     @Throws(IllegalArgumentException::class, UnsupportedImageException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeHeic16(
         bitmap: KiteBitmap16,
         options: HeifEncodeOptions,
@@ -1509,10 +1704,15 @@ public object ImageKodec {
      * Encode [bitmap] as an AVIF file at [quality], 0 to 100 (default 50), with the other settings of
      * [HeifEncodeOptions]: 8-bit 4:2:0, effort 2, one coded picture. See the overload with options.
      *
+     * [cancellationCheck] runs as for the overload with options.
+     *
      * @throws IllegalArgumentException if [quality] is outside 0..100, or the picture is too large for a HEIF reader
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeAvif(bitmap: KiteBitmap, quality: Int = 50): ByteArray = encodeAvif(bitmap, HeifEncodeOptions { this.quality = quality })
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeAvif(bitmap: KiteBitmap, quality: Int = 50, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        encodeAvif(bitmap, HeifEncodeOptions { this.quality = quality }, cancellationCheck = cancellationCheck)
 
     /**
      * Encode [bitmap] as an AVIF file (#176): HEIF (ISO/IEC 23008-12) with AV1 pictures, coded by the core's own
@@ -1537,6 +1737,8 @@ public object ImageKodec {
      *   256 tiles on a side of a grid)
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeAvif(
         bitmap: KiteBitmap,
         options: HeifEncodeOptions,
@@ -1564,6 +1766,8 @@ public object ImageKodec {
      *   [KiteAnimation.loopCount] plays last more than [Long.MAX_VALUE] milliseconds
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeAvif(
         animation: KiteAnimation,
         options: HeifEncodeOptions,
@@ -1581,6 +1785,8 @@ public object ImageKodec {
      *   `ImageKodecHeic.install()`), or the one installed codes still pictures only
      */
     @Throws(IllegalArgumentException::class, UnsupportedImageException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeHeic(
         animation: KiteAnimation,
         options: HeifEncodeOptions,
@@ -1597,6 +1803,8 @@ public object ImageKodec {
      * @throws IllegalArgumentException as [encodeAvif] does
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeAvif16(
         bitmap: KiteBitmap16,
         options: HeifEncodeOptions,
@@ -1611,12 +1819,16 @@ public object ImageKodec {
      * as 8bppGray, an opaque one as 24bppBGR, and one with alpha as 32bppBGRA with planar alpha,
      * coded losslessly.
      *
+     * [cancellationCheck] runs as for the overload with options.
+     *
      * @throws IllegalArgumentException if [quality] is outside 0..100, or [bitmap] has more than
      *   2^28 pixels
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeJxr(bitmap: KiteBitmap, quality: Int = 90): ByteArray =
-        JxrEncoder.encode(bitmap, JxrEncodeOptions { this.quality = quality }, ImageMetadata(), null)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeJxr(bitmap: KiteBitmap, quality: Int = 90, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        encodeJxr(bitmap, JxrEncodeOptions { this.quality = quality }, cancellationCheck = cancellationCheck)
 
     /**
      * Encode [bitmap] as a JPEG XR file (#181) with every setting of [options]: lossless or at a
@@ -1632,6 +1844,8 @@ public object ImageKodec {
      *   for tiles the image does not have
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeJxr(
         bitmap: KiteBitmap,
         options: JxrEncodeOptions,
@@ -1648,6 +1862,8 @@ public object ImageKodec {
      * @throws IllegalArgumentException as [encodeJxr] does
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeJxr16(
         bitmap: KiteBitmap16,
         options: JxrEncodeOptions,
@@ -1668,6 +1884,8 @@ public object ImageKodec {
      *   [JxrChroma.Half] or for tiles the image does not have
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeJxrCmyk(
         width: Int,
         height: Int,
@@ -1679,6 +1897,8 @@ public object ImageKodec {
 
     /** [encodeJxrCmyk] at 16 bits a sample, from no ink (0) to full (65535), as 64bppCMYK. */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeJxrCmyk(
         width: Int,
         height: Int,
@@ -1708,6 +1928,7 @@ public object ImageKodec {
      * A file of another format, or one that has none, gives empty metadata; a damaged segment, chunk
      * or box is left out.
      */
+    @JvmStatic
     public fun readMetadata(data: ByteArray): ImageMetadata = MetadataIo.read(data)
 
     /**
@@ -1719,8 +1940,14 @@ public object ImageKodec {
      * Samsung file puts it after a `MotionPhoto_Data` marker. XMP that names a video where no `ftyp`
      * box starts, as an editor that saves the photo alone can leave it, gives null (#212). A HEIC or
      * AVIF file keeps it in its top-level `mpvd` box, with `Camera:MotionPhoto` 1 in its XMP (#155).
+     *
+     * [cancellationCheck] runs once in 64 KB of the file, and may throw to stop the search; what it throws
+     * comes out of this call as it is.
      */
-    public fun motionPhoto(data: ByteArray): MotionPhotoInfo? = MotionPhoto.find(data)
+    @JvmStatic
+    @JvmOverloads
+    public fun motionPhoto(data: ByteArray, cancellationCheck: (() -> Unit)? = null): MotionPhotoInfo? =
+        cancellable(cancellationCheck) { MotionPhoto.find(data, it) }
 
     /**
      * The still photo of a Motion Photo: every byte up to the video, with the XMP that named the
@@ -1728,70 +1955,76 @@ public object ImageKodec {
      * and the MicroVideo fields removed. A gain map item and its bytes stay. A Samsung file is cut
      * after its JPEG and the images its MPF segment lists, with its trailer. A HEIC or AVIF file loses its `mpvd` box and keeps
      * its XMP, as Motion Photo 1.0 allows. A file with no video comes back as a copy, and the photo
-     * decodes to the same pixels (#131, #155).
+     * decodes to the same pixels (#131, #155). [cancellationCheck] runs as for [motionPhoto].
      *
      * @throws ImageDecodeException for a HEIF file whose `mpvd` box other boxes follow, since
      *   removing it would move their data
      */
     @Throws(ImageDecodeException::class)
-    public fun removeMotion(data: ByteArray): ByteArray = MotionPhoto.remove(data)
+    @JvmStatic
+    @JvmOverloads
+    public fun removeMotion(data: ByteArray, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        cancellable(cancellationCheck) { MotionPhoto.remove(data, it) }
 
     /**
-     * Encode [bitmap] as a BMP: 24-bit BI_RGB when it is opaque, or 32-bit
-     * BI_BITFIELDS under a V4 header when it carries alpha (plain 32-bit BMP
-     * alpha is officially "reserved", and half the world's readers discard it).
-     * Uncompressed and lossless either way.
-     *
-     * @throws IllegalArgumentException if the rows of the file pass 2 GB, as they do from about 536
-     *   million pixels with alpha and 716 million without
-     */
-    @Throws(IllegalArgumentException::class)
-    public fun encodeBmp(bitmap: KiteBitmap): ByteArray = BmpEncoder.encode(bitmap)
-
-    /**
-     * Encode [bitmap] as a BMP of the depth [options] gives (#184): a palette of 1, 4 or 8 bits, with
-     * BI_RLE4 or BI_RLE8 on request, 16-bit 5-5-5, 24-bit BI_RGB or 32-bit BI_BITFIELDS with alpha.
-     * `BmpEncodeOptions()` gives what [encodeBmp] without options gives, byte for byte. Every depth
+     * Encode [bitmap] as a BMP of the depth [options] gives (#184). By default it is 24-bit BI_RGB when
+     * it is opaque, or 32-bit BI_BITFIELDS under a V4 header when it carries alpha (plain 32-bit BMP
+     * alpha is officially "reserved", and half the world's readers discard it). The other depths are a
+     * palette of 1, 4 or 8 bits, with BI_RLE4 or BI_RLE8 on request, and 16-bit 5-5-5. Every depth
      * but 16 is lossless.
      *
-     * @throws IllegalArgumentException if [bitmap] has alpha and the depth is not 32, or has more
-     *   colours than a palette depth holds, or if the rows of the file pass 2 GB
-     */
-    @Throws(IllegalArgumentException::class)
-    public fun encodeBmp(bitmap: KiteBitmap, options: BmpEncodeOptions): ByteArray = BmpEncoder.encode(bitmap, options)
-
-    /**
-     * [encodeBmp] with [options] that also embeds [metadata]'s ICC profile (#186): with a profile,
-     * the header is a BITMAPV5HEADER whose colour space is PROFILE_EMBEDDED, and the profile
-     * follows the pixels; without one, the file is what the overload without metadata writes. A
-     * BMP has no place for EXIF or XMP, so those are left out. [readMetadata] reads the profile back.
+     * [metadata]'s ICC profile is embedded (#186): with a profile, the header is a BITMAPV5HEADER whose
+     * colour space is PROFILE_EMBEDDED, and the profile follows the pixels. A BMP has no place for EXIF
+     * or XMP, so those are left out. [readMetadata] reads the profile back.
      *
-     * @throws IllegalArgumentException as the overload without metadata does, or if the file with
-     *   its profile would pass 2 GB
+     * [cancellationCheck] runs every 16 rows, and may throw to stop the encode; what it throws comes
+     * out of this call as it is.
+     *
+     * @throws IllegalArgumentException if [bitmap] has alpha and the depth is not 32, or has more
+     *   colours than a palette depth holds, or if the file would pass 2 GB, as its rows do from about
+     *   536 million pixels with alpha and 716 million without
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeBmp(bitmap: KiteBitmap, options: BmpEncodeOptions, metadata: ImageMetadata): ByteArray =
-        BmpEncoder.encode(bitmap, options, metadata)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeBmp(
+        bitmap: KiteBitmap,
+        options: BmpEncodeOptions = BmpEncodeOptions(),
+        metadata: ImageMetadata = ImageMetadata(),
+        cancellationCheck: (() -> Unit)? = null,
+    ): ByteArray = cancellable(cancellationCheck) { BmpEncoder.encode(bitmap, options, metadata, it) }
 
     /**
      * Encode [bitmap] as a GIF89a. Colours are quantised to the format's 256-entry
      * limit; images that already fit encode losslessly. Alpha is reduced to GIF's
-     * single transparent index at a 50% threshold.
+     * single transparent index at a 50% threshold. [GifEncodeOptions.dither] keeps a photograph from
+     * banding where the quantisation loses colours.
      *
-     * [dither] applies Floyd-Steinberg error diffusion when quantisation actually
-     * loses colours, which is what keeps a photograph from banding. It is ignored
-     * when the palette came out exact, since there is no error to spread.
+     * [metadata] goes in application extensions before the first frame (#186): the ICC profile in an
+     * `ICCRGBG1` `012` extension (ICC.1:2022, B.6), and the XMP packet in an `XMP DataXMP` extension
+     * with the trailer XMP Part 3 gives it. A GIF has no place for EXIF, so it is left out. The
+     * pixels are the same with metadata and without, and [readMetadata] reads both blocks back.
+     *
+     * [cancellationCheck] runs every 16 rows, and may throw to stop the encode; what it throws comes
+     * out of this call as it is.
      *
      * @throws IllegalArgumentException if a side of [bitmap] is larger than 65535, which a GIF
      *   cannot store
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeGif(bitmap: KiteBitmap, dither: Boolean = true): ByteArray =
-        GifEncoder.encode(bitmap, dither)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeGif(
+        bitmap: KiteBitmap,
+        options: GifEncodeOptions = GifEncodeOptions(),
+        metadata: ImageMetadata = ImageMetadata(),
+        cancellationCheck: (() -> Unit)? = null,
+    ): ByteArray = cancellable(cancellationCheck) { GifEncoder.encode(bitmap, options, metadata, it) }
 
     /**
      * Encode [animation] as an animated GIF89a: one shared colour table, per-frame
-     * delays, and the NETSCAPE2.0 loop count.
+     * delays, and the NETSCAPE2.0 loop count. [options], [metadata] and [cancellationCheck] act as for
+     * a single bitmap.
      *
      * Every frame after the first holds only the rectangle that differs from the one before, with the
      * pixels that did not change left transparent, so an animation in which little moves is little
@@ -1806,30 +2039,72 @@ public object ImageKodec {
      *   cannot store, or if the total play count is outside GIF's 0..65536 range (0 means forever)
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeGif(animation: KiteAnimation, dither: Boolean = true): ByteArray =
-        GifEncoder.encode(animation, dither)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeGif(
+        animation: KiteAnimation,
+        options: GifEncodeOptions = GifEncodeOptions(),
+        metadata: ImageMetadata = ImageMetadata(),
+        cancellationCheck: (() -> Unit)? = null,
+    ): ByteArray = cancellable(cancellationCheck) { GifEncoder.encode(animation, options, metadata, it) }
 
     /**
-     * [encodeGif] that also writes [metadata] (#186), in application extensions before the first
-     * frame: the ICC profile in an `ICCRGBG1` `012` extension (ICC.1:2022, B.6), and the XMP
-     * packet in an `XMP DataXMP` extension with the trailer XMP Part 3 gives it. A GIF has no place
-     * for EXIF, so it is left out. The pixels are those the overload without metadata writes, and
-     * [readMetadata] reads both blocks back.
+     * [encodeGif] with [GifEncodeOptions.dither] as a parameter of its own.
      *
-     * @throws IllegalArgumentException as the overload without metadata does
+     * @throws IllegalArgumentException as [encodeGif] with options does
      */
+    @Deprecated(
+        "Use encodeGif(bitmap, GifEncodeOptions { dither = false }).",
+        ReplaceWith("encodeGif(bitmap, GifEncodeOptions { this.dither = dither })", "io.github.yuroyami.imagekodec.GifEncodeOptions"),
+    )
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    public fun encodeGif(bitmap: KiteBitmap, dither: Boolean): ByteArray =
+        encodeGif(bitmap, GifEncodeOptions { this.dither = dither })
+
+    /**
+     * [encodeGif] with [GifEncodeOptions.dither] as a parameter of its own.
+     *
+     * @throws IllegalArgumentException as [encodeGif] with options does
+     */
+    @Deprecated(
+        "Use encodeGif(animation, GifEncodeOptions { dither = false }).",
+        ReplaceWith("encodeGif(animation, GifEncodeOptions { this.dither = dither })", "io.github.yuroyami.imagekodec.GifEncodeOptions"),
+    )
+    @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    public fun encodeGif(animation: KiteAnimation, dither: Boolean): ByteArray =
+        encodeGif(animation, GifEncodeOptions { this.dither = dither })
+
+    /**
+     * [encodeGif] with [GifEncodeOptions.dither] as a parameter of its own.
+     *
+     * @throws IllegalArgumentException as [encodeGif] with options does
+     */
+    @Deprecated(
+        "Use encodeGif(bitmap, GifEncodeOptions { dither = false }).",
+        ReplaceWith("encodeGif(bitmap, GifEncodeOptions { this.dither = dither }, metadata)", "io.github.yuroyami.imagekodec.GifEncodeOptions"),
+    )
+    @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeGif(bitmap: KiteBitmap, metadata: ImageMetadata, dither: Boolean = true): ByteArray =
-        GifEncoder.encode(bitmap, dither, metadata)
+        encodeGif(bitmap, GifEncodeOptions { this.dither = dither }, metadata)
 
     /**
-     * [encodeGif] of [animation] that also writes [metadata], as the still overload with metadata does.
+     * [encodeGif] with [GifEncodeOptions.dither] as a parameter of its own.
      *
-     * @throws IllegalArgumentException as the overload without metadata does
+     * @throws IllegalArgumentException as [encodeGif] with options does
      */
+    @Deprecated(
+        "Use encodeGif(animation, GifEncodeOptions { dither = false }).",
+        ReplaceWith("encodeGif(animation, GifEncodeOptions { this.dither = dither }, metadata)", "io.github.yuroyami.imagekodec.GifEncodeOptions"),
+    )
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeGif(animation: KiteAnimation, metadata: ImageMetadata, dither: Boolean = true): ByteArray =
-        GifEncoder.encode(animation, dither, metadata)
+        encodeGif(animation, GifEncodeOptions { this.dither = dither }, metadata)
 
     /**
      * Encode [bitmap] as a lossy JPEG 2000 file (JP2) at [quality] 0..100 (default 75), as
@@ -1838,11 +2113,15 @@ public object ImageKodec {
      * `20 + 0.28 * quality` dB. Gray when every pixel is gray, RGB otherwise, with an opacity
      * channel when any pixel carries alpha. [decode] reads it back, and so does OpenJPEG.
      *
+     * [cancellationCheck] runs as for the overload with options.
+     *
      * @throws IllegalArgumentException if [quality] is outside 0..100
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeJp2(bitmap: KiteBitmap, quality: Int = 75): ByteArray =
-        encodeJp2(bitmap, Jp2EncodeOptions { this.quality = quality })
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeJp2(bitmap: KiteBitmap, quality: Int = 75, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        encodeJp2(bitmap, Jp2EncodeOptions { this.quality = quality }, cancellationCheck = cancellationCheck)
 
     /**
      * Encode [bitmap] as JPEG 2000 with every choice of [options] (#180): lossy at a quality or at
@@ -1867,6 +2146,8 @@ public object ImageKodec {
      *   with colour is given a gray ICC profile
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeJp2(
         bitmap: KiteBitmap,
         options: Jp2EncodeOptions,
@@ -1886,7 +2167,9 @@ public object ImageKodec {
      *   65535 of them, or for a gray ICC profile as [encodeJp2] does
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeJp2Wide(
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeJp2_16(
         bitmap: KiteBitmap16,
         options: Jp2EncodeOptions = Jp2EncodeOptions(),
         metadata: ImageMetadata = ImageMetadata(),
@@ -1894,17 +2177,37 @@ public object ImageKodec {
     ): ByteArray = cancellable(cancellationCheck) { cancel -> Jp2Encoder.encode16(bitmap, options, metadata, cancel) }
 
     /**
+     * [encodeJp2_16] by its old name.
+     *
+     * @throws IllegalArgumentException as [encodeJp2_16] does
+     */
+    @Deprecated("Use encodeJp2_16.", ReplaceWith("encodeJp2_16(bitmap, options, metadata, cancellationCheck)"))
+    @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeJp2Wide(
+        bitmap: KiteBitmap16,
+        options: Jp2EncodeOptions = Jp2EncodeOptions(),
+        metadata: ImageMetadata = ImageMetadata(),
+        cancellationCheck: (() -> Unit)? = null,
+    ): ByteArray = encodeJp2_16(bitmap, options, metadata, cancellationCheck)
+
+    /**
      * Encode [bitmap] as a lossy JPEG XL at [quality] 0..100 (default 90), which maps to a
      * distance as `cjxl -q` maps it; see [JxlEncodeOptions]. The colour is coded with VarDCT in
      * the XYB colour space and alpha, when the bitmap has any, losslessly with Modular. The
      * result is a bare codestream (#179).
      *
+     * [cancellationCheck] runs as for the overload with options.
+     *
      * @throws IllegalArgumentException if [quality] is outside 0..100, or a side of [bitmap] is
      *   larger than 262144
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeJxl(bitmap: KiteBitmap, quality: Int = 90): ByteArray =
-        JxlEncoder.encode(bitmap, JxlEncodeOptions { this.quality = quality }, ImageMetadata(), null)
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeJxl(bitmap: KiteBitmap, quality: Int = 90, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        encodeJxl(bitmap, JxlEncodeOptions { this.quality = quality }, cancellationCheck = cancellationCheck)
 
     /**
      * Encode [bitmap] as a JPEG XL with [options]: lossy VarDCT at a distance, or, with
@@ -1923,6 +2226,8 @@ public object ImageKodec {
      *   cannot be read
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeJxl(
         bitmap: KiteBitmap,
         options: JxlEncodeOptions,
@@ -1939,6 +2244,8 @@ public object ImageKodec {
      * @throws IllegalArgumentException as [encodeJxl] does
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeJxl16(
         bitmap: KiteBitmap16,
         options: JxlEncodeOptions,
@@ -1957,6 +2264,8 @@ public object ImageKodec {
      *   than 262144, or the ICC profile does not fit as for a still picture
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeJxl(
         animation: KiteAnimation,
         options: JxlEncodeOptions,
@@ -1968,10 +2277,15 @@ public object ImageKodec {
      * Encode [bitmap] as CCITT Group 4 fax data (ITU-T T.6), ended with EOFB, as [CcittEncodeOptions]
      * gives by default. See the overload with options.
      *
+     * [cancellationCheck] runs as for the overload with options.
+     *
      * @throws IllegalArgumentException as the overload with options does
      */
     @Throws(IllegalArgumentException::class)
-    public fun encodeCcitt(bitmap: KiteBitmap): ByteArray = encodeCcitt(bitmap, CcittEncodeOptions())
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeCcitt(bitmap: KiteBitmap, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        encodeCcitt(bitmap, CcittEncodeOptions(), cancellationCheck)
 
     /**
      * Encode [bitmap] as CCITT fax data (#185): Group 4, or Group 3 one- or two-dimensional, framed as
@@ -1989,6 +2303,8 @@ public object ImageKodec {
      * @throws IllegalArgumentException if [bitmap] is wider than 65536 pixels
      */
     @Throws(IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun encodeCcitt(
         bitmap: KiteBitmap,
         options: CcittEncodeOptions,
@@ -2006,8 +2322,13 @@ public object ImageKodec {
      * Encode [bitmap] as a JBIG2 generic region with template 0 and typical prediction, in the
      * embedded form a PDF takes, as [Jbig2EncodeOptions] gives by default. See the overload with
      * options.
+     *
+     * [cancellationCheck] runs as for the overload with options.
      */
-    public fun encodeJbig2(bitmap: KiteBitmap): ByteArray = encodeJbig2(bitmap, Jbig2EncodeOptions())
+    @JvmStatic
+    @JvmOverloads
+    public fun encodeJbig2(bitmap: KiteBitmap, cancellationCheck: (() -> Unit)? = null): ByteArray =
+        encodeJbig2(bitmap, Jbig2EncodeOptions(), cancellationCheck)
 
     /**
      * Encode [bitmap] as JBIG2 (ITU-T T.88, #185): one page holding one generic region, coded with the
@@ -2024,6 +2345,8 @@ public object ImageKodec {
      * [cancellationCheck], when given, runs every 64 rows and may throw to stop the encode; what it
      * throws comes out of this call as it is.
      */
+    @JvmStatic
+    @JvmOverloads
     public fun encodeJbig2(
         bitmap: KiteBitmap,
         options: Jbig2EncodeOptions,
@@ -2088,6 +2411,8 @@ public object ImageKodec {
      * @throws IllegalArgumentException if [maxFrames] is less than 1
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decodeAnimation(
         data: ByteArray,
         applyOrientation: Boolean = false,
@@ -2134,8 +2459,8 @@ public object ImageKodec {
         val hook = if (converter == null && orientation == Orientation.Normal && sink == null) {
             null
         } else {
-            FrameHook(sink = sink, mapWide = conversion?.wide()?.let { convert -> { frame -> convert(frame).oriented(orientation) } }) { frame ->
-                (converter?.let { applied(it, frame) } ?: frame).oriented(orientation)
+            FrameHook(sink = sink, mapWide = conversion?.wide(cancellation(cancellationCheck))?.let { convert -> { frame -> convert(frame).oriented(orientation) } }) { frame ->
+                (converter?.let { applied(it, frame, cancellation(cancellationCheck)) } ?: frame).oriented(orientation)
             }
         }
         val decoded = cancellable(cancellationCheck) { cancel -> frames(format!!, data, maxFrames, cancel, hook) }
@@ -2183,6 +2508,8 @@ public object ImageKodec {
      *   not positive or is larger than the animation
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decodeAnimationDownscaledTo(
         data: ByteArray,
         width: Int,
@@ -2211,6 +2538,8 @@ public object ImageKodec {
      * @throws IllegalArgumentException if [maxFrames] is less than 1
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decodeAnimationFrames(
         data: ByteArray,
         applyOrientation: Boolean = false,
@@ -2230,6 +2559,8 @@ public object ImageKodec {
      *   not positive or is larger than the animation
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
     public fun decodeAnimationFrames(
         data: ByteArray,
         width: Int,
@@ -2281,8 +2612,8 @@ public object ImageKodec {
             if (converted.width != info.width || converted.height != info.height) throw CanvasMismatch()
             return converted.downscaledTo(storedWidth, storedHeight).oriented(orientation)
         }
-        val hook = FrameHook(storedWidth, storedHeight, sink, conversion?.wide()?.let { convert -> { frame -> scaled(convert(frame)) } }) { frame ->
-            scaled(converter?.let { applied(it, frame) } ?: frame)
+        val hook = FrameHook(storedWidth, storedHeight, sink, conversion?.wide(cancellation(cancellationCheck))?.let { convert -> { frame -> scaled(convert(frame)) } }) { frame ->
+            scaled(converter?.let { applied(it, frame, cancellation(cancellationCheck)) } ?: frame)
         }
         val decoded = try {
             cancellable(cancellationCheck) { cancel -> frames(format!!, data, maxFrames, cancel, hook) }
@@ -2302,6 +2633,7 @@ public object ImageKodec {
      * @throws ImageDecodeException if [data] is not an image that [probe] reads
      */
     @Throws(ImageDecodeException::class)
+    @JvmStatic
     public fun framesThatFit(data: ByteArray): Int = framesWithin(data, null, 0)
 
     /**
@@ -2313,6 +2645,7 @@ public object ImageKodec {
      * @throws ImageDecodeException if [data] is not an image that [probe] reads
      */
     @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
     public fun framesThatFit(data: ByteArray, width: Int, height: Int): Int {
         require(width >= 1 && height >= 1) { "downscale target must be positive: ${width}x$height" }
         return framesWithin(data, width, height)

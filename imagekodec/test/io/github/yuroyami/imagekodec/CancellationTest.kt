@@ -176,6 +176,73 @@ class CancellationTest {
     }
 
     @Test
+    fun everyEncoderTakesTheCheckWithoutOptions() {
+        val wide = KiteBitmap16(256, 256, 3, ShortArray(3 * 65536) { (it * 31).toShort() })
+        val moving = KiteAnimation(256, 256, listOf(KiteFrame(picture, 50, 5), KiteFrame(picture.oriented(Orientation.FlipHorizontal), 50, 5)), 0)
+        val metadata = ImageMetadata { xmp = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>" }
+        val encoders = listOf<Pair<String, (check: (() -> Unit)?) -> ByteArray>>(
+            "PNG" to { ImageKodec.encodePng(picture, it) },
+            "PNG metadata" to { ImageKodec.encodePng(picture, metadata, it) },
+            "APNG" to { ImageKodec.encodePng(moving, it) },
+            "TIFF" to { ImageKodec.encodeTiff(picture, it) },
+            "TIFF pages" to { ImageKodec.encodeTiff(listOf(picture, picture), it) },
+            "TIFF 16" to { ImageKodec.encodeTiff16(wide, it) },
+            "TIFF 16 pages" to { ImageKodec.encodeTiff16(listOf(wide, wide), it) },
+            "WebP" to { ImageKodec.encodeWebp(picture, 75, it) },
+            "JPEG" to { ImageKodec.encodeJpeg(picture, 80, it) },
+            "JPEG metadata" to { ImageKodec.encodeJpeg(picture, 80, metadata, it) },
+            "Jpegli" to { ImageKodec.encodeJpeg(picture, 80, JpegEncoderKind.Jpegli, it) },
+            "Jpegli metadata" to { ImageKodec.encodeJpeg(picture, 80, metadata, JpegEncoderKind.Jpegli, it) },
+            "GIF" to { ImageKodec.encodeGif(picture, cancellationCheck = it) },
+            "GIF exact" to { ImageKodec.encodeGif(picture, GifEncodeOptions { dither = false }, cancellationCheck = it) },
+            "GIF animation" to { ImageKodec.encodeGif(moving, cancellationCheck = it) },
+            "BMP" to { ImageKodec.encodeBmp(picture, cancellationCheck = it) },
+            "BMP 16" to { ImageKodec.encodeBmp(picture, BmpEncodeOptions { bitsPerPixel = 16 }, cancellationCheck = it) },
+            "JPEG 2000" to { ImageKodec.encodeJp2(picture, 75, it) },
+            "JPEG 2000 16" to { ImageKodec.encodeJp2_16(wide, cancellationCheck = it) },
+            "JPEG XL" to { ImageKodec.encodeJxl(picture, 90, it) },
+            "JPEG XR" to { ImageKodec.encodeJxr(picture, 90, it) },
+            "AVIF" to { ImageKodec.encodeAvif(picture, 50, it) },
+            "CCITT" to { ImageKodec.encodeCcitt(picture, it) },
+            "JBIG2" to { ImageKodec.encodeJbig2(picture, it) },
+        )
+        for ((name, encode) in encoders) {
+            assertContentEquals(encode(null), encode {}, "$name: a check that never throws changed the file")
+            assertTrue(stops(name) { encode(it) } > 2, "$name: the check runs too rarely")
+        }
+    }
+
+    private fun assertAtLeast(least: Int, calls: Int, name: String) = assertTrue(calls >= least, "$name: $calls checks")
+
+    @Test
+    fun theOtherLongCallsTakeTheCheck() {
+        val jpeg = ImageKodec.encodeJpeg(picture)
+        assertContentEquals(ImageKodec.repackJpeg(jpeg), ImageKodec.repackJpeg(jpeg, cancellationCheck = {}))
+        assertAtLeast(16, stops("repackJpeg") { ImageKodec.repackJpeg(jpeg, cancellationCheck = it) }, "repackJpeg")
+        assertAtLeast(16, stops("ssimulacra2") { ImageKodec.ssimulacra2(picture, ImageKodec.decode(jpeg), it) }, "ssimulacra2")
+        val profile = ColorProfile { cicp = intArrayOf(12, 13, 0, 1) }
+        assertAtLeast(8, stops("convertToSrgb") { ImageKodec.convertToSrgb(picture, profile, cancellationCheck = it) }, "convertToSrgb")
+        // A search of the bytes, which only a file of megabytes makes long.
+        val film = jpeg + ByteArray(1 shl 20)
+        assertAtLeast(8, stops("motionPhoto") { ImageKodec.motionPhoto(film, it) }, "motionPhoto")
+        assertAtLeast(8, stops("removeMotion") { ImageKodec.removeMotion(film, it) }, "removeMotion")
+    }
+
+    /** [ImageKodec.decodeReduced] turns the reduced image as [ImageKodec.decode] turns the full one (#235). */
+    @Test
+    fun aReducedDecodeAppliesTheOrientation() {
+        val turned = ImageKodec.encodeJpeg(
+            KiteBitmap(64, 32, IntArray(64 * 32) { argb(255, it % 64 * 4, it / 64 * 8, 0) }),
+            JpegEncodeOptions { quality = 95 },
+            ImageMetadata { exif = byteArrayOf(0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0) },
+        )
+        val plain = ImageKodec.decodeReduced(turned, 2)
+        val shown = ImageKodec.decodeReduced(turned, 2, applyOrientation = true)
+        assertEquals(listOf(32, 16, 16, 32), listOf(plain.width, plain.height, shown.width, shown.height))
+        assertContentEquals(plain.oriented(Orientation.Rotate90).argb, shown.argb)
+    }
+
+    @Test
     fun aStillThroughDecodeAnimationTakesTheCheck() {
         // The still path of decodeAnimation ran no check for a HEIF still or a format that cannot animate (#170).
         val jpeg = ImageKodec.encodeJpeg(picture)

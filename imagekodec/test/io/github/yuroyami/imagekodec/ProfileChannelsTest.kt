@@ -115,7 +115,7 @@ class ProfileChannelsTest {
         fun files(b: KiteBitmap16, m: ImageMetadata) = listOf(
             "TIFF" to ImageKodec.encodeTiff16(b, TiffEncodeOptions(), m),
             "TIFF pages" to ImageKodec.encodeTiff16(listOf(b, b), TiffEncodeOptions(), m),
-            "JP2" to ImageKodec.encodeJp2Wide(b, lossless, m),
+            "JP2" to ImageKodec.encodeJp2_16(b, lossless, m),
         )
         for (b in listOf(one, two)) {
             val wide = expanded(b)
@@ -134,7 +134,7 @@ class ProfileChannelsTest {
         }
         val colours = KiteBitmap16(5, 4, 3, ShortArray(60) { (it * 1571).toShort() })
         assertFailsWith<IllegalArgumentException> { ImageKodec.encodeTiff16(colours, TiffEncodeOptions(), ImageMetadata(icc = gray)) }
-        assertFailsWith<IllegalArgumentException> { ImageKodec.encodeJp2Wide(colours, lossless, ImageMetadata(icc = gray)) }
+        assertFailsWith<IllegalArgumentException> { ImageKodec.encodeJp2_16(colours, lossless, ImageMetadata(icc = gray)) }
         assertFailsWith<IllegalArgumentException> { ImageKodec.encodeTiff16(one, TiffEncodeOptions(photometric = TiffPhotometric.Gray), ImageMetadata(icc = rgb)) }
     }
 

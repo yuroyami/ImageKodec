@@ -36,8 +36,6 @@ internal object BmpEncoder {
     private const val BI_RLE8 = 1
     private const val BI_RLE4 = 2
 
-    fun encode(bitmap: KiteBitmap): ByteArray = encode(bitmap, BmpEncodeOptions())
-
     /** Throws IllegalArgumentException when the rows of a [width] by [height] file of [bits] bits a pixel pass 2 GB. */
     fun checkSize(width: Int, height: Int, bits: Int) {
         val stride = ((width.toLong() * bits + 31) / 32) * 4
@@ -46,16 +44,16 @@ internal object BmpEncoder {
         }
     }
 
-    fun encode(bitmap: KiteBitmap, options: BmpEncodeOptions): ByteArray {
+    private fun encode(bitmap: KiteBitmap, options: BmpEncodeOptions, cancel: (() -> Unit)?): ByteArray {
         val alpha = options.bitsPerPixel != 32 && bitmap.hasTransparency()
         val bits = options.bitsPerPixel ?: if (alpha) 32 else 24
         require(bits == 32 || !alpha) { "BMP: $bits bits a pixel cannot hold alpha, and the ${bitmap.width}x${bitmap.height} bitmap has some" }
         checkSize(bitmap.width, bitmap.height, bits)
         return when (bits) {
-            32 -> encode32(bitmap)
-            24 -> encode24(bitmap)
-            16 -> encode16(bitmap)
-            else -> encodePalette(bitmap, bits, options.rle)
+            32 -> encode32(bitmap, cancel)
+            24 -> encode24(bitmap, cancel)
+            16 -> encode16(bitmap, cancel)
+            else -> encodePalette(bitmap, bits, options.rle, cancel)
         }
     }
 
@@ -65,8 +63,8 @@ internal object BmpEncoder {
      * PROFILE_EMBEDDED with the perceptual intent (LCS_GM_IMAGES), and the profile follows the
      * pixels, where bV5ProfileData points. The pixels are those [encode] writes.
      */
-    fun encode(bitmap: KiteBitmap, options: BmpEncodeOptions, metadata: ImageMetadata): ByteArray {
-        val plain = encode(bitmap, options)
+    fun encode(bitmap: KiteBitmap, options: BmpEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray {
+        val plain = encode(bitmap, options, cancel)
         val icc = MetadataIo.describing(metadata, MetadataIo.RGB).icc ?: return plain
         val header = le32(plain, 14)
         val bodyStart = FILE_HEADER + header
@@ -90,7 +88,7 @@ internal object BmpEncoder {
     private fun le32(d: ByteArray, at: Int): Int = (d[at].toInt() and 0xFF) or ((d[at + 1].toInt() and 0xFF) shl 8) or
         ((d[at + 2].toInt() and 0xFF) shl 16) or ((d[at + 3].toInt() and 0xFF) shl 24)
 
-    private fun encode24(bitmap: KiteBitmap): ByteArray {
+    private fun encode24(bitmap: KiteBitmap, cancel: (() -> Unit)?): ByteArray {
         val w = bitmap.width
         val h = bitmap.height
         val rowStride = (w * 3 + 3) and 3.inv()
@@ -103,6 +101,7 @@ internal object BmpEncoder {
         writeInfoHeader(c, w, h, 24, BI_RGB, pixelBytes, 0)
 
         for (y in h - 1 downTo 0) {
+            if (y and 15 == 0) cancel?.invoke()
             var i = y * w
             var written = 0
             for (x in 0 until w) {
@@ -117,7 +116,7 @@ internal object BmpEncoder {
         return out
     }
 
-    private fun encode32(bitmap: KiteBitmap): ByteArray {
+    private fun encode32(bitmap: KiteBitmap, cancel: (() -> Unit)?): ByteArray {
         val w = bitmap.width
         val h = bitmap.height
         val pixelBytes = w * 4 * h     // 32-bit rows are always 4-byte aligned
@@ -144,6 +143,7 @@ internal object BmpEncoder {
         c.u32(0); c.u32(0); c.u32(0)   // gamma R/G/B
 
         for (y in h - 1 downTo 0) {
+            if (y and 15 == 0) cancel?.invoke()
             var i = y * w
             for (x in 0 until w) {
                 val p = bitmap.argb[i++]
@@ -161,7 +161,7 @@ internal object BmpEncoder {
      * then red, green and blue. Each channel is rounded to the nearest of its 32 levels, which the
      * decoder's `v * 255 / 31` scaling gives back exactly.
      */
-    private fun encode16(bitmap: KiteBitmap): ByteArray {
+    private fun encode16(bitmap: KiteBitmap, cancel: (() -> Unit)?): ByteArray {
         val w = bitmap.width
         val h = bitmap.height
         val rowStride = (w * 2 + 3) and 3.inv()
@@ -173,6 +173,7 @@ internal object BmpEncoder {
         writeInfoHeader(c, w, h, 16, BI_RGB, pixelBytes, 0)
         fun five(v: Int) = (v * 31 + 127) / 255
         for (y in h - 1 downTo 0) {
+            if (y and 15 == 0) cancel?.invoke()
             for (x in 0 until w) {
                 val p = bitmap.argb[y * w + x]
                 c.u16((five((p ushr 16) and 0xFF) shl 10) or (five((p ushr 8) and 0xFF) shl 5) or five(p and 0xFF))
@@ -182,7 +183,7 @@ internal object BmpEncoder {
         return out
     }
 
-    private fun encodePalette(bitmap: KiteBitmap, bits: Int, rle: Boolean): ByteArray {
+    private fun encodePalette(bitmap: KiteBitmap, bits: Int, rle: Boolean, cancel: (() -> Unit)?): ByteArray {
         val w = bitmap.width
         val h = bitmap.height
         val px = bitmap.argb
@@ -191,6 +192,7 @@ internal object BmpEncoder {
         val colours = ArrayList<Int>()
         val indices = IntArray(px.size)
         for (i in px.indices) {
+            if (i and 0x3FFF == 0) cancel?.invoke()
             val p = px[i]
             indices[i] = index.getOrPut(p) {
                 require(colours.size < limit) {
@@ -201,12 +203,13 @@ internal object BmpEncoder {
             }
         }
         val pixels = if (rle) {
-            if (bits == 8) rle8(indices, w, h) else rle4(indices, w, h)
+            if (bits == 8) rle8(indices, w, h, cancel) else rle4(indices, w, h, cancel)
         } else {
             val stride = ((w * bits + 31) / 32) * 4
             val data = ByteArray(stride * h)
             val perByte = 8 / bits
             for (y in 0 until h) {
+                if (y and 15 == 0) cancel?.invoke()
                 val base = (h - 1 - y) * stride
                 for (x in 0 until w) {
                     val at = base + x / perByte
@@ -236,10 +239,11 @@ internal object BmpEncoder {
      * 16-bit boundary), and one or two left over as runs of one. Each row ends with end of line
      * (0, 0), and the bitmap with end of bitmap (0, 1).
      */
-    private fun rle8(indices: IntArray, w: Int, h: Int): ByteArray {
+    private fun rle8(indices: IntArray, w: Int, h: Int, cancel: (() -> Unit)?): ByteArray {
         val out = ByteArrayBuilder(w * h / 2 + 16)
         fun put(v: Int) = out.append(v.toByte())
         for (y in h - 1 downTo 0) {
+            if (y and 15 == 0) cancel?.invoke()
             val row = y * w
             var x = 0
             var literal = 0
@@ -287,10 +291,11 @@ internal object BmpEncoder {
      * indices of neither kind go as an absolute run, two a byte, padded to a 16-bit boundary.
      * Rows end as in [rle8].
      */
-    private fun rle4(indices: IntArray, w: Int, h: Int): ByteArray {
+    private fun rle4(indices: IntArray, w: Int, h: Int, cancel: (() -> Unit)?): ByteArray {
         val out = ByteArrayBuilder(w * h / 4 + 16)
         fun put(v: Int) = out.append(v.toByte())
         for (y in h - 1 downTo 0) {
+            if (y and 15 == 0) cancel?.invoke()
             val row = y * w
             var x = 0
             var literal = 0

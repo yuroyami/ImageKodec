@@ -23,7 +23,7 @@ class AnimationFramesMemoryTest {
     @Test
     fun aFrameIsFreeOnceItIsHandedOut() {
         for ((name, data) in listOf(
-            "GIF" to ImageKodec.encodeGif(source, dither = false),
+            "GIF" to ImageKodec.encodeGif(source, GifEncodeOptions { dither = false }),
             "APNG" to ImageKodec.encodePng(source),
             "WebP" to ImageKodec.encodeWebp(source, WebpEncodeOptions(lossless = true)),
             "AVIF" to ImageKodec.encodeAvif(source, HeifEncodeOptions(lossless = true, effort = 1)),

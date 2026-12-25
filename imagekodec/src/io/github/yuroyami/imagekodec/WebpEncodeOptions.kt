@@ -13,6 +13,8 @@ import kotlin.jvm.JvmSynthetic
  * @property lossless write the lossless format instead of the lossy one.
  * @property quality 0 to 100, higher is better and larger, with the meaning of `cwebp -q`: the same
  *   number gives about the same quantizer as libwebp chooses.
+ *   The numbers of the formats mean different things: on photos, 50, 75 and 90 look about as good as
+ *   [ImageKodec.encodeJpeg] at 45, 60 and 80.
  * @property effort 1 (fast) to 3 (thorough). For a lossy file it stands for `cwebp -m 2`, `-m 4` and
  *   `-m 6`. Every effort chooses each macroblock's modes by distortion plus the bits they cost. 1 codes in full
  *   only the three 4x4 modes whose prediction alone looks best, in one pass. 2 codes every mode, and

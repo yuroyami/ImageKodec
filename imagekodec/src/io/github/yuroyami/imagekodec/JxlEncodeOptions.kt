@@ -15,6 +15,8 @@ import kotlin.jvm.JvmSynthetic
  * channel count; [quality] and [distance] are then ignored.
  *
  * @property quality 0 to 100, higher is better; used when [distance] is null.
+ *   The numbers of the formats mean different things: on photos, 50, 75 and 90 look about as good as
+ *   [ImageKodec.encodeJpeg] at 70, 80 and 90.
  * @property distance the loss, 0.1 to 25, or null to take it from [quality].
  * @property lossless code the image so that it decodes to exactly the input.
  * @property effort 1 (fast) to 3 (thorough). Lossless: 1 tries one predictor and a small tree,

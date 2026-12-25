@@ -247,7 +247,7 @@ class Jp2HtOracleTest {
         for (bits in 1..16) for (channels in 1..4) {
             val picture = picture(23 + bits, 19 + channels, channels, bits, seed = bits * 7 + channels)
             val options = Jp2EncodeOptions(lossless = true, bitsPerSample = bits, levels = 3, highThroughput = true)
-            val bytes = ImageKodec.encodeJp2Wide(picture, options)
+            val bytes = ImageKodec.encodeJp2_16(picture, options)
             val tag = "HT lossless $bits bits, $channels channels"
             val ours = kodec(bytes, bits)
             compare("$tag: source", source(picture, bits), ours, 0, 0.0)
@@ -264,7 +264,7 @@ class Jp2HtOracleTest {
             val picture = picture(71, 43, channels, bits, seed = bits)
             for (quality in listOf(40, 90)) {
                 val options = Jp2EncodeOptions(bitsPerSample = bits, quality = quality, highThroughput = true)
-                val bytes = ImageKodec.encodeJp2Wide(picture, options)
+                val bytes = ImageKodec.encodeJp2_16(picture, options)
                 val (worst, mean) = compare("HT lossy $bits bits, $channels channels, quality $quality", kodec(bytes, bits), openjpeg(bytes, false), 2, 0.45)
                 println("[#187] HT lossy $bits bits, $channels channels, quality $quality: worst=$worst mean=${"%.4f".format(mean)}")
             }

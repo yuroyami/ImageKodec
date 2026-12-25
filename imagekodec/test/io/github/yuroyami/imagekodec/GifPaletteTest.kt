@@ -42,7 +42,7 @@ class GifPaletteTest {
         }
         for ((name, bitmap) in listOf("dark" to dark, "gradient" to gradient, "sky" to sky, "noise" to noise)) {
             assertTrue(bitmap.argb.toSet().size > 256, name)
-            val gif = ImageKodec.encodeGif(bitmap, dither = false)
+            val gif = ImageKodec.encodeGif(bitmap, GifEncodeOptions { dither = false })
             val palette = paletteOf(gif)
             val back = ImageKodec.decode(gif)
             for (i in bitmap.argb.indices) {
@@ -53,12 +53,12 @@ class GifPaletteTest {
 
     @Test
     fun closeColoursStayApart() {
-        val back = ImageKodec.decode(ImageKodec.encodeGif(dark, dither = false))
+        val back = ImageKodec.decode(ImageKodec.encodeGif(dark, GifEncodeOptions { dither = false }))
         assertTrue(back.argb.toSet().size >= 200, "${back.argb.toSet().size} colours are left of ${dark.argb.toSet().size}")
         val same = dark.argb.indices.count { dark.argb[it] == back.argb[it] }
         assertTrue(same > dark.argb.size * 9 / 10, "$same of ${dark.argb.size} pixels are unchanged")
         for ((name, bitmap, least) in listOf(Triple("gradient", gradient, 48.0), Triple("sky", sky, 46.0))) {
-            val score = psnr(bitmap, ImageKodec.decode(ImageKodec.encodeGif(bitmap, dither = false)))
+            val score = psnr(bitmap, ImageKodec.decode(ImageKodec.encodeGif(bitmap, GifEncodeOptions { dither = false })))
             assertTrue(score > least, "$name: $score dB")
         }
     }
@@ -72,7 +72,7 @@ class GifPaletteTest {
         )
         assertEquals(expected.keys, PhotoScenes.all().map { it.name }.toSet())
         for (scene in PhotoScenes.all()) {
-            val gif = ImageKodec.encodeGif(scene.bitmap, dither = false)
+            val gif = ImageKodec.encodeGif(scene.bitmap, GifEncodeOptions { dither = false })
             assertEquals(expected[scene.name], crc32(gif, 13, 768), scene.name)
         }
     }
@@ -91,7 +91,7 @@ class GifPaletteTest {
         // 256 grays and the transparent index are one entry too many, so two grays share one.
         val ramp = picture(256, 4) { x, y -> if (x == 9 && y == 2) 0 else gray(x) }
         for (dither in listOf(false, true)) {
-            val back = ImageKodec.decode(ImageKodec.encodeGif(ramp, dither = dither))
+            val back = ImageKodec.decode(ImageKodec.encodeGif(ramp, GifEncodeOptions { this.dither = dither }))
             assertEquals(0, back[9, 2])
             assertTrue(back.argb.filter { it != 0 }.toSet().size >= 254, "dither $dither")
             assertTrue(ramp.argb.indices.count { back.argb[it] != ramp.argb[it] } <= 8, "dither $dither")

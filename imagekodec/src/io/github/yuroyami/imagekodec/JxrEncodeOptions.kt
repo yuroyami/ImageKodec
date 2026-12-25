@@ -20,6 +20,8 @@ public enum class JxrChroma {
  *
  * @property quality 0 to 100, higher is better, as `JxrEncApp -q` reads a value of [quality]
  *   divided by 100: it picks the quantizer of each band and channel. Ignored when [lossless].
+ *   The numbers of the formats mean different things: on photos, 50, 75 and 90 look about as good as
+ *   [ImageKodec.encodeJpeg] at 65, 85 and 97.
  * @property lossless code with a quantizer of 1, without overlap filtering: the file decodes to
  *   the input exactly, at every depth and channel count.
  * @property chroma 4:4:4 or 4:2:0 colour; lossless and 16-bit encodes always keep it full.
@@ -111,6 +113,11 @@ public class JxrEncodeOptions private constructor(builder: Builder) {
             it.frequencyOrder = frequencyOrder
         },
     )
+
+    override fun toString(): String =
+        "JxrEncodeOptions(quality=$quality, lossless=$lossless, chroma=$chroma, overlap=$overlap, chromaQuality=$chromaQuality, " +
+            "planarAlpha=$planarAlpha, alphaLossless=$alphaLossless, alphaQuality=$alphaQuality, tileSize=$tileSize, " +
+            "tileQualities=$tileQualities, frequencyOrder=$frequencyOrder)"
 
     /**
      * The values for [JxrEncodeOptions], which says what they mean. Each is at its default until it is set.

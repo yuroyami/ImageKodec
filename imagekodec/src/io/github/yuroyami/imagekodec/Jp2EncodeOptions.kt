@@ -36,6 +36,8 @@ public enum class Jp2Progression {
  *   `opj_compress -q` aims at the ratio it is given: 34 dB at 50, 41 dB at 75, 48 dB at 100. It
  *   truncates code-block passes after a rate and distortion sort (T.800 Annex J) until the
  *   estimated error reaches the target.
+ *   The numbers of the formats mean different things: on photos, 50, 75 and 90 look about as good as
+ *   [ImageKodec.encodeJpeg] at 20, 80 and 95. It depends much on the picture at 50 and 75.
  * @property lossless true for the reversible 5/3 wavelet and colour transform with nothing
  *   truncated: the decode returns every sample exactly. [quality] is then not used.
  * @property ratios the compression ratio of each quality layer, raw size over coded size, the first

@@ -135,10 +135,10 @@ internal object MotionPhoto {
         return best?.let { xmp.substring(it.valueStart, it.valueEnd).trim() }
     }
 
-    fun find(data: ByteArray): MotionPhotoInfo? {
+    fun find(data: ByteArray, cancel: (() -> Unit)?): MotionPhotoInfo? {
         if (AvifContainer.heifFormat(data) != null) return findHeif(data)
         if (data.size < 4 || (data[0].toInt() and 0xFF) != 0xFF || (data[1].toInt() and 0xFF) != 0xD8) return null
-        val end = jpegEnd(data) ?: return null
+        val end = jpegEnd(data, cancel) ?: return null
         val xmp = ImageKodec.readMetadata(data).xmp
         if (xmp != null) {
             val camera = camera(xmp)
@@ -157,7 +157,7 @@ internal object MotionPhoto {
         }
         // A Samsung file: the video follows the marker, in a trailer after the photo.
         val photoEnd = maxOf(end, UltraHdr.imagesEnd(data))
-        val marker = indexOf(data, SAMSUNG_MARKER, photoEnd)
+        val marker = indexOf(data, SAMSUNG_MARKER, photoEnd, cancel)
         if (marker < 0) return null
         val start = marker + SAMSUNG_MARKER.size
         val trailer = samsungIndexStart(data, photoEnd)
@@ -206,8 +206,8 @@ internal object MotionPhoto {
         return null
     }
 
-    fun remove(data: ByteArray): ByteArray {
-        val info = find(data) ?: return data.copyOf()
+    fun remove(data: ByteArray, cancel: (() -> Unit)?): ByteArray {
+        val info = find(data, cancel) ?: return data.copyOf()
         if (AvifContainer.heifFormat(data) != null) {
             val box = mpvd(data)!!
             // The XMP stays as it is, which Motion Photo 1.0 allows when no video follows, so no item moves.
@@ -218,9 +218,9 @@ internal object MotionPhoto {
         }
         return when (info.format) {
             // The images of the MPF segment, a gain map for one, belong to the photo and not to the trailer (#278).
-            MotionPhotoInfo.Format.SAMSUNG -> data.copyOfRange(0, maxOf(jpegEnd(data) ?: info.videoOffset, UltraHdr.imagesEnd(data)))
+            MotionPhotoInfo.Format.SAMSUNG -> data.copyOfRange(0, maxOf(jpegEnd(data, cancel) ?: info.videoOffset, UltraHdr.imagesEnd(data)))
             else -> {
-                val end = jpegEnd(data)!!
+                val end = jpegEnd(data, cancel)!!
                 val image = rewriteXmp(data.copyOfRange(0, end)) { xmp -> stillXmp(xmp) }
                 // The images after the first move with its new end, and so do their offsets in the MPF segment (#279).
                 UltraHdr.shiftMpf(data, end, image) + data.copyOfRange(end, info.videoOffset)
@@ -327,7 +327,7 @@ internal object MotionPhoto {
     }
 
     /** The offset just after the EOI marker of the JPEG at the start of [data], or null. */
-    private fun jpegEnd(data: ByteArray): Int? {
+    private fun jpegEnd(data: ByteArray, cancel: (() -> Unit)?): Int? {
         var at = 2
         while (at + 2 <= data.size) {
             if ((data[at].toInt() and 0xFF) != 0xFF) { at++; continue }   // a stray byte, as the decoder passes over
@@ -342,6 +342,7 @@ internal object MotionPhoto {
             if (marker == 0xDA) {
                 // The entropy-coded data runs to the next marker that is not a stuffed 0 or a restart.
                 while (at + 1 < data.size) {
+                    if (at and 0xFFFF == 0) cancel?.invoke()
                     if ((data[at].toInt() and 0xFF) == 0xFF) {
                         val next = data[at + 1].toInt() and 0xFF
                         if (next != 0 && next !in 0xD0..0xD7) break
@@ -362,8 +363,9 @@ internal object MotionPhoto {
         return if (start >= jpegEnd) start else -1
     }
 
-    private fun indexOf(data: ByteArray, needle: ByteArray, from: Int): Int {
+    private fun indexOf(data: ByteArray, needle: ByteArray, from: Int, cancel: (() -> Unit)?): Int {
         outer@ for (i in from..data.size - needle.size) {
+            if (i and 0xFFFF == 0) cancel?.invoke()
             for (j in needle.indices) if (data[i + j] != needle[j]) continue@outer
             return i
         }

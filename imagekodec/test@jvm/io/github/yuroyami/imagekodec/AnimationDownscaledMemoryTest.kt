@@ -29,7 +29,7 @@ class AnimationDownscaledMemoryTest {
     fun scalingWhileDecodingSavesTheFullFrames() {
         val fullFrames = frames.toLong() * side * side * 4
         for ((name, data) in listOf(
-            "GIF" to ImageKodec.encodeGif(source, dither = false),
+            "GIF" to ImageKodec.encodeGif(source, GifEncodeOptions { dither = false }),
             "APNG" to ImageKodec.encodePng(source),
             "WebP" to ImageKodec.encodeWebp(source, WebpEncodeOptions(lossless = true)),
         )) {

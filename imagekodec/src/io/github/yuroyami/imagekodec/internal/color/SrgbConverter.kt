@@ -88,7 +88,15 @@ internal class SrgbConverter private constructor(
         return (Encode.to8(l[0]) shl 16) or (Encode.to8(l[1]) shl 8) or Encode.to8(l[2])
     }
 
-    fun convert(bitmap: KiteBitmap): KiteBitmap {
+    /** Runs [step] for each pixel of [width] by [height], and [cancel] before every 16th row. */
+    private inline fun forEachPixel(width: Int, height: Int, noinline cancel: (() -> Unit)?, step: (Int) -> Unit) {
+        for (y in 0 until height) {
+            if (y and 15 == 0) cancel?.invoke()
+            for (i in y * width until (y + 1) * width) step(i)
+        }
+    }
+
+    fun convert(bitmap: KiteBitmap, cancel: (() -> Unit)? = null): KiteBitmap {
         require(channels != 4) { "a CMYK profile converts ink, not RGB" }
         val out = IntArray(bitmap.argb.size)
         if (toPcs == null) {
@@ -101,7 +109,7 @@ internal class SrgbConverter private constructor(
             } else {
                 ColorMath.multiply(toLinear, matrix!!)
             }
-            for (i in out.indices) {
+            forEachPixel(bitmap.width, bitmap.height, cancel) { i ->
                 val p = bitmap.argb[i]
                 val r = lin[0][(p ushr 16) and 0xFF]
                 val g = if (channels == 1) 0.0 else lin[1][(p ushr 8) and 0xFF]
@@ -121,7 +129,7 @@ internal class SrgbConverter private constructor(
                 }
                 packed(device)
             }
-            for (i in out.indices) {
+            forEachPixel(bitmap.width, bitmap.height, cancel) { i ->
                 val p = bitmap.argb[i]
                 out[i] = (p and 0xFF000000.toInt()) or cache.get(p and 0xFFFFFF)
             }
@@ -130,7 +138,7 @@ internal class SrgbConverter private constructor(
     }
 
     /** [ink] at 8 bits, converted to sRGB with its alpha, or opaque when it has none. */
-    fun convertInk(ink: Ink): KiteBitmap {
+    fun convertInk(ink: Ink, cancel: (() -> Unit)? = null): KiteBitmap {
         require(channels == 4) { "only a CMYK profile converts ink" }
         val samples = ink.ink!!
         val alpha = ink.alpha
@@ -139,23 +147,25 @@ internal class SrgbConverter private constructor(
             for (k in 0 until 4) device[k] = ((cmyk ushr (24 - 8 * k)) and 0xFF) / 255.0
             packed(device)
         }
-        return KiteBitmap(ink.width, ink.height, IntArray(ink.width * ink.height) { i ->
+        val out = IntArray(ink.width * ink.height)
+        forEachPixel(ink.width, ink.height, cancel) { i ->
             val key = ((samples[4 * i].toInt() and 0xFF) shl 24) or ((samples[4 * i + 1].toInt() and 0xFF) shl 16) or
                 ((samples[4 * i + 2].toInt() and 0xFF) shl 8) or (samples[4 * i + 3].toInt() and 0xFF)
             val a = if (alpha == null) 0xFF else alpha[i].toInt() and 0xFF
-            (a shl 24) or cache.get(key)
-        })
+            out[i] = (a shl 24) or cache.get(key)
+        }
+        return KiteBitmap(ink.width, ink.height, out)
     }
 
     /** [convertInk] at 16 bits: RGB, or RGBA when [ink] has alpha, at full precision. */
-    fun convertInk16(ink: Ink): KiteBitmap16 {
+    fun convertInk16(ink: Ink, cancel: (() -> Unit)? = null): KiteBitmap16 {
         require(channels == 4) { "only a CMYK profile converts ink" }
         val samples = ink.ink16!!
         val alpha = ink.alpha16
         val outChannels = if (alpha == null) 3 else 4
         val out = ShortArray(ink.width * ink.height * outChannels)
         val device = DoubleArray(4)
-        for (i in 0 until ink.width * ink.height) {
+        forEachPixel(ink.width, ink.height, cancel) { i ->
             for (k in 0 until 4) device[k] = (samples[4 * i + k].toInt() and 0xFFFF) / 65535.0
             val l = linear(device)
             val o = i * outChannels
@@ -169,7 +179,7 @@ internal class SrgbConverter private constructor(
      * [bitmap] converted at full precision, with alpha kept: RGB or RGBA, or, through a gray
      * profile, gray as it came, since sRGB's grays are neutral.
      */
-    fun convert16(bitmap: KiteBitmap16): KiteBitmap16 {
+    fun convert16(bitmap: KiteBitmap16, cancel: (() -> Unit)? = null): KiteBitmap16 {
         require(channels != 4) { "a CMYK profile converts ink, not RGB" }
         val n = bitmap.channels
         val alpha = bitmap.hasAlpha
@@ -177,7 +187,7 @@ internal class SrgbConverter private constructor(
         val outChannels = if (keepGray) n else if (alpha) 4 else 3
         val out = ShortArray(bitmap.width * bitmap.height * outChannels)
         val device = DoubleArray(channels)
-        for (i in 0 until bitmap.width * bitmap.height) {
+        forEachPixel(bitmap.width, bitmap.height, cancel) { i ->
             val s = i * n
             fun at(k: Int) = in16(bitmap.samples[s + k].toInt() and 0xFFFF)
             device[0] = at(0)

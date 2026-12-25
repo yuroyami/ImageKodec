@@ -94,7 +94,7 @@ class MetadataExifToolOracleTest {
             Triple("big.tif", MetadataEveryFormatTest().bigTiff(ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(), metadata), le = true), "big"),
             Triple("big-be.tif", MetadataEveryFormatTest().bigTiff(ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(), metadata), le = false), "big"),
             Triple("jxr", ImageKodec.encodeJxr(bitmap, JxrEncodeOptions(lossless = true), metadata), "jxr"),
-            Triple("gif", ImageKodec.encodeGif(bitmap, metadata), "none"),
+            Triple("gif", ImageKodec.encodeGif(bitmap, metadata = metadata), "none"),
             Triple("bmp", ImageKodec.encodeBmp(bitmap, BmpEncodeOptions(), metadata), "none"),
         )
         val report = StringBuilder()

@@ -19,6 +19,7 @@ import coil3.PlatformContext
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
+import io.github.yuroyami.imagekodec.GifEncodeOptions
 import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
@@ -39,7 +40,7 @@ class PlainAsyncImageDrawTest {
             if (i / 16 < 8) (if (right) 0xFF00FF00 else 0xFFFF0000).toInt() else (if (right) 0xFFFFFFFF else 0xFF0000FF).toInt()
         })
         val black = KiteBitmap(16, 16, IntArray(256) { 0xFF000000.toInt() })
-        ImageKodec.encodeGif(KiteAnimation(16, 16, listOf(KiteFrame(quarters, 100, 10), KiteFrame(black, 100, 10)), 0), dither = false)
+        ImageKodec.encodeGif(KiteAnimation(16, 16, listOf(KiteFrame(quarters, 100, 10), KiteFrame(black, 100, 10)), 0), GifEncodeOptions { dither = false })
     }
 
     private fun drawn(decoded: Boolean, modifier: Modifier): PixelMap {

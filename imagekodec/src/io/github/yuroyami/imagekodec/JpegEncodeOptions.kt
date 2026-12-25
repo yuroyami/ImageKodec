@@ -48,6 +48,8 @@ public enum class JpegGrayscale {
  *
  * @property quality 0 to 100, higher is better, as each [encoder] maps it to its tables. 0 writes
  *   what 1 writes, as libjpeg reads 0. A lossless file ignores it.
+ *   On photos, 50, 75 and 90 of [JpegEncoderKind.Jpegli] look about as good as 60, 75 and 88 of
+ *   [JpegEncoderKind.Fast].
  * @property subsampling the chroma sampling of a three-component DCT file. A lossless file takes
  *   [JpegSubsampling.Auto] or [JpegSubsampling.S444] only, and [JpegEncoderKind.Jpegli]
  *   [JpegSubsampling.Auto] or [JpegSubsampling.S420] only, its matrices being tuned for 4:2:0.

@@ -126,23 +126,28 @@ internal object JpegEncoder {
     fun encode(
         bitmap: KiteBitmap,
         quality: Int,
-        metadata: ImageMetadata? = null,
-        kind: JpegEncoderKind = JpegEncoderKind.Fast,
-    ): ByteArray = when {
+        metadata: ImageMetadata?,
+        kind: JpegEncoderKind,
+        check: (() -> Unit)?,
+    ): ByteArray {
+        requireQuality(quality)
         // A gray profile describes one component, so a gray picture keeps its colours only as one (#283).
-        MetadataIo.hasProfile(metadata, MetadataIo.GRAY) && Source.of(bitmap).allGray() -> {
-            require(quality in 1..100) { "JPEG quality must be 1..100, was $quality" }
-            encode(bitmap, JpegEncodeOptions { this.quality = quality; encoder = kind }, metadata!!, null)
+        if (MetadataIo.hasProfile(metadata, MetadataIo.GRAY) && Source.of(bitmap).allGray()) {
+            return encode(bitmap, JpegEncodeOptions { this.quality = quality; encoder = kind }, metadata!!, check)
         }
-        metadata != null && !metadata.isEmpty -> UltraHdr.encode(bitmap, quality, metadata, kind)
-        else -> encodeWith(bitmap, quality, null, kind)
+        return cancellable(check) { cancel ->
+            if (metadata != null && !metadata.isEmpty) UltraHdr.encode(bitmap, quality, metadata, kind, cancel)
+            else encodeWith(bitmap, quality, null, kind, cancel)
+        }
     }
 
     /** [bitmap] in three components by [kind], with the raw APPn [segments] after the header that kind writes. */
-    fun encodeWith(bitmap: KiteBitmap, quality: Int, segments: ByteArray?, kind: JpegEncoderKind): ByteArray = when (kind) {
-        JpegEncoderKind.Fast -> encode(bitmap, quality, segments, gray = false)
-        JpegEncoderKind.Jpegli -> JpegliEncoder.encode(bitmap, quality, segments)
+    fun encodeWith(bitmap: KiteBitmap, quality: Int, segments: ByteArray?, kind: JpegEncoderKind, cancel: (() -> Unit)?): ByteArray = when (kind) {
+        JpegEncoderKind.Fast -> encode(bitmap, quality, segments, gray = false, cancel)
+        JpegEncoderKind.Jpegli -> JpegliEncoder.encode(bitmap, quality, segments, cancel)
     }
+
+    internal fun requireQuality(quality: Int) = require(quality in 0..100) { "JPEG quality must be 0..100, was $quality" }
 
     /** Where the segments go in a file [kind] writes: after the JFIF header, or right after SOI where it writes none. */
     fun headerEnd(kind: JpegEncoderKind): Int = when (kind) {
@@ -154,11 +159,11 @@ internal object JpegEncoder {
      * [bitmap] as a baseline JPEG with the raw APPn [segments] after the JFIF header. A [gray]
      * encode writes one component, the luma, as a single-channel gain map is stored (#130).
      */
-    fun encode(bitmap: KiteBitmap, quality: Int, segments: ByteArray?, gray: Boolean): ByteArray {
-        require(quality in 1..100) { "JPEG quality must be 1..100, was $quality" }
+    fun encode(bitmap: KiteBitmap, quality: Int, segments: ByteArray?, gray: Boolean, cancel: (() -> Unit)? = null): ByteArray {
+        requireQuality(quality)
         checkSides(bitmap.width, bitmap.height)
-        val frame = dctFrame(Source.of(bitmap), quality, if (quality <= 90) SUB_420 else SUB_444, gray, 8, null)
-        return JpegWriter.writeDct(frame, JpegHeaderPlan(true, -1, segments), JpegCodingPlan(false, false, false, 0), null)
+        val frame = dctFrame(Source.of(bitmap), quality.coerceAtLeast(1), if (quality <= 90) SUB_420 else SUB_444, gray, 8, cancel)
+        return JpegWriter.writeDct(frame, JpegHeaderPlan(true, -1, segments), JpegCodingPlan(false, false, false, 0), cancel)
     }
 
     internal fun checkSides(width: Int, height: Int) {

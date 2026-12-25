@@ -2,6 +2,7 @@ package io.github.yuroyami.imagekodec.codec
 
 import io.github.yuroyami.archivekodec.codec.lzw.Lzw
 import io.github.yuroyami.archivekodec.codec.lzw.LzwOptions
+import io.github.yuroyami.imagekodec.GifEncodeOptions
 import io.github.yuroyami.imagekodec.ImageMetadata
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
@@ -43,13 +44,13 @@ internal object GifEncoder {
     private const val MAX_SIDE = 65535                // width and height are 16-bit fields
     private const val TRANSPARENT_CUTOFF = 128       // alpha < this becomes the transparent index
 
-    fun encode(bitmap: KiteBitmap, dither: Boolean = true, metadata: ImageMetadata = ImageMetadata()): ByteArray =
-        write(listOf(bitmap), intArrayOf(0), loopCount = 1, animated = false, dither = dither, metadata = metadata)
+    fun encode(bitmap: KiteBitmap, options: GifEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray =
+        write(listOf(bitmap), intArrayOf(0), loopCount = 1, animated = false, options, metadata, cancel)
 
-    fun encode(animation: KiteAnimation, dither: Boolean = true, metadata: ImageMetadata = ImageMetadata()): ByteArray {
+    fun encode(animation: KiteAnimation, options: GifEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray {
         val frames = animation.frames.map { it.bitmap }
         val delays = delaysCs(animation.frames)
-        return write(frames, delays, animation.loopCount, animated = frames.size > 1, dither = dither, metadata = metadata)
+        return write(frames, delays, animation.loopCount, animated = frames.size > 1, options, metadata, cancel)
     }
 
     /**
@@ -87,8 +88,9 @@ internal object GifEncoder {
         delaysCs: IntArray,
         loopCount: Long,
         animated: Boolean,
-        dither: Boolean,
+        options: GifEncodeOptions,
         metadata: ImageMetadata,
+        cancel: (() -> Unit)?,
     ): ByteArray {
         require(loopCount in 0L..65_536L) { "GIF total play count must be in 0..65536" }
         val width = frames[0].width
@@ -97,7 +99,7 @@ internal object GifEncoder {
             "GIF stores each side in 16 bits, so ${width}x$height is larger than $MAX_SIDE"
         }
 
-        val quant = quantise(frames)
+        val quant = quantise(frames, cancel)
         val out = ByteArrayBuilder(width * height / 2 + 1024)
 
         // --- header + logical screen descriptor ---------------------------------
@@ -157,13 +159,13 @@ internal object GifEncoder {
             val cleared = following?.let { boxOf(width, height) { i -> flat(argb[i]) != 0 && flat(it[i]) == 0 } }
             if (cleared != null) box = box.with(cleared)
 
-            var indices = map(frame, shown, box, quant, dither)
+            var indices = map(frame, shown, box, quant, options.dither, cancel)
             var data = Lzw.encode(indices, LzwOptions.gif(minCodeSize))
             // A reader may refuse a file that is small for its pixels, as a guard against bombs, and
             // GifDecoder does. A frame of the whole canvas, as good as empty, always pays for itself.
             if (width.toLong() * height * (index + 1) > maxOf(Budget.MIN_PIXELS, (out.size.toLong() + data.size) * Budget.EXPANSION)) {
                 box = canvas
-                indices = map(frame, shown, box, quant, dither)
+                indices = map(frame, shown, box, quant, options.dither, cancel)
                 data = Lzw.encode(indices, LzwOptions.gif(minCodeSize))
             }
 
@@ -262,12 +264,16 @@ internal object GifEncoder {
         val nearest = NearestEntry(palette)
     }
 
-    private fun quantise(frames: List<KiteBitmap>): Quantised {
+    private fun quantise(frames: List<KiteBitmap>, cancel: (() -> Unit)?): Quantised {
         var needsTransparent = false
         val histogram = ColourCounts()
         for (frame in frames) {
-            for (p in frame.argb) {
-                if ((p ushr 24) < TRANSPARENT_CUTOFF) needsTransparent = true else histogram.add(p and 0x00FFFFFF)
+            for (y in 0 until frame.height) {
+                if (y and 15 == 0) cancel?.invoke()
+                for (i in y * frame.width until (y + 1) * frame.width) {
+                    val p = frame.argb[i]
+                    if ((p ushr 24) < TRANSPARENT_CUTOFF) needsTransparent = true else histogram.add(p and 0x00FFFFFF)
+                }
             }
         }
         // An all-transparent image still needs one colour so the table is legal.
@@ -284,7 +290,7 @@ internal object GifEncoder {
             // Sorted so the same input always produces the same file.
             histogram.colours.copyOf(histogram.size).apply { sort() }
         } else {
-            medianCut(histogram.colours, histogram.counts, histogram.size, budget)
+            medianCut(histogram.colours, histogram.counts, histogram.size, budget, cancel)
         }
 
         val transparentIndex = if (reserve) palette.size else -1
@@ -360,7 +366,7 @@ internal object GifEncoder {
      * range is split at the median of that channel until the budget is met or no box can be split
      * further. Each surviving box contributes its pixel-count-weighted mean colour.
      */
-    private fun medianCut(colors: IntArray, counts: IntArray, size: Int, budget: Int): IntArray {
+    private fun medianCut(colors: IntArray, counts: IntArray, size: Int, budget: Int, cancel: (() -> Unit)?): IntArray {
         class Box(var from: Int, var to: Int) {          // [from, to)
             var rMin = 0; var rMax = 0
             var gMin = 0; var gMax = 0
@@ -397,6 +403,7 @@ internal object GifEncoder {
         boxes.add(Box(0, size).also { it.measure() })
 
         while (boxes.size < budget) {
+            cancel?.invoke()
             // Split the box that is both splittable and widest; ties go to the one
             // holding more pixels, which keeps the choice deterministic.
             var best: Box? = null
@@ -488,7 +495,9 @@ internal object GifEncoder {
      * The indices of [box] of [frame]. A pixel that is clear, or that [shown] has already, gets the
      * transparent index. Dithering passes such a pixel by: it keeps the error it was drawn with.
      */
-    private fun map(frame: KiteBitmap, shown: IntArray?, box: Box, quant: Quantised, dither: Boolean): ByteArray {
+    private fun map(
+        frame: KiteBitmap, shown: IntArray?, box: Box, quant: Quantised, dither: Boolean, cancel: (() -> Unit)?,
+    ): ByteArray {
         val w = box.width
         val h = box.height
         val out = ByteArray(w * h)
@@ -502,10 +511,13 @@ internal object GifEncoder {
         val nearest = quant.nearest
         // An exact table has no error to spread, and each colour finds itself in it.
         if (!dither || quant.exact) {
-            for (y in 0 until h) for (x in 0 until w) {
-                val i = (box.y + y) * frame.width + box.x + x
-                val p = argb[i]
-                out[y * w + x] = if (isHole(i)) transparent.toByte() else nearest.of((p ushr 16) and 0xFF, (p ushr 8) and 0xFF, p and 0xFF).toByte()
+            for (y in 0 until h) {
+                if (y and 15 == 0) cancel?.invoke()
+                for (x in 0 until w) {
+                    val i = (box.y + y) * frame.width + box.x + x
+                    val p = argb[i]
+                    out[y * w + x] = if (isHole(i)) transparent.toByte() else nearest.of((p ushr 16) and 0xFF, (p ushr 8) and 0xFF, p and 0xFF).toByte()
+                }
             }
             return out
         }
@@ -514,6 +526,7 @@ internal object GifEncoder {
         var curr = IntArray(w * 3)
         var next = IntArray(w * 3)
         for (y in 0 until h) {
+            if (y and 15 == 0) cancel?.invoke()
             next.fill(0)
             for (x in 0 until w) {
                 val i = (box.y + y) * frame.width + box.x + x

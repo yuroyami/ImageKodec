@@ -228,7 +228,7 @@ class Jp2EncodeOracleTest {
         for (bits in 1..16) for (channels in 1..4) {
             val picture = picture(23 + bits, 19 + channels, channels, bits, seed = bits * 7 + channels)
             val options = Jp2EncodeOptions(lossless = true, bitsPerSample = bits, levels = 3)
-            val bytes = ImageKodec.encodeJp2Wide(picture, options)
+            val bytes = ImageKodec.encodeJp2_16(picture, options)
             val tag = "lossless $bits bits, $channels channels"
             val ours = kodec(bytes, bits)
             compare("$tag: source", source(picture, bits), ours, 0, 0.0)
@@ -247,7 +247,7 @@ class Jp2EncodeOracleTest {
         for (bits in listOf(10, 12, 16)) for (channels in listOf(1, 3)) {
             val picture = picture(71, 43, channels, bits, seed = bits)
             for (options in listOf(Jp2EncodeOptions(bitsPerSample = bits), Jp2EncodeOptions(bitsPerSample = bits, ratios = listOf(30.0, 8.0)))) {
-                val bytes = ImageKodec.encodeJp2Wide(picture, options)
+                val bytes = ImageKodec.encodeJp2_16(picture, options)
                 val ours = kodec(bytes, bits)
                 // OpenJPEG's floating point and the decoder's fixed point round a deep sample apart a
                 // little more often than an 8-bit one.

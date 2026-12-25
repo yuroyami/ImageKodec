@@ -115,7 +115,7 @@ class GifBmpInteropTest {
         val src = KiteBitmap(w, h, IntArray(w * h) { i ->
             argb(0xFF, (i % w) * 4, (i / w) * 5, ((i % w) + (i / w)) * 2)
         })
-        val img = assertNotNull(ImageIO.read(ByteArrayInputStream(ImageKodec.encodeGif(src, dither = false))))
+        val img = assertNotNull(ImageIO.read(ByteArrayInputStream(ImageKodec.encodeGif(src, GifEncodeOptions { dither = false }))))
         var total = 0L
         for (y in 0 until h) for (x in 0 until w) {
             for (shift in intArrayOf(16, 8, 0)) {

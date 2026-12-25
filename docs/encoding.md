@@ -14,7 +14,7 @@ ImageKodec.encodeJpeg(bitmap, quality = 85)     // baseline; 4:2:0 at quality <=
 ImageKodec.encodeJpeg(bitmap, 85, JpegEncoderKind.Jpegli) // smaller files at the same score, slower
 ImageKodec.encodeJpeg(bitmap, JpegEncodeOptions { quality = 85; progressive = true }) // see "JPEG options"
 ImageKodec.encodeJpeg16(bitmap16, JpegEncodeOptions { lossless = true; precision = 16 }) // every bit back
-ImageKodec.encodeGif(bitmap, dither = true)     // median cut + Floyd-Steinberg, or exact under 256 colors
+ImageKodec.encodeGif(bitmap)                    // median cut + Floyd-Steinberg, or exact under 256 colors
 ImageKodec.encodeGif(anim)                      // animated, delays and loop count kept, only changes stored
 ImageKodec.encodePng(anim)                      // APNG: lossless frames, alpha, delays and loop count
 ImageKodec.encodeBmp(bitmap)                    // 24-bit BI_RGB, or 32-bit V4 BITFIELDS with alpha
@@ -56,6 +56,38 @@ let options = try JpegEncodeOptions { $0.quality = 80 }
 
 Set its values there, and do not read them: a read, `$0.quality += 5` included, compiles, and then stops the
 app. Keep the value in a variable of your own.
+
+## Quality from one format to the next
+
+Every `quality` goes from 0, the smallest file, to 100. The same number is not the same picture in two
+formats. This table gives the `encodeJpeg` quality that has the same SSIMULACRA 2 score
+([Measuring quality](quality.md)), as the median over the six photo-like scenes of the tests:
+
+| Format | Its quality | The JPEG quality |
+|---|---|---|
+| JPEG with Jpegli | 50, 75, 90 | 59, 75, 88 |
+| WebP | 50, 75, 90 | 43, 61, 81 |
+| JPEG XL | 50, 75, 90 | 68, 80, 91 |
+| JPEG XR | 50, 75, 90 | 65, 86, 97 |
+| JPEG 2000 | 50, 75, 90 | 20, 81, 95 |
+| AVIF | 30, 50, 80 | 25, 46, 79 |
+| HEIC | 30, 50, 80 | 43, 80, 98 |
+
+JPEG 2000 varies most from scene to scene: its 50 is a JPEG quality of 12 to 71. To aim at a score instead
+of a number, encode, score the result with `ImageKodec.ssimulacra2`, and change the quality.
+
+## Stop an encode
+
+Every encoder takes a `cancellationCheck` as its last argument. It runs before the work starts and then every
+few rows or blocks. An exception that it throws stops the encode and reaches the caller:
+
+```kotlin
+ImageKodec.encodeAvif(bitmap, quality = 50, cancellationCheck = { ensureActive() })
+```
+
+The decoders, `convertToSrgb`, `repackJpeg`, `ssimulacra2`, `motionPhoto` and `removeMotion` take one too.
+A Swift closure cannot throw a Kotlin exception, so in Swift pass a `CancellationSignal`
+([From Swift](swift-and-java.md#stop-a-call-from-swift)).
 
 ## JPEG options
 
@@ -550,7 +582,7 @@ dav1d decodes every frame to the encoder's own reconstruction (`AvifSequenceOrac
 
 `encodeJp2` writes JPEG 2000 Part 1 (ITU-T T.800), in a JP2 file or as a bare codestream, the form a
 PDF embeds (#180). `encodeJp2(bitmap, quality)` is lossy; `Jp2EncodeOptions` takes every other choice,
-and `encodeJp2Wide` takes a `KiteBitmap16`:
+and `encodeJp2_16` takes a `KiteBitmap16`:
 
 ```kotlin
 ImageKodec.encodeJp2(bitmap, 75)                                             // about 41 dB PSNR
@@ -558,7 +590,7 @@ ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions { lossless = true })           // 
 ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions { ratios = listOf(40.0, 20.0, 10.0) }) // three layers
 ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions { codestreamOnly = true })     // J2K, for a PDF
 ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions { highThroughput = true })     // HTJ2K, in a JPH file
-ImageKodec.encodeJp2Wide(bitmap16, Jp2EncodeOptions { lossless = true; bitsPerSample = 12 })
+ImageKodec.encodeJp2_16(bitmap16, Jp2EncodeOptions { lossless = true; bitsPerSample = 12 })
 ```
 
 - Lossy files use the 9/7 wavelet and the ICT, with expounded step sizes a band. The rate control

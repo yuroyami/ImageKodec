@@ -28,7 +28,15 @@ internal object JpegRepack {
         lateinit var coefficients: ShortArray
     }
 
-    private class Frame(val progressive: Boolean, val precision: Int, val width: Int, val height: Int, val components: List<Component>) {
+    private class Frame(
+        val progressive: Boolean,
+        val precision: Int,
+        val width: Int,
+        val height: Int,
+        val components: List<Component>,
+        /** Runs before each row of blocks or MCUs that a scan reads or writes. */
+        val cancel: (() -> Unit)?,
+    ) {
         val hMax = components.maxOf { it.h }
         val vMax = components.maxOf { it.v }
         val mcusWide = (width + 8 * hMax - 1) / (8 * hMax)
@@ -49,14 +57,14 @@ internal object JpegRepack {
 
     private class Unsupported : Exception()
 
-    fun repack(data: ByteArray, progressive: Boolean): ByteArray {
-        val out = rewrite(data, progressive)
+    fun repack(data: ByteArray, progressive: Boolean, cancel: (() -> Unit)?): ByteArray {
+        val out = rewrite(data, progressive, cancel)
         return if (out != null && out.size < data.size) out else data
     }
 
     /** The rewritten file, whatever its size, or null for a file this cannot read. */
-    fun rewrite(data: ByteArray, progressive: Boolean): ByteArray? = try {
-        rewriteChecked(data, progressive)
+    fun rewrite(data: ByteArray, progressive: Boolean, cancel: (() -> Unit)? = null): ByteArray? = try {
+        rewriteChecked(data, progressive, cancel)
     } catch (_: IndexOutOfBoundsException) {
         null
     } catch (_: IllegalStateException) {
@@ -67,15 +75,15 @@ internal object JpegRepack {
      * [rewrite] with a fault left to escape, for the fuzz test (#295): on WebAssembly an index out
      * of bounds is a trap, which no catch turns into an answer.
      */
-    internal fun rewriteChecked(data: ByteArray, progressive: Boolean): ByteArray? = try {
-        repackOrNull(data, progressive)
+    internal fun rewriteChecked(data: ByteArray, progressive: Boolean, cancel: (() -> Unit)? = null): ByteArray? = try {
+        repackOrNull(data, progressive, cancel)
     } catch (_: Unsupported) {
         null
     }
 
     private fun u16(d: ByteArray, at: Int): Int = ((d[at].toInt() and 0xFF) shl 8) or (d[at + 1].toInt() and 0xFF)
 
-    private fun repackOrNull(data: ByteArray, progressive: Boolean): ByteArray? {
+    private fun repackOrNull(data: ByteArray, progressive: Boolean, cancel: (() -> Unit)?): ByteArray? {
         if (data.size < 4 || u16(data, 0) != 0xFFD8) return null
         val kept = ArrayList<IntArray>() // start and end of each segment that stays, in order
         var frameSegment = -1
@@ -101,7 +109,7 @@ internal object JpegRepack {
             when (marker) {
                 0xC0, 0xC1, 0xC2 -> {
                     if (frame != null) throw Unsupported()
-                    frame = readFrame(data, body, next, marker == 0xC2)
+                    frame = readFrame(data, body, next, marker == 0xC2, cancel)
                     frameSegment = kept.size
                     kept += intArrayOf(at, next)
                 }
@@ -152,7 +160,7 @@ internal object JpegRepack {
         return UltraHdr.shiftMpf(data, end, primary) + data.copyOfRange(end, data.size)
     }
 
-    private fun readFrame(d: ByteArray, at: Int, end: Int, progressive: Boolean): Frame {
+    private fun readFrame(d: ByteArray, at: Int, end: Int, progressive: Boolean, cancel: (() -> Unit)?): Frame {
         if (end - at < 6) throw Unsupported()
         val precision = d[at].toInt() and 0xFF
         if (precision != 8 && precision != 12) throw Unsupported()
@@ -170,7 +178,7 @@ internal object JpegRepack {
             if (tq > 3) throw Unsupported()
             Component(d[c].toInt() and 0xFF, h, v, tq)
         }
-        val frame = Frame(progressive, precision, width, height, components)
+        val frame = Frame(progressive, precision, width, height, components, cancel)
         for (c in components) {
             c.blocksWide = frame.mcusWide * c.h
             c.blocksHigh = frame.mcusHigh * c.v
@@ -441,15 +449,21 @@ internal object JpegRepack {
 
         if (count == 1) {
             val c = comps[0]
-            for (by in 0 until c.scanHigh) for (bx in 0 until c.scanWide) {
-                unit()
-                block(0, c, (by * c.blocksWide + bx) * 64)
+            for (by in 0 until c.scanHigh) {
+                f.cancel?.invoke()
+                for (bx in 0 until c.scanWide) {
+                    unit()
+                    block(0, c, (by * c.blocksWide + bx) * 64)
+                }
             }
         } else {
-            for (my in 0 until f.mcusHigh) for (mx in 0 until f.mcusWide) {
-                unit()
-                for ((i, c) in comps.withIndex()) for (y in 0 until c.v) for (x in 0 until c.h) {
-                    block(i, c, ((my * c.v + y) * c.blocksWide + mx * c.h + x) * 64)
+            for (my in 0 until f.mcusHigh) {
+                f.cancel?.invoke()
+                for (mx in 0 until f.mcusWide) {
+                    unit()
+                    for ((i, c) in comps.withIndex()) for (y in 0 until c.v) for (x in 0 until c.h) {
+                        block(i, c, ((my * c.v + y) * c.blocksWide + mx * c.h + x) * 64)
+                    }
                 }
             }
         }
@@ -600,11 +614,17 @@ internal object JpegRepack {
     private fun forEachBlock(f: Frame, comps: List<Component>, action: (Int, Component, Int) -> Unit) {
         if (comps.size == 1) {
             val c = comps[0]
-            for (by in 0 until c.scanHigh) for (bx in 0 until c.scanWide) action(0, c, (by * c.blocksWide + bx) * 64)
+            for (by in 0 until c.scanHigh) {
+                f.cancel?.invoke()
+                for (bx in 0 until c.scanWide) action(0, c, (by * c.blocksWide + bx) * 64)
+            }
         } else {
-            for (my in 0 until f.mcusHigh) for (mx in 0 until f.mcusWide) {
-                for ((i, c) in comps.withIndex()) for (y in 0 until c.v) for (x in 0 until c.h) {
-                    action(i, c, ((my * c.v + y) * c.blocksWide + mx * c.h + x) * 64)
+            for (my in 0 until f.mcusHigh) {
+                f.cancel?.invoke()
+                for (mx in 0 until f.mcusWide) {
+                    for ((i, c) in comps.withIndex()) for (y in 0 until c.v) for (x in 0 until c.h) {
+                        action(i, c, ((my * c.v + y) * c.blocksWide + mx * c.h + x) * 64)
+                    }
                 }
             }
         }

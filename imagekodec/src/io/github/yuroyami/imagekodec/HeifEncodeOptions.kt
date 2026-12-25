@@ -32,6 +32,8 @@ public enum class HeifChroma {
  *   gives about the SSIMULACRA 2 score of libheif's `heif-enc -q` at the same number. The AV1 encoder codes at
  *   a base_q_idx of 240 at 0, 117 at 50, 43 at 80 and 1 from 97 on, straight between, so that 50 and 80 give
  *   about the SSIMULACRA 2 score of libavif's `avifenc -q 50` and `-q 80`.
+ *   The numbers of the formats mean different things: on photos, 30, 50 and 80 look about as good as
+ *   [ImageKodec.encodeJpeg] at 25, 45 and 80 in an AVIF, and at 45, 80 and 98 in a HEIC.
  * @property lossless codes the picture so that it decodes to exactly the input: RGB through the identity
  *   matrix of ITU-T H.273 in 4:4:4, or gray in 4:0:0, with [quality] and [chroma] ignored. A 16-bit
  *   input keeps exactly the samples a picture of [bitDepth] bits can give back through

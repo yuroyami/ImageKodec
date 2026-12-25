@@ -24,7 +24,7 @@ class AnimationFramesTest {
 
     private val files: Map<String, ByteArray> by lazy {
         mapOf(
-            "GIF" to ImageKodec.encodeGif(source, dither = false),
+            "GIF" to ImageKodec.encodeGif(source, GifEncodeOptions { dither = false }),
             "APNG" to ImageKodec.encodePng(source),
             "turned APNG" to ImageKodec.encodePng(source, PngEncodeOptions(), ImageMetadata(exif = MetadataFixtures.exif(6))),
             "WebP" to ImageKodec.encodeWebp(source, WebpEncodeOptions(lossless = true)),

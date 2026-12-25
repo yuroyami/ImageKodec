@@ -197,13 +197,13 @@ class MetadataEveryFormatTest {
     @Test
     fun gif_keeps_xmp_and_icc_and_its_pixels() {
         val plain = ImageKodec.encodeGif(bitmap)
-        val gif = ImageKodec.encodeGif(bitmap, metadata)
+        val gif = ImageKodec.encodeGif(bitmap, metadata = metadata)
         assertKept("GIF", gif, exif = false)
         assertNull(ImageKodec.readMetadata(gif).exif)
         assertContentEquals(ImageKodec.decode(plain).argb, ImageKodec.decode(gif).argb)
-        assertContentEquals(plain, ImageKodec.encodeGif(bitmap, ImageMetadata()), "no metadata, the same bytes")
+        assertContentEquals(plain, ImageKodec.encodeGif(bitmap, metadata = ImageMetadata()), "no metadata, the same bytes")
         val animation = KiteAnimation(9, 5, listOf(KiteFrame(bitmap, 100, 10), KiteFrame(bitmap.flippedHorizontal(), 100, 10)), loopCount = 0)
-        val animated = ImageKodec.encodeGif(animation, metadata)
+        val animated = ImageKodec.encodeGif(animation, metadata = metadata)
         assertKept("animated GIF", animated, exif = false)
         assertEquals(2, ImageKodec.decodeAnimation(animated).frames.size)
     }
@@ -298,7 +298,7 @@ class MetadataEveryFormatTest {
             bigTiff(ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(), metadata), le = false),
             ImageKodec.encodeJxr(bitmap, JxrEncodeOptions(lossless = true), metadata),
             ImageKodec.encodeJxl(bitmap, JxlEncodeOptions(lossless = true), metadata),
-            ImageKodec.encodeGif(bitmap, metadata),
+            ImageKodec.encodeGif(bitmap, metadata = metadata),
             ImageKodec.encodeBmp(bitmap, BmpEncodeOptions(), metadata),
         )
         for (file in files) {
@@ -316,7 +316,7 @@ class MetadataEveryFormatTest {
         fun crc(b: ByteArray) = Crc32().also { it.update(b) }.value()
         val got = listOf(
             crc(ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(), metadata)),
-            crc(ImageKodec.encodeGif(bitmap, metadata)),
+            crc(ImageKodec.encodeGif(bitmap, metadata = metadata)),
             crc(ImageKodec.encodeBmp(bitmap, BmpEncodeOptions(), metadata)),
             crc(assertNotNull(ImageKodec.readMetadata(ImageKodec.encodeTiff(bitmap, TiffEncodeOptions(), metadata)).exif)),
             crc(assertNotNull(ImageKodec.readMetadata(ImageKodec.encodeJxr(bitmap, JxrEncodeOptions(lossless = true), metadata)).exif)),

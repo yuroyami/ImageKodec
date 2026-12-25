@@ -123,7 +123,7 @@ class Jp2HtTest {
     fun losslessHtHoldsEveryDepthOfAWideBitmap() {
         for (bits in listOf(1, 5, 10, 12, 16)) for (channels in 1..4) {
             val picture = picture(19, 13, channels, bits, seed = bits + channels)
-            val bytes = ImageKodec.encodeJp2Wide(picture, Jp2EncodeOptions(lossless = true, bitsPerSample = bits, levels = 2, highThroughput = true))
+            val bytes = ImageKodec.encodeJp2_16(picture, Jp2EncodeOptions(lossless = true, bitsPerSample = bits, levels = 2, highThroughput = true))
             val back = ImageKodec.decode16(bytes)
             assertEquals(channels, back.channels)
             assertContentEquals(picture.samples, back.samples, "$bits bits, $channels channels")
@@ -179,7 +179,7 @@ class Jp2HtTest {
             "ratio" to ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(ratios = listOf(25.0), progression = Jp2Progression.RPCL, precinctSize = 16, highThroughput = true)),
             "lossless" to ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(lossless = true, highThroughput = true)),
             "causal" to ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(verticalCausal = true, codeBlockWidth = 16, codeBlockHeight = 16, quality = 90, highThroughput = true)),
-            "wide" to ImageKodec.encodeJp2Wide(picture(29, 23, 3, 12, 5), Jp2EncodeOptions(bitsPerSample = 12, tileWidth = 16, tileHeight = 16, highThroughput = true)),
+            "wide" to ImageKodec.encodeJp2_16(picture(29, 23, 3, 12, 5), Jp2EncodeOptions(bitsPerSample = 12, tileWidth = 16, tileHeight = 16, highThroughput = true)),
         )
         val hashes = files.map { (name, bytes) -> "$name ${bytes.size} ${fnv(bytes).toUInt().toString(16)}" }
         assertEquals(EXPECTED, hashes, hashes.joinToString("\n"))

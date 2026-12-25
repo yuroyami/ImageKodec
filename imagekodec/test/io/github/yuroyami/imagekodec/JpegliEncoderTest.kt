@@ -159,9 +159,9 @@ class JpegliEncoderTest {
     }
 
     @Test
-    fun a_quality_outside_1_to_100_is_refused() {
+    fun a_quality_outside_0_to_100_is_refused() {
         val bitmap = PhotoScenes.bokeh(8, 8).bitmap
-        assertFailsWith<IllegalArgumentException> { ImageKodec.encodeJpeg(bitmap, 0, JpegEncoderKind.Jpegli) }
+        assertFailsWith<IllegalArgumentException> { ImageKodec.encodeJpeg(bitmap, -1, JpegEncoderKind.Jpegli) }
         assertFailsWith<IllegalArgumentException> { ImageKodec.encodeJpeg(bitmap, 101, JpegEncoderKind.Jpegli) }
     }
 }

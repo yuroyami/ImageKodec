@@ -4,6 +4,7 @@ import coil3.PlatformContext
 import coil3.decode.ImageSource
 import coil3.request.Options
 import coil3.size.Size
+import io.github.yuroyami.imagekodec.GifEncodeOptions
 import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.ImageTooLargeException
 import io.github.yuroyami.imagekodec.KiteAnimation
@@ -40,7 +41,7 @@ class KiteImageDecoderMemoryTest {
         val side = 256
         val gif = ImageKodec.encodeGif(KiteAnimation(side, side, (0 until frames).map { t ->
             KiteFrame(KiteBitmap(side, side, IntArray(side * side) { i -> if ((i / side + t) % 8 < 4) 0xFFFF0000.toInt() else 0xFF0000FF.toInt() }), 50, 5)
-        }, loopCount = 0), dither = false)
+        }, loopCount = 0), GifEncodeOptions { dither = false })
         val fullFrames = frames.toLong() * side * side * 4
         // The decoder runs on this thread, where the JVM counts what it allocates.
         fun load() = runBlocking {

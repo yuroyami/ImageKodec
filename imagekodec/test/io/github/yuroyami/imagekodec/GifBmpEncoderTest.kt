@@ -97,7 +97,7 @@ class GifBmpEncoderTest {
         // 4096 distinct colours forced into 256: lossy by definition, but the mean
         // error has to stay small or the quantiser is not doing its job.
         val src = bitmap(64, 64) { x, y -> argb(0xFF, x * 4, y * 4, (x + y) * 2) }
-        val back = ImageKodec.decode(ImageKodec.encodeGif(src, dither = false))
+        val back = ImageKodec.decode(ImageKodec.encodeGif(src, GifEncodeOptions { dither = false }))
         assertEquals(64, back.width)
 
         var total = 0L
@@ -120,7 +120,7 @@ class GifBmpEncoderTest {
     fun ditheringLowersMeanErrorOnAGradient() {
         val src = bitmap(96, 96) { x, y -> argb(0xFF, x * 2, y * 2, (x * y) / 40) }
         fun meanError(dither: Boolean): Double {
-            val back = ImageKodec.decode(ImageKodec.encodeGif(src, dither = dither))
+            val back = ImageKodec.decode(ImageKodec.encodeGif(src, GifEncodeOptions { this.dither = dither }))
             var total = 0L
             for (i in src.argb.indices) {
                 val a = src.argb[i]
@@ -202,7 +202,7 @@ class GifBmpEncoderTest {
         // lossless, so every pixel after every reset must come back (#102).
         val palette = IntArray(256) { argb(0xFF, it, (it * 7) and 0xFF, (it * 13) and 0xFF) }
         val src = bitmap(200, 200) { x, y -> palette[(x * 31 + y * 17 + (x * y) % 7 + (x xor y)) and 0xFF] }
-        val out = ImageKodec.encodeGif(src, dither = false)
+        val out = ImageKodec.encodeGif(src, GifEncodeOptions { dither = false })
         val back = ImageKodec.decode(out)
         assertEquals(200, back.width)
         assertEquals(200, back.height)

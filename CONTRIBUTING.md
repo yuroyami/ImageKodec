@@ -275,6 +275,11 @@ New public API must be able to grow without breaking a compiled caller (#237):
 - A type that a caller only reads has an internal constructor.
 - A public type is no data class, whose `copy` and `componentN` fix the order of its fields.
 - A function that gets a parameter keeps its old signature as `@Deprecated(level = DeprecationLevel.HIDDEN)`.
+- A public function of `ImageKodec` has `@JvmStatic`, and `@JvmOverloads` when it has default values, so that
+  Java calls it as `ImageKodec.decode(data)`. `FacadeContractTest` checks both (#238).
+- A long call takes a `cancellationCheck` as its last parameter, or right before a trailing callback. It gets a
+  twin in `src@apple/.../ImageKodecApple.kt` that takes a `CancellationSignal` in its place, because a Swift
+  closure cannot throw a Kotlin exception (#238).
 
 ## Licensing
 

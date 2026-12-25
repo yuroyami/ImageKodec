@@ -16,6 +16,18 @@ Compile again everything that calls ImageKodec.
 
 ### Added
 
+- `CancellationSignal`, for Swift and Objective-C. Every call that takes a `cancellationCheck` has a form that takes a
+  signal instead, and a stopped call throws `ImageCancelledException`, which arrives as an `NSError`. A closure from
+  Swift cannot throw a Kotlin exception, so it could not stop a call before (#238).
+- `decode(data:)` and `decodeScaled(data:maxWidth:maxHeight:)` for Swift, which sees no default values (#238).
+- Java calls `ImageKodec.decode(data)`: the functions of `ImageKodec` are static, with a short form for each
+  default value. `ImageKodec.INSTANCE.decode(data, ...)` still compiles (#238).
+- Every encoder takes a `cancellationCheck`, and so do `convertToSrgb`, `convertCmykToSrgb`, `repackJpeg`,
+  `ssimulacra2`, `motionPhoto` and `removeMotion` (#235).
+- `GifEncodeOptions`, with `dither`. `encodeGif` takes it, with metadata and a `cancellationCheck` (#235).
+- `ImageKodec.encodeJp2_16`, the new name of `encodeJp2Wide`, as `encodePng16` and the other 16-bit encoders (#235).
+- `decodeReduced` takes `applyOrientation`, as the other decodes do (#235).
+- The documentation of each `quality` names the JPEG quality that has the same SSIMULACRA 2 score (#235).
 - Options, `ImageMetadata` and `ColorProfile` are written with a builder that can take new values without breaking
   compiled code: `JpegEncodeOptions { quality = 80; progressive = true }`. From Java, use
   `JpegEncodeOptions.Builder`, its setters and `build()`. A builder is write-only: its values can be set but not
@@ -60,6 +72,11 @@ Compile again everything that calls ImageKodec.
 
 ### Changed
 
+- `applyOrientation` is the third parameter of `decodeReduced`, before `colorTarget`. Name the arguments after
+  `reduction` (#235).
+- `encodeJp2Wide` and the forms of `encodeGif` with a `dither` argument are deprecated. They write the same files
+  as before. Write `encodeJp2_16` and `encodeGif(bitmap, GifEncodeOptions { dither = false })` instead (#235).
+- `encodeJpeg` takes a quality of 0, as every other encoder does. It refused 0 before (#235).
 - `encodeWebp(bitmap)` and `encodeWebp(bitmap, metadata)` are deprecated: they write a lossless file, where every other
   form of `encodeWebp` writes a lossy one unless told otherwise. They write the same file as the new name. Write
   `encodeWebpLossless(bitmap)` and `encodeWebpLossless(bitmap, metadata)` instead (#234).

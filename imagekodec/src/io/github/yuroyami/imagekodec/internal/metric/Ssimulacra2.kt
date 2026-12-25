@@ -137,7 +137,7 @@ internal object Ssimulacra2 {
         val data = Array(2) { Array(3) { FloatArray(width * height) } }
     }
 
-    fun score(reference: KiteBitmap, distorted: KiteBitmap): Double {
+    fun score(reference: KiteBitmap, distorted: KiteBitmap, cancel: (() -> Unit)? = null): Double {
         require(reference.width == distorted.width && reference.height == distorted.height) {
             "SSIMULACRA 2 compares images of one size: ${reference.width}x${reference.height} and ${distorted.width}x${distorted.height}"
         }
@@ -148,11 +148,11 @@ internal object Ssimulacra2 {
         }
         // The tool asks whether the original has an alpha channel. An opaque one blends to itself
         // on any background, so asking whether a pixel is not opaque gives the same score.
-        if (reference.argb.all { (it ushr 24) == 0xFF }) return score(reference, distorted, 0.5f)
-        return minOf(score(reference, distorted, 0.1f), score(reference, distorted, 0.9f))
+        if (reference.argb.all { (it ushr 24) == 0xFF }) return score(reference, distorted, 0.5f, cancel)
+        return minOf(score(reference, distorted, 0.1f, cancel), score(reference, distorted, 0.9f, cancel))
     }
 
-    private fun score(reference: KiteBitmap, distorted: KiteBitmap, background: Float): Double {
+    private fun score(reference: KiteBitmap, distorted: KiteBitmap, background: Float, cancel: (() -> Unit)?): Double {
         val images = arrayOf(reference, distorted)
         var rows = Rows { image, y, out ->
             val bitmap = images[image]
@@ -189,7 +189,7 @@ internal object Ssimulacra2 {
                 height = half.height
             }
             val keepNext = scale + 1 < SCALES && width >= MIN_SIDE && height >= MIN_SIDE
-            val (averages, next) = scale(width, height, rows, keepNext)
+            val (averages, next) = scale(width, height, rows, keepNext, cancel)
             sums += averages
             pending = next
         }
@@ -203,7 +203,7 @@ internal object Ssimulacra2 {
      * channel. With [keepNext], it also returns the image downsampled 2:1 in linear light, as
      * `Downsample(in, 2, 2)` makes it, for the next scale.
      */
-    private fun scale(width: Int, height: Int, rows: Rows, keepNext: Boolean): Pair<DoubleArray, Planes?> {
+    private fun scale(width: Int, height: Int, rows: Rows, keepNext: Boolean, cancel: (() -> Unit)?): Pair<DoubleArray, Planes?> {
         val n = radius
         val ring = 2 * n + 1
         val next = if (keepNext) Planes((width + 1) / 2, (height + 1) / 2) else null
@@ -243,6 +243,7 @@ internal object Ssimulacra2 {
         }
 
         for (out in -n + 1 until height) {
+            cancel?.invoke()
             val bottom = out + n - 1
             val top = out - n - 1
             if (bottom < height) readRow(bottom)

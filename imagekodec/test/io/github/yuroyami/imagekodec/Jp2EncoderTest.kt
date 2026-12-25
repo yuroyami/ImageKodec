@@ -78,7 +78,7 @@ class Jp2EncoderTest {
                 wideSample(((i * 2654435761L) ushr 7).toInt() and max, bits)
             }
             val bitmap = KiteBitmap16(w, h, channels, samples)
-            val bytes = ImageKodec.encodeJp2Wide(bitmap, Jp2EncodeOptions(lossless = true, bitsPerSample = bits))
+            val bytes = ImageKodec.encodeJp2_16(bitmap, Jp2EncodeOptions(lossless = true, bitsPerSample = bits))
             assertEquals(bits, ImageKodec.probe(bytes).bitDepth, "$bits bits")
             val back = ImageKodec.decode16(bytes)
             assertEquals(channels, back.channels)
@@ -199,7 +199,7 @@ class Jp2EncoderTest {
         assertEquals(5, calls)
         var wideCalls = 0
         assertFailsWith<Stop> {
-            ImageKodec.encodeJp2Wide(KiteBitmap16(8, 8, 1, ShortArray(64)), Jp2EncodeOptions(), cancellationCheck = { if (++wideCalls == 1) throw Stop() })
+            ImageKodec.encodeJp2_16(KiteBitmap16(8, 8, 1, ShortArray(64)), Jp2EncodeOptions(), cancellationCheck = { if (++wideCalls == 1) throw Stop() })
         }
         // A check that never throws changes nothing.
         assertContentEquals(ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions()), ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(), cancellationCheck = {}))
@@ -221,7 +221,7 @@ class Jp2EncoderTest {
             "layers" to ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(ratios = listOf(40.0, 12.0), progression = Jp2Progression.RPCL, precinctSize = 16)),
             "lossless" to ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(lossless = true, layers = 2)),
             "styles" to ImageKodec.encodeJp2(bitmap, Jp2EncodeOptions(bypass = true, terminateEachPass = true, verticalCausal = true, codeBlockWidth = 16, codeBlockHeight = 16)),
-            "wide lossy" to ImageKodec.encodeJp2Wide(wide, Jp2EncodeOptions(bitsPerSample = 12)),
+            "wide lossy" to ImageKodec.encodeJp2_16(wide, Jp2EncodeOptions(bitsPerSample = 12)),
         )
         val hashes = files.map { (name, bytes) -> "$name ${bytes.size} ${fnv(bytes).toUInt().toString(16)}" }
         assertEquals(EXPECTED, hashes, hashes.joinToString("\n"))

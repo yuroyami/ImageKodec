@@ -63,10 +63,6 @@ internal object TiffEncoder {
         var jpegGray = false
     }
 
-    fun encode(pages: List<KiteBitmap>): ByteArray = encode(pages, TiffEncodeOptions(), ImageMetadata(), null)
-
-    fun encode16(pages: List<KiteBitmap16>): ByteArray = encode16(pages, TiffEncodeOptions(), ImageMetadata(), null)
-
     fun encode(pages: List<KiteBitmap>, options: TiffEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray {
         require(pages.isNotEmpty()) { "a TIFF needs at least one page" }
         val space = ColorChunks.profileSpace(metadata.icc)

@@ -34,18 +34,18 @@ internal object PngEncoder {
 
     val SIGNATURE: ByteArray get() = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
-    fun encode(bitmap: KiteBitmap, metadata: ImageMetadata? = null): ByteArray {
+    fun encode(bitmap: KiteBitmap, metadata: ImageMetadata?, cancel: (() -> Unit)?): ByteArray {
         // PNG allows a gray profile on the gray colour types alone (Third Edition, 11.3.2.3), so a gray
         // picture keeps its colours only as one of them (#283).
         if (MetadataIo.hasProfile(metadata, MetadataIo.GRAY) && bitmap.argb.all { (it and 0xFF) * 0x010101 == it and 0xFFFFFF }) {
-            return PngWriter.encode(bitmap, PngEncodeOptions(), metadata!!, null)
+            return PngWriter.encode(bitmap, PngEncodeOptions(), metadata!!, cancel)
         }
         val alpha = bitmap.hasTransparency()
         val out = ByteArrayBuilder(bitmap.width * bitmap.height + 128)
         header(out, bitmap.width, bitmap.height, alpha)
         // iCCP comes before the image data, and so does eXIf (PNG, Third Edition, 5.6, #129).
         if (metadata != null) for ((type, body) in MetadataIo.pngChunks(MetadataIo.describing(metadata, MetadataIo.RGB))) appendChunk(out, type, body)
-        appendChunk(out, "IDAT", compressed(bitmap.argb, bitmap.width, 0, 0, bitmap.width, bitmap.height, alpha, null))
+        appendChunk(out, "IDAT", compressed(bitmap.argb, bitmap.width, 0, 0, bitmap.width, bitmap.height, alpha, null, cancel))
         appendChunk(out, "IEND", ByteArray(0))
         return out.toByteArray()
     }
@@ -60,12 +60,12 @@ internal object PngEncoder {
      * over), which compresses better where a few pixels change in a wide box; the smaller
      * of the two is kept.
      */
-    fun encode(animation: KiteAnimation): ByteArray {
+    fun encode(animation: KiteAnimation, cancel: (() -> Unit)?): ByteArray {
         val frames = animation.frames
         val width = animation.width
         val height = animation.height
         require(animation.loopCount in 0L..0xFFFFFFFFL) { "an APNG play count is a 32-bit value, not ${animation.loopCount}" }
-        if (frames.size == 1) return encode(frames[0].bitmap)
+        if (frames.size == 1) return encode(frames[0].bitmap, null, cancel)
         val alpha = frames.any { it.bitmap.hasTransparency() }
         val out = ByteArrayBuilder(width * height * 2 + 128)
         header(out, width, height, alpha)
@@ -78,16 +78,16 @@ internal object PngEncoder {
             val pixels = frame.bitmap.argb
             if (index == 0) {
                 appendChunk(out, "fcTL", frameControl(sequence++, width, height, 0, 0, frame.delayMillis, BLEND_SOURCE))
-                appendChunk(out, "IDAT", compressed(pixels, width, 0, 0, width, height, alpha, null))
+                appendChunk(out, "IDAT", compressed(pixels, width, 0, 0, width, height, alpha, null, cancel))
                 continue
             }
             val previous = frames[index - 1].bitmap.argb
             val box = changedBox(previous, pixels, width, height)
             val (x, y, w, h) = box
-            var data = compressed(pixels, width, x, y, w, h, alpha, null)
+            var data = compressed(pixels, width, x, y, w, h, alpha, null, cancel)
             var blend = BLEND_SOURCE
             if (alpha && overIsExact(previous, pixels, width, box)) {
-                val over = compressed(pixels, width, x, y, w, h, alpha, previous)
+                val over = compressed(pixels, width, x, y, w, h, alpha, previous, cancel)
                 if (over.size < data.size) {
                     data = over
                     blend = BLEND_OVER
@@ -181,12 +181,15 @@ internal object PngEncoder {
      * filtered row by row. With [unchangedFrom], a pixel equal to that image's is written
      * transparent.
      */
-    private fun compressed(argb: IntArray, stride: Int, x0: Int, y0: Int, w: Int, h: Int, alpha: Boolean, unchangedFrom: IntArray?): ByteArray {
+    private fun compressed(
+        argb: IntArray, stride: Int, x0: Int, y0: Int, w: Int, h: Int, alpha: Boolean, unchangedFrom: IntArray?, cancel: (() -> Unit)?,
+    ): ByteArray {
         val bpp = if (alpha) 4 else 3
         val rowBytes = w * bpp
         val raw = ByteArray(h * rowBytes)
         var o = 0
         for (y in y0 until y0 + h) {
+            if (y and 15 == 0) cancel?.invoke()
             for (x in x0 until x0 + w) {
                 val i = y * stride + x
                 val p = if (unchangedFrom != null && unchangedFrom[i] == argb[i]) 0 else argb[i]
@@ -198,7 +201,8 @@ internal object PngEncoder {
         }
 
         val filtered = ByteArray(h * (1 + rowBytes))
-        filterRows(raw, 0, h, rowBytes, bpp, ADAPTIVE, filtered, 0, null)
+        filterRows(raw, 0, h, rowBytes, bpp, ADAPTIVE, filtered, 0, cancel)
+        cancel?.invoke()
         return Zlib.compress(filtered)
     }
 
