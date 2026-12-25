@@ -2,6 +2,7 @@ package io.github.yuroyami.imagekodec.codec
 
 import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
+import io.github.yuroyami.imagekodec.internal.Salvage
 import io.github.yuroyami.imagekodec.internal.keptPixels
 import io.github.yuroyami.imagekodec.internal.kept
 import io.github.yuroyami.imagekodec.internal.ofCanvas
@@ -29,10 +30,11 @@ internal object WebpDecoder {
 
     private fun err(msg: String): Nothing = throw ImageDecodeException("WebP: $msg")
 
-    fun decode(data: ByteArray, cancel: (() -> Unit)? = null): KiteBitmap {
-        val file = parse(data)
+    /** The picture, or the first frame. With [salvage], a fault in its data goes there and the rows that can be read come back. */
+    fun decode(data: ByteArray, cancel: (() -> Unit)? = null, salvage: Salvage? = null): KiteBitmap {
+        val file = parse(data, salvage)
         val frame = file.frames.firstOrNull() ?: err("no image data")
-        return renderStill(data, file, frame, cancel)
+        return renderStill(data, file, frame, cancel, salvage)
     }
 
     /** Decodes the first [maxFrames] frames, calling [cancellationCheck] after each and, as [decode] does, within each. */
@@ -131,7 +133,11 @@ internal object WebpDecoder {
         val frames: List<Frame>,
     )
 
-    private fun parse(data: ByteArray): File {
+    /**
+     * The frames of [data]. With [salvage], an image chunk may run past the end of the file, and a fault
+     * after the first frame ends the walk.
+     */
+    private fun parse(data: ByteArray, salvage: Salvage? = null): File {
         if (data.size < 12) err("too short for a RIFF header")
         if (!tagAt(data, 0, "RIFF") || !tagAt(data, 8, "WEBP")) err("not a RIFF/WEBP file")
         val riffSize = u32(data, 4)
@@ -148,78 +154,82 @@ internal object WebpDecoder {
         val frames = ArrayList<Frame>()
 
         var p = 12
-        while (p + 8 <= end) {
-            val tag = tag(data, p)
-            val size = u32(data, p + 4)
-            val body = p + 8
-            if (size < 0 || body + size > end.toLong()) err("chunk $tag runs past the file")
-            val len = size.toInt()
+        try {
+            while (p + 8 <= end) {
+                val tag = tag(data, p)
+                val size = u32(data, p + 4)
+                val body = p + 8
+                val len = chunkLength(tag, body, size, end, "chunk $tag runs past the file", salvage)
 
-            when (tag) {
-                "VP8X" -> {
-                    if (len < 10) err("VP8X too short")
-                    val flags = data[body].toInt() and 0xFF
-                    animated = (flags and 0x02) != 0
-                    canvasWidth = u24(data, body + 4) + 1
-                    canvasHeight = u24(data, body + 7) + 1
-                    sawVp8x = true
-                }
-                "ANIM" -> {
-                    if (len < 6) err("ANIM too short")
-                    loopCount = u16(data, body + 4)
-                }
-                "ANMF" -> {
-                    if (len < 16) err("ANMF too short")
-                    val fx = u24(data, body) * 2
-                    val fy = u24(data, body + 3) * 2
-                    val fw = u24(data, body + 6) + 1
-                    val fh = u24(data, body + 9) + 1
-                    val duration = u24(data, body + 12)
-                    val flags = data[body + 15].toInt() and 0xFF
-                    val sub = readSubImage(data, body + 16, body + len)
-                    frames.add(
-                        Frame(
-                            x = fx, y = fy, width = fw, height = fh,
-                            durationMillis = duration,
-                            // Bit 1 set means "do not blend", bit 0 set means
-                            // "dispose to background".
-                            blend = (flags and 0x02) == 0,
-                            disposeToBackground = (flags and 0x01) != 0,
-                            payloadAt = sub.at, payloadLength = sub.length,
-                            lossless = sub.lossless,
-                            alphaAt = sub.alphaAt, alphaLength = sub.alphaLength,
-                        ),
-                    )
-                }
-                // The opacity of the lossy image that follows, in the extended format only. A
-                // lossless image carries its own and ignores it, as libwebp does.
-                "ALPH" -> if (sawVp8x && alphaAt < 0) {
-                    alphaAt = body
-                    alphaLength = len
-                }
-                "VP8 ", "VP8L" -> {
-                    if (frames.isEmpty() || !animated) {
-                        val lossless = tag == "VP8L"
-                        if (!sawVp8x) {
-                            val dims = stillDimensions(data, body, len, lossless)
-                            canvasWidth = dims.first
-                            canvasHeight = dims.second
-                        }
+                when (tag) {
+                    "VP8X" -> {
+                        if (len < 10) err("VP8X too short")
+                        val flags = data[body].toInt() and 0xFF
+                        animated = (flags and 0x02) != 0
+                        canvasWidth = u24(data, body + 4) + 1
+                        canvasHeight = u24(data, body + 7) + 1
+                        sawVp8x = true
+                    }
+                    "ANIM" -> {
+                        if (len < 6) err("ANIM too short")
+                        loopCount = u16(data, body + 4)
+                    }
+                    "ANMF" -> {
+                        if (len < 16) err("ANMF too short")
+                        val fx = u24(data, body) * 2
+                        val fy = u24(data, body + 3) * 2
+                        val fw = u24(data, body + 6) + 1
+                        val fh = u24(data, body + 9) + 1
+                        val duration = u24(data, body + 12)
+                        val flags = data[body + 15].toInt() and 0xFF
+                        val sub = readSubImage(data, body + 16, body + len, salvage)
                         frames.add(
                             Frame(
-                                x = 0, y = 0, width = canvasWidth, height = canvasHeight,
-                                durationMillis = 0, blend = false, disposeToBackground = false,
-                                payloadAt = body, payloadLength = len,
-                                lossless = lossless,
-                                alphaAt = if (lossless) -1 else alphaAt,
-                                alphaLength = if (lossless) 0 else alphaLength,
+                                x = fx, y = fy, width = fw, height = fh,
+                                durationMillis = duration,
+                                // Bit 1 set means "do not blend", bit 0 set means
+                                // "dispose to background".
+                                blend = (flags and 0x02) == 0,
+                                disposeToBackground = (flags and 0x01) != 0,
+                                payloadAt = sub.at, payloadLength = sub.length,
+                                lossless = sub.lossless,
+                                alphaAt = sub.alphaAt, alphaLength = sub.alphaLength,
                             ),
                         )
                     }
+                    // The opacity of the lossy image that follows, in the extended format only. A
+                    // lossless image carries its own and ignores it, as libwebp does.
+                    "ALPH" -> if (sawVp8x && alphaAt < 0) {
+                        alphaAt = body
+                        alphaLength = len
+                    }
+                    "VP8 ", "VP8L" -> {
+                        if (frames.isEmpty() || !animated) {
+                            val lossless = tag == "VP8L"
+                            if (!sawVp8x) {
+                                val dims = stillDimensions(data, body, len, lossless)
+                                canvasWidth = dims.first
+                                canvasHeight = dims.second
+                            }
+                            frames.add(
+                                Frame(
+                                    x = 0, y = 0, width = canvasWidth, height = canvasHeight,
+                                    durationMillis = 0, blend = false, disposeToBackground = false,
+                                    payloadAt = body, payloadLength = len,
+                                    lossless = lossless,
+                                    alphaAt = if (lossless) -1 else alphaAt,
+                                    alphaLength = if (lossless) 0 else alphaLength,
+                                ),
+                            )
+                        }
+                    }
                 }
+                // Chunks pad to an even length.
+                p = body + len + (len and 1)
             }
-            // Chunks pad to an even length.
-            p = body + len + (len and 1)
+        } catch (e: ImageDecodeException) {
+            if (salvage == null || frames.isEmpty()) throw e
+            salvage.report(e)
         }
 
         if (canvasWidth <= 0 || canvasHeight <= 0) err("no usable image dimensions")
@@ -227,7 +237,8 @@ internal object WebpDecoder {
         if (frames.isEmpty()) err("no image chunk")
         // Check every rectangle and codec header before an animation reserves a
         // full canvas. Sparse frames have no useful input-to-canvas size ratio.
-        for (frame in frames) {
+        // Only the first is shown with [salvage], so a fault of another is no reason to throw.
+        for (frame in frames) try {
             if (frame.x.toLong() + frame.width > canvasWidth ||
                 frame.y.toLong() + frame.height > canvasHeight
             ) err("frame rectangle leaves the ${canvasWidth}x$canvasHeight canvas")
@@ -235,6 +246,9 @@ internal object WebpDecoder {
             if (dimensions.first != frame.width || dimensions.second != frame.height) {
                 err("frame dimensions do not match the ${if (frame.lossless) "VP8L" else "VP8"} header")
             }
+        } catch (e: ImageDecodeException) {
+            if (salvage == null || frame === frames[0]) throw e
+            salvage.report(e)
         }
 
         return File(canvasWidth, canvasHeight, animated && frames.size >= 1, loopCount, frames)
@@ -243,7 +257,7 @@ internal object WebpDecoder {
     private class SubImage(val at: Int, val length: Int, val lossless: Boolean, val alphaAt: Int = -1, val alphaLength: Int = 0)
 
     /** Walk an ANMF's own chunk list for its image chunk (VP8 or VP8L), and a lossy one's ALPH before it. */
-    private fun readSubImage(data: ByteArray, start: Int, end: Int): SubImage {
+    private fun readSubImage(data: ByteArray, start: Int, end: Int, salvage: Salvage?): SubImage {
         var p = start
         var alphaAt = -1
         var alphaLength = 0
@@ -251,8 +265,7 @@ internal object WebpDecoder {
             val tag = tag(data, p)
             val size = u32(data, p + 4)
             val body = p + 8
-            if (size < 0 || body + size > end.toLong()) err("frame chunk $tag runs past the frame")
-            val len = size.toInt()
+            val len = chunkLength(tag, body, size, end, "frame chunk $tag runs past the frame", salvage)
             when (tag) {
                 "ALPH" -> if (alphaAt < 0) {
                     alphaAt = body
@@ -264,6 +277,18 @@ internal object WebpDecoder {
             p = body + len + (len and 1)
         }
         err("animation frame has no image chunk")
+    }
+
+    /**
+     * The length of the chunk [tag] with [size] bytes at [body], which has to stop at [end]. With
+     * [salvage], a chunk with pixels that does not is cut there.
+     */
+    private fun chunkLength(tag: String, body: Int, size: Long, end: Int, message: String, salvage: Salvage?): Int {
+        if (body + size <= end) return size.toInt()
+        val e = ImageDecodeException("WebP: $message")
+        if (salvage == null || (tag != "VP8 " && tag != "VP8L" && tag != "ANMF")) throw e
+        salvage.report(e)
+        return end - body
     }
 
     /** Read a still frame's dimensions straight from the codec header. */
@@ -282,8 +307,20 @@ internal object WebpDecoder {
 
     // --- pixels -------------------------------------------------------------------
 
-    private fun renderStill(data: ByteArray, file: File, frame: Frame, cancel: (() -> Unit)?): KiteBitmap {
-        val pixels = decodeFrameImage(data, frame, cancel)
+    private fun renderStill(data: ByteArray, file: File, frame: Frame, cancel: (() -> Unit)?, salvage: Salvage?): KiteBitmap {
+        var known = frame.height
+        val pixels = decodeFrameImage(
+            data, frame, cancel,
+            if (salvage == null) null else { e, rows ->
+                salvage.report(e)
+                known = minOf(known, rows)
+            },
+        )
+        if (salvage != null) {
+            // Around the frame of an animation the canvas is empty, whatever the data says.
+            salvage.start(file.canvasHeight)
+            for (y in known until frame.height) salvage.lose(frame.y + y)
+        }
         if (file.animated) {
             // Still decode presents the first frame before its disposal, using
             // the same transparent canvas and blending as animation playback.
@@ -315,19 +352,36 @@ internal object WebpDecoder {
         }
     }
 
-    private fun decodeFrameImage(data: ByteArray, frame: Frame, cancel: (() -> Unit)?): Vp8lDecoder.Pixels {
-        if (frame.lossless) return Vp8lDecoder.decode(data, frame.payloadAt, frame.payloadLength, cancel)
-        val yuv = Vp8Decoder.decode(data, frame.payloadAt, frame.payloadLength, cancel)
-        val alpha = if (frame.alphaAt >= 0) decodeAlpha(data, frame.alphaAt, frame.alphaLength, yuv.width, yuv.height, cancel) else null
-        return Vp8lDecoder.Pixels(yuv.width, yuv.height, Vp8Decoder.toArgb(yuv, alpha, cancel))
+    /** The pixels of [frame]. With [cut], a fault goes there with the number of rows before it, and what it spoils is transparent. */
+    private fun decodeFrameImage(
+        data: ByteArray, frame: Frame, cancel: (() -> Unit)?, cut: ((ImageDecodeException, Int) -> Unit)? = null,
+    ): Vp8lDecoder.Pixels {
+        if (frame.lossless) {
+            return Vp8lDecoder.decode(data, frame.payloadAt, frame.payloadLength, cancel, cut?.let { c -> { e, pixels -> c(e, pixels / frame.width) } })
+        }
+        var known = frame.height
+        val lossyCut: ((ImageDecodeException, Int) -> Unit)? = cut?.let { c ->
+            { e, rows ->
+                known = minOf(known, rows)
+                c(e, rows)
+            }
+        }
+        val yuv = Vp8Decoder.decode(data, frame.payloadAt, frame.payloadLength, cancel, lossyCut)
+        val alpha = if (frame.alphaAt >= 0) decodeAlpha(data, frame.alphaAt, frame.alphaLength, yuv.width, yuv.height, cancel, lossyCut) else null
+        val argb = Vp8Decoder.toArgb(yuv, alpha, cancel)
+        argb.fill(0, known * yuv.width)
+        return Vp8lDecoder.Pixels(yuv.width, yuv.height, argb)
     }
 
     /**
      * The opacity plane an `ALPH` chunk holds for a [width] by [height] lossy image, as libwebp's
      * alpha_dec.c reads it: one header byte, then the levels raw or as the green channel of a
-     * header-less VP8L image, then undone from the prediction filter the header names.
+     * header-less VP8L image, then undone from the prediction filter the header names. [cut] gets a
+     * fault in the levels and the number of rows before it.
      */
-    private fun decodeAlpha(data: ByteArray, at: Int, length: Int, width: Int, height: Int, cancel: (() -> Unit)?): ByteArray {
+    private fun decodeAlpha(
+        data: ByteArray, at: Int, length: Int, width: Int, height: Int, cancel: (() -> Unit)?, cut: ((ImageDecodeException, Int) -> Unit)?,
+    ): ByteArray {
         if (length <= 1) err("ALPH chunk is empty")
         val header = data[at].toInt() and 0xFF
         val method = header and 3
@@ -336,10 +390,14 @@ internal object WebpDecoder {
         if (method > 1 || preprocessing > 1 || header shr 6 != 0) err("ALPH header $header is not one libwebp writes")
         val size = width * height
         val deltas: ByteArray = if (method == 0) {
-            if (length - 1 < size) err("ALPH holds ${length - 1} levels for $size pixels")
-            data.copyOfRange(at + 1, at + 1 + size)
+            if (length - 1 < size) {
+                val e = ImageDecodeException("WebP: ALPH holds ${length - 1} levels for $size pixels")
+                if (cut == null) throw e
+                cut(e, (length - 1) / width)
+            }
+            ByteArray(size).also { data.copyInto(it, 0, at + 1, at + 1 + minOf(size, length - 1)) }
         } else {
-            val argb = Vp8lDecoder.decodeImageStream(data, at + 1, length - 1, width, height, cancel)
+            val argb = Vp8lDecoder.decodeImageStream(data, at + 1, length - 1, width, height, cancel, cut?.let { c -> { e, pixels -> c(e, pixels / width) } })
             ByteArray(size) { (argb[it] ushr 8).toByte() }
         }
         if (filter == 0) return deltas

@@ -333,6 +333,8 @@ public final class io/github/yuroyami/imagekodec/ImageKodec {
 	public static synthetic fun decodeJpxComponents$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BILkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/JpxComponents;
 	public final fun decodePage ([BIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
 	public static synthetic fun decodePage$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public final fun decodePartial ([BLkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/PartialImage;
+	public static synthetic fun decodePartial$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/PartialImage;
 	public final fun decodeReduced ([BILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
 	public static synthetic fun decodeReduced$default (Lio/github/yuroyami/imagekodec/ImageKodec;[BILio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
 	public final fun decodeScaled ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
@@ -727,6 +729,14 @@ public final class io/github/yuroyami/imagekodec/Orientation : java/lang/Enum {
 
 public final class io/github/yuroyami/imagekodec/Orientation$Companion {
 	public final fun fromExif (I)Lio/github/yuroyami/imagekodec/Orientation;
+}
+
+public final class io/github/yuroyami/imagekodec/PartialImage {
+	public final fun getBitmap ()Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public final fun getDamage ()Lio/github/yuroyami/imagekodec/ImageDecodeException;
+	public final fun getReadableRows ()I
+	public final fun isRowReadable (I)Z
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/github/yuroyami/imagekodec/PngColorType : java/lang/Enum {

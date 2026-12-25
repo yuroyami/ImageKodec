@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec
 import io.github.yuroyami.imagekodec.internal.Budget
 import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
+import io.github.yuroyami.imagekodec.internal.Salvage
 import io.github.yuroyami.imagekodec.internal.cancellable
 import io.github.yuroyami.imagekodec.internal.Tiles
 import io.github.yuroyami.imagekodec.codec.BmpDecoder
@@ -169,7 +170,8 @@ public object ImageKodec {
      * scan header is whole gives a picture. The blocks that are not in the file are mid-gray in a
      * baseline file, softer in a progressive one, and in drifting colours in a sequential file with
      * arithmetic coding, and those after a damaged byte may be wrong.
-     * Every call here that decodes a JPEG does the same. Other formats throw as a rule.
+     * Every call here that decodes a JPEG does the same. Other formats throw as a rule, and
+     * [decodePartial] gives the readable part of a damaged PNG, GIF, BMP or WebP file.
      *
      * @throws ImageDecodeException on malformed input, on truncated input but for the JPEGs above,
      *   or on an unknown format
@@ -190,6 +192,37 @@ public object ImageKodec {
         val orientation = probeOrNull(data)?.orientation ?: Orientation.Normal
         return bitmap.oriented(orientation)
     }
+
+    /**
+     * [decode] for a viewer that would rather show a part of a damaged picture than none (#201). It gives
+     * the rows that can be read of a PNG, GIF, BMP or WebP file that is cut short or has a fault in its
+     * pixel data, where [decode] throws. The rest of [PartialImage.bitmap] is transparent, and
+     * [PartialImage.damage] says what is wrong. An undamaged file gives the pixels of [decode].
+     *
+     * Of an interlaced file, a row or a pixel that only a later pass holds is transparent too. A lossy
+     * WebP loses up to 7 rows above the damage as well, which the missing blocks would change. The rows of a PNG after a
+     * chunk with a wrong checksum are drawn as they come, but [PartialImage.isRowReadable] is false for them
+     * unless the checksum of all the data is right. The other formats have no checksum, so there a damaged byte
+     * can also give wrong pixels that nothing shows.
+     *
+     * Of an animation it gives the first frame, as [decode] does. A JPEG comes out as from [decode], which gives its readable part, but with a [PartialImage.damage] of
+     * null. The other formats throw for a damaged file, as [decode] does.
+     *
+     * The picture is as stored: [KiteBitmap.oriented] with the orientation from [probe] turns it, and
+     * [convertToSrgb] converts its colours.
+     *
+     * The limits for size and work are those of [decode], so a small part of a large file can be refused.
+     *
+     * @throws ImageDecodeException if the header cannot be read, if the file ends before its pixel data,
+     *   or on an unknown format
+     */
+    @Throws(ImageDecodeException::class)
+    public fun decodePartial(data: ByteArray, cancellationCheck: (() -> Unit)? = null): PartialImage =
+        cancellable(cancellationCheck) { cancel ->
+            val salvage = Salvage()
+            val bitmap = decodeRaw(data, cancel, salvage)
+            PartialImage(bitmap, salvage.fault, salvage.rows)
+        }
 
     /**
      * A thumbnail that [data] carries, or null when it carries none (#150): for a HEIC or AVIF file,
@@ -868,13 +901,13 @@ public object ImageKodec {
         return Conversion(converter, info.bitDepth)
     }
 
-    private fun decodeRaw(data: ByteArray, cancel: (() -> Unit)?): KiteBitmap = when (detect(data)) {
-        ImageFormat.PNG -> PngDecoder.decode(data, cancel)
-        ImageFormat.BMP -> BmpDecoder.decode(data, cancel)
-        ImageFormat.GIF -> GifDecoder.decode(data, maxFrames = 1, cancel).frames.first().bitmap
+    private fun decodeRaw(data: ByteArray, cancel: (() -> Unit)?, salvage: Salvage? = null): KiteBitmap = when (detect(data)) {
+        ImageFormat.PNG -> PngDecoder.decode(data, cancel, salvage)
+        ImageFormat.BMP -> BmpDecoder.decode(data, cancel, salvage)
+        ImageFormat.GIF -> GifDecoder.decode(data, maxFrames = 1, cancel, salvage = salvage).frames.first().bitmap
         ImageFormat.JPEG -> JpegDecoder.decode(data, cancel = cancel)
         ImageFormat.JP2 -> jp2ToBitmap(data, cancel = cancel)
-        ImageFormat.WEBP -> WebpDecoder.decode(data, cancel)
+        ImageFormat.WEBP -> WebpDecoder.decode(data, cancel, salvage)
         ImageFormat.TIFF -> TiffDecoder.decode(data, cancel = cancel)
         ImageFormat.AVIF, ImageFormat.HEIC -> AvifDecoder.decode(data, cancel)
         ImageFormat.JXL -> JxlDecoder.decode(data, cancel)

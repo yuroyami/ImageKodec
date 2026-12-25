@@ -14,6 +14,9 @@ reviewable in the diff.
 
 ### Added
 
+- `ImageKodec.decodePartial` gives the readable part of a damaged PNG, GIF, BMP or WebP file. Its result, a
+  `PartialImage`, holds the picture with every pixel that could not be read transparent, the first fault,
+  and which rows were read whole. `decode` still refuses such a file (#201).
 - `readMetadata` reads a BigTIFF: its ICC profile, XMP packet and EXIF block come out as from a TIFF, so
   a decode and re-encode keeps the colours of a wide-gamut picture.
 - `TiffEncodeOptions.effort`, from 1 (fast) to 3 (thorough), trades the time of a Deflate TIFF for its
@@ -143,6 +146,8 @@ reviewable in the diff.
 ### Fixed
 
 - `readMetadata` no longer reads chunks behind the end of a WebP's RIFF.
+- A run-length BMP of 34 MB or more whose jumps to the right add up past `Int.MAX_VALUE` ended in an
+  `IndexOutOfBoundsException`, and on WebAssembly in a trap (#201).
 - `encodeJpeg` with `JpegGrayscale.Auto`, `encodeJxr`, `encodeAvif` and `encodeHeic` write a gray picture with an
   RGB ICC profile in three channels, so that readers apply the profile. Before, the file had one channel beside a
   profile of three. `encodePng16` does so too, where it refused such a picture.

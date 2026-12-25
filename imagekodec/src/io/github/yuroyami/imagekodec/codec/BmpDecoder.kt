@@ -6,6 +6,7 @@ import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.UnsupportedImageException
 import io.github.yuroyami.imagekodec.internal.Budget
 import io.github.yuroyami.imagekodec.internal.ByteReader
+import io.github.yuroyami.imagekodec.internal.Salvage
 
 /**
  * BMP (Windows DIB) decoder. Ported against `stb_image.h`'s `stbi__bmp_load` and
@@ -94,8 +95,11 @@ internal object BmpDecoder {
         else -> "BMP compression $compression"
     }
 
-    /** The picture in [data]. [cancel] runs every 64 rows. */
-    fun decode(data: ByteArray, cancel: (() -> Unit)? = null): KiteBitmap {
+    /**
+     * The picture in [data]. [cancel] runs every 64 rows. With [salvage], a fault in the pixel array goes
+     * there and the rows that can be read come back.
+     */
+    fun decode(data: ByteArray, cancel: (() -> Unit)? = null, salvage: Salvage? = null): KiteBitmap {
         val r = ByteReader(data)
 
         // BITMAPFILEHEADER: "BM", file size (unreliable, ignored), 2×u16 reserved,
@@ -104,7 +108,7 @@ internal object BmpDecoder {
             throw ImageDecodeException("not a BMP: missing 'BM' magic")
         }
         embedded(data)?.let { file ->
-            return if (ImageFormat.sniff(file) == ImageFormat.JPEG) JpegDecoder.decode(file, cancel = cancel) else PngDecoder.decode(file, cancel)
+            return if (ImageFormat.sniff(file) == ImageFormat.JPEG) JpegDecoder.decode(file, cancel = cancel) else PngDecoder.decode(file, cancel, salvage)
         }
         r.skip(8)
         val pixelOffset = r.u32le()
@@ -238,11 +242,12 @@ internal object BmpDecoder {
         r.pos = pixelOffset.toInt()
 
         val argb = IntArray(width * height)
+        salvage?.start(height)
         return when (compression) {
-            BI_RLE8 -> { decodeRle(r, argb, width, height, palette!!, fourBit = false, cancel); KiteBitmap(width, height, argb) }
-            BI_RLE4 -> { decodeRle(r, argb, width, height, palette!!, fourBit = true, cancel); KiteBitmap(width, height, argb) }
+            BI_RLE8 -> { decodeRle(r, argb, width, height, palette!!, fourBit = false, cancel, salvage); KiteBitmap(width, height, argb) }
+            BI_RLE4 -> { decodeRle(r, argb, width, height, palette!!, fourBit = true, cancel, salvage); KiteBitmap(width, height, argb) }
             else -> {
-                decodeUncompressed(r, argb, width, height, topDown, bpp, palette, maskR, maskG, maskB, maskA, inferredAlpha, cancel)
+                decodeUncompressed(r, argb, width, height, topDown, bpp, palette, maskR, maskG, maskB, maskA, inferredAlpha, cancel, salvage)
                 KiteBitmap(width, height, argb)
             }
         }
@@ -261,6 +266,7 @@ internal object BmpDecoder {
         maskR: Int, maskG: Int, maskB: Int, maskA: Int,
         inferredAlpha: Boolean,
         cancel: (() -> Unit)?,
+        salvage: Salvage?,
     ) {
         // Rows are padded to a 4-byte boundary; the padding is part of the stride.
         val rowBits = width * bpp
@@ -273,10 +279,17 @@ internal object BmpDecoder {
         val shiftB = lowestSetBit(maskB); val scaleB = channelScale(maskB)
         val shiftA = lowestSetBit(maskA); val scaleA = channelScale(maskA)
         var alphaSeen = 0
+        var there = height
 
         for (y0 in 0 until height) {
             if (y0 and 63 == 0) cancel?.invoke()
             val y = if (topDown) y0 else height - 1 - y0
+            if (salvage != null && r.remaining < rowBytes) {
+                salvage.report(ImageDecodeException("BMP: the pixel array ends after $y0 of $height rows"))
+                for (lost in y0 until height) salvage.lose(if (topDown) lost else height - 1 - lost)
+                there = y0
+                break
+            }
             var i = y * width
             val row = r.bytes(rowBytes)
 
@@ -287,10 +300,15 @@ internal object BmpDecoder {
                         val bitPos = x * bpp
                         val byte = row[bitPos ushr 3].toInt() and 0xFF
                         val idx = (byte ushr (8 - bpp - (bitPos and 7))) and ((1 shl bpp) - 1)
-                        if (idx >= pal.size) {
-                            throw ImageDecodeException("BMP: palette index $idx out of ${pal.size} entries")
+                        if (idx < pal.size) {
+                            argb[i] = pal[idx]
+                        } else {
+                            val e = ImageDecodeException("BMP: palette index $idx out of ${pal.size} entries")
+                            if (salvage == null) throw e
+                            salvage.report(e)
+                            salvage.lose(y)
                         }
-                        argb[i++] = pal[idx]
+                        i++
                     }
                 }
                 16 -> for (x in 0 until width) {
@@ -321,12 +339,17 @@ internal object BmpDecoder {
                         scale((v ushr shiftB) and maskLow(maskB, shiftB), scaleB)
                 }
             }
-            if (padding > 0) r.skip(padding)
+            if (salvage != null && r.remaining < padding) {
+                salvage.report(ImageDecodeException("BMP: the pixel array ends in the padding of row ${y0 + 1} of $height"))
+                r.skip(r.remaining)
+            } else if (padding > 0) r.skip(padding)
         }
 
         // Only the reserved byte of legacy BI_RGB admits this compatibility guess.
         if (inferredAlpha && alphaSeen == 0) {
-            for (j in argb.indices) argb[j] = argb[j] or (0xFF shl 24)
+            // The rows that are not there stay transparent.
+            val from = if (topDown) 0 else (height - there) * width
+            for (j in from until from + there * width) argb[j] = argb[j] or (0xFF shl 24)
         }
     }
 
@@ -375,22 +398,34 @@ internal object BmpDecoder {
         palette: IntArray,
         fourBit: Boolean,
         cancel: (() -> Unit)?,
+        salvage: Salvage?,
     ) {
         var x = 0
         var y = height - 1                     // bottom-up
         var nextCheck = r.pos
 
+        // The data ends without an end-of-bitmap code. What it wrote stays, and that is no fault for a plain decode.
+        fun cut() {
+            if (salvage == null || y < 0 || y == 0 && x >= width) return
+            salvage.report(ImageDecodeException("BMP: the run-length data ends before the picture does"))
+            for (lost in 0..if (x >= width) y - 1 else y) salvage.lose(lost)
+        }
+
         fun put(index: Int) {
             if (x >= width || y < 0) return    // runs that overshoot are clipped, not fatal
-            if (index >= palette.size) {
-                throw ImageDecodeException("BMP: RLE palette index $index out of ${palette.size} entries")
+            if (index < palette.size) {
+                argb[y * width + x] = palette[index]
+            } else {
+                val e = ImageDecodeException("BMP: RLE palette index $index out of ${palette.size} entries")
+                if (salvage == null) throw e
+                salvage.report(e)
+                salvage.lose(y)
             }
-            argb[y * width + x] = palette[index]
             x++
         }
 
         while (true) {
-            if (r.remaining < 2) return        // truncated stream: keep what decoded
+            if (r.remaining < 2) return cut()        // truncated stream: keep what decoded
             // By bytes and not rows, since a stream may go on past the last pixel of a row.
             if (r.pos >= nextCheck) {
                 cancel?.invoke()
@@ -415,8 +450,8 @@ internal object BmpDecoder {
                 0 -> { x = 0; y-- }                       // end of line
                 1 -> return                               // end of bitmap
                 2 -> {                                    // delta: skip right and down
-                    if (r.remaining < 2) return
-                    x += r.u8()
+                    if (r.remaining < 2) return cut()
+                    x = minOf(x + r.u8(), width)          // a sum of many jumps would pass Int
                     y -= r.u8()
                     if (y < 0) return
                 }
@@ -424,7 +459,7 @@ internal object BmpDecoder {
                     if (fourBit) {
                         // Two indices per byte, and the run pads to a 16-bit boundary.
                         val bytes = (value + 1) / 2
-                        if (r.remaining < bytes) return
+                        if (r.remaining < bytes) return cut()
                         var n = 0
                         while (n < value) {
                             val byte = r.u8()
@@ -437,7 +472,7 @@ internal object BmpDecoder {
                         }
                         if (bytes and 1 != 0 && r.remaining >= 1) r.skip(1)
                     } else {
-                        if (r.remaining < value) return
+                        if (r.remaining < value) return cut()
                         repeat(value) { put(r.u8()) }
                         if (value and 1 != 0 && r.remaining >= 1) r.skip(1)
                     }

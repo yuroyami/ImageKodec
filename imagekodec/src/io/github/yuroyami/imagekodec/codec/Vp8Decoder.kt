@@ -206,8 +206,13 @@ internal object Vp8Decoder {
      * Decode the VP8 key frame at [offset], [length] bytes long, as the payload of a WebP `VP8 `
      * chunk holds it. [cancel] runs before each row of macroblocks, and again before the loop
      * filter takes that row.
+     *
+     * With [cut], a fault among the macroblocks goes there with the number of rows, from the top, whose
+     * pixels are those of the whole frame, and the rows after them hold anything (#201).
      */
-    fun decode(data: ByteArray, offset: Int, length: Int, cancel: (() -> Unit)? = null): Yuv {
+    fun decode(
+        data: ByteArray, offset: Int, length: Int, cancel: (() -> Unit)? = null, cut: ((ImageDecodeException, Int) -> Unit)? = null,
+    ): Yuv {
         if (length < 10) err("frame header is truncated")
         fun u8(i: Int) = data[offset + i].toInt() and 0xFF
         val tag = u8(0) or (u8(1) shl 8) or (u8(2) shl 16)
@@ -233,11 +238,11 @@ internal object Vp8Decoder {
         br.get()  // clamping type: libwebp always clamps
         parseSegmentHeader(br, h)
         parseFilterHeader(br, h)
-        parsePartitions(br, h, data, p, end)
+        parsePartitions(br, h, data, p, end, mayBeEmpty = cut != null)
         parseQuant(br, h)
         br.get()  // update_proba is ignored for a key frame
         parseProba(br, h)
-        return decodeFrame(br, h, cancel)
+        return decodeFrame(br, h, cancel, cut)
     }
 
     private fun parseSegmentHeader(br: BoolReader, h: Headers) {
@@ -267,7 +272,7 @@ internal object Vp8Decoder {
         if (br.eof) err("cannot parse the filter header")
     }
 
-    private fun parsePartitions(br: BoolReader, h: Headers, data: ByteArray, start: Int, end: Int) {
+    private fun parsePartitions(br: BoolReader, h: Headers, data: ByteArray, start: Int, end: Int, mayBeEmpty: Boolean) {
         val lastPart = (1 shl br.value(2)) - 1
         val size = end - start
         if (size < 3 * lastPart) err("the partition sizes run past the frame")
@@ -288,7 +293,7 @@ internal object Vp8Decoder {
                 BoolReader(data, partStart, sizeLeft)
             }
         }
-        if (partStart >= end) err("the last token partition is empty")
+        if (partStart >= end && !mayBeEmpty) err("the last token partition is empty")
     }
 
     private fun parseQuant(br: BoolReader, h: Headers) {
@@ -460,7 +465,6 @@ internal object Vp8Decoder {
                 else -> H_PRED
             }
         }
-        if (br.eof) err("the first partition ends before its macroblocks")
     }
 
     /** libwebp's ParseResiduals; returns whether every coefficient is zero. */
@@ -587,7 +591,7 @@ internal object Vp8Decoder {
         return mode
     }
 
-    private fun decodeFrame(br: BoolReader, h: Headers, cancel: (() -> Unit)?): Yuv {
+    private fun decodeFrame(br: BoolReader, h: Headers, cancel: (() -> Unit)?, cut: ((ImageDecodeException, Int) -> Unit)?): Yuv {
         val mbW = h.mbW
         val mbH = h.mbH
         val yStride = mbW * 16
@@ -603,10 +607,25 @@ internal object Vp8Decoder {
         val work = IntArray(YUV_SIZE)
         val mb = Mb(mbW)
 
+        // A fault ends the frame at the start of its row of macroblocks.
+        var rows = mbH
+        var fault: ImageDecodeException? = null
+        fun stop(row: Int, message: String) {
+            val e = ImageDecodeException("WebP lossy: $message")
+            if (cut == null) throw e
+            rows = row
+            fault = e
+        }
+
         for (mbY in 0 until mbH) {
+            if (fault != null) break
             cancel?.invoke()
             val tokens = h.parts[mbY and (h.parts.size - 1)]
             parseIntraModeRow(br, h, mb)
+            if (br.eof) {
+                stop(mbY, "the first partition ends before its macroblocks")
+                break
+            }
             // ReconstructRow's left border, reset for each row.
             for (j in 0 until 16) work[Y_OFF + j * BPS - 1] = 129
             for (j in 0 until 8) {
@@ -641,7 +660,10 @@ internal object Vp8Decoder {
                     val info = strengths[mb.segment[mbX]][if (mb.isI4x4[mbX]) 1 else 0]
                     filters[mbY * mbW + mbX] = if (!skip && !info.inner) FilterInfo(info.limit, info.ilevel, true, info.hevThresh) else info
                 }
-                if (tokens.eof) err("a token partition ends before its macroblocks")
+                if (tokens.eof) {
+                    stop(mbY, "a token partition ends before its macroblocks")
+                    break
+                }
                 reconstruct(work, mb, mbX, mbY, mbW, mbH, topY, topU, topV)
                 // Out to the frame planes.
                 val yAt = mbY * 16 * yStride + mbX * 16
@@ -659,12 +681,18 @@ internal object Vp8Decoder {
         }
 
         if (filters != null) {
-            for (mbY in 0 until mbH) {
+            for (mbY in 0 until rows) {
                 cancel?.invoke()
                 for (mbX in 0 until mbW) {
                     filterMacroblock(h.filterType, filters[mbY * mbW + mbX]!!, yPlane, uPlane, vPlane, yStride, uvStride, mbX, mbY)
                 }
             }
+        }
+        fault?.let { e ->
+            // The missing row would change those above it: its chroma is mixed into the last one, and the
+            // normal loop filter changes three rows of chroma, which are six of the picture and mixed into a seventh.
+            val spoiled = if (h.filterType == 2) 7 else 1
+            cut?.invoke(e, minOf(maxOf(rows * 16 - spoiled, 0), h.height))
         }
         return Yuv(h.width, h.height, yPlane, uPlane, vPlane, yStride, uvStride)
     }

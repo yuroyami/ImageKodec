@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec.codec
 
+import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.internal.ByteReader
 
 internal object GifLooping {
@@ -34,23 +35,32 @@ internal object GifLooping {
     }
 
     /** The data of the sub-blocks at this place, up to the empty one, measured first so that it is copied once. */
-    fun ByteReader.subBlocks(): ByteArray {
+    fun ByteReader.subBlocks(cutShort: ((ImageDecodeException) -> Unit)? = null): ByteArray {
         val start = pos
         var size = 0
-        while (true) {
-            val n = u8()
-            if (n == 0) break
-            skip(n)
-            size += n
+        try {
+            while (true) {
+                val n = u8()
+                if (n == 0) break
+                if (cutShort != null) size += minOf(n, remaining)
+                skip(n)
+                if (cutShort == null) size += n
+            }
+        } catch (e: ImageDecodeException) {
+            if (cutShort == null) throw e
+            cutShort(e)
+            pos += remaining
         }
+        val end = pos
         pos = start
         val out = ByteArray(size)
         var at = 0
-        while (true) {
-            val n = u8()
-            if (n == 0) return out
+        while (at < size) {
+            val n = minOf(u8(), size - at)
             copyInto(out, at, n)
             at += n
         }
+        pos = end
+        return out
     }
 }

@@ -36,6 +36,22 @@ baseline file, softer in a progressive one, and in drifting colours in a sequent
 coding. The blocks after a damaged byte may be wrong. A JPEG with restart markers finds its place again at
 the next one.
 
+`decodePartial` does the same for a damaged PNG, GIF, BMP or WebP file, which `decode` refuses:
+
+```kotlin
+val part = ImageKodec.decodePartial(bytes)
+show(part.bitmap)                                   // full size, transparent where nothing could be read
+part.damage?.let { warn(it.message) }               // null for an undamaged file
+part.readableRows                                   // how many rows are whole; isRowReadable(y) tells which
+```
+
+The rows of a cut file are its first ones, but the last ones in most BMP files, whose rows go up. An interlaced
+PNG or GIF keeps the passes that are there. A lossy WebP loses up to 7 rows above the cut too, since the
+missing blocks would change them. The rows of a PNG after a chunk with a wrong checksum are drawn, but not counted as
+readable unless the checksum of all the pixel data is right. GIF, BMP and WebP have no checksum, so a changed
+byte there can give wrong pixels without a report. Of an animation it gives the first frame. It takes no
+orientation or colour target: use `part.bitmap.oriented(...)` and `convertToSrgb`.
+
 `probeOrNull` returns null where `probe` would throw.
 
 ## Decode a still

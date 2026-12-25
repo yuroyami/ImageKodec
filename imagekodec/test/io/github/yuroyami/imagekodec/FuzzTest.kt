@@ -594,6 +594,10 @@ class FuzzTest {
         if (format == ImageFormat.PNG || format == ImageFormat.TIFF || format == ImageFormat.AVIF || format == ImageFormat.HEIC || format == ImageFormat.JXL || format == ImageFormat.JXR) {
             mustFailCleanly("$label decode16", picture) { ImageKodec.decode16(bytes, applyOrientation = true) }
         }
+        // These go on past a fault that ends the plain decode (#201).
+        if (format == ImageFormat.PNG || format == ImageFormat.GIF || format == ImageFormat.BMP || format == ImageFormat.WEBP) {
+            mustFailCleanly("$label decodePartial", picture) { ImageKodec.decodePartial(bytes) }
+        }
         // A file that declares its colour converts through it when asked, so a profile's tables
         // and the chunks' values take the damage too.
         if (info?.colorProfile != null) {

@@ -3,6 +3,7 @@ package io.github.yuroyami.imagekodec.codec
 import io.github.yuroyami.imagekodec.codec.GifLooping.subBlocks
 import io.github.yuroyami.imagekodec.internal.FrameGuard
 import io.github.yuroyami.imagekodec.internal.FrameHook
+import io.github.yuroyami.imagekodec.internal.Salvage
 import io.github.yuroyami.imagekodec.internal.keptPixels
 import io.github.yuroyami.imagekodec.internal.kept
 import io.github.yuroyami.imagekodec.internal.ofCanvas
@@ -53,12 +54,16 @@ internal object GifDecoder {
      * [cancellationCheck], when given, runs every few thousand LZW codes and after each
      * frame is composited, and may throw (e.g. `CoroutineContext.ensureActive`) to abandon a
      * decode whose result no longer matters, such as a fast-scrolled-away Coil request.
+     *
+     * With [salvage], which goes with a [maxFrames] of 1, a fault in the data of the frame goes there,
+     * and the frame has the rows that can be read.
      */
     fun decode(
         data: ByteArray,
         maxFrames: Int,
         cancellationCheck: (() -> Unit)? = null,
         frameHook: FrameHook? = null,
+        salvage: Salvage? = null,
     ): KiteAnimation {
         val r = ByteReader(data)
 
@@ -121,9 +126,14 @@ internal object GifDecoder {
                     guard.add(width.toLong() * height)
 
                     val minCodeSize = r.u8()
-                    val compressed = r.subBlocks()
-                    var indices = lzwDecode(compressed, minCodeSize, fw * fh, cancellationCheck)
+                    val compressed = r.subBlocks(salvage?.let { s -> { e -> s.report(e) } })
+                    var indices = lzwDecode(compressed, minCodeSize, fw * fh, cancellationCheck, salvage)
+                    val stored = indices.size / fw
+                    if (stored < fh) indices = indices.copyOf(fw * fh)
                     if (interlaced) indices = deinterlace(indices, fw, fh)
+                    // The rows of the frame that the data reaches.
+                    val there = if (stored < fh) BooleanArray(fh).also { rowsInOrder(fh, interlaced) { y, at -> it[y] = at < stored } } else null
+                    salvage?.start(height)
 
                     // Disposal 3 needs the pre-draw canvas back afterwards.
                     val before = if (disposal == 3) canvas.copyOf() else null
@@ -134,16 +144,24 @@ internal object GifDecoder {
                     for (row in 0 until fh) {
                         val y = fy + row
                         if (y >= height) break
+                        if (there != null && !there[row]) {
+                            salvage!!.lose(y)
+                            continue
+                        }
                         var src = row * fw
                         var dst = y * width + fx
                         for (col in 0 until fw) {
                             if (fx + col >= width) break
                             val idx = indices[src].toInt() and 0xFF
                             if (idx != transparentIndex) {
-                                if (idx >= table.size) {
-                                    throw ImageDecodeException("GIF: color index $idx outside ${table.size}-entry table")
+                                if (idx < table.size) {
+                                    canvas[dst] = table[idx]
+                                } else {
+                                    val e = ImageDecodeException("GIF: color index $idx outside ${table.size}-entry table")
+                                    if (salvage == null) throw e
+                                    salvage.report(e)
+                                    salvage.lose(y)
                                 }
-                                canvas[dst] = table[idx]
                             }
                             src++; dst++
                         }
@@ -251,7 +269,8 @@ internal object GifDecoder {
 
     /**
      * GIF's LZW (GIF89a appendix F). Decodes exactly [expected] indices. Surplus compressed data is
-     * ignored (real encoders pad), and a shortfall is a decode error. It is not ArchiveKodec's
+     * ignored (real encoders pad), and a shortfall is a decode error. With
+     * [salvage] the error goes there, and the indices before it come back. It is not ArchiveKodec's
      * `Lzw`, which decodes a frame in one call that nothing can stop (#227).
      *
      * A code stands for a phrase and the index after it, which are next to each other in the
@@ -262,12 +281,18 @@ internal object GifDecoder {
      * bits. The first pixel fills the 2 bits, so the code after it has 3, as ffmpeg reads it.
      * ImageMagick 6 reads that one at 2 bits and fails on such a file.
      */
-    internal fun lzwDecode(input: ByteArray, minCodeSize: Int, expected: Int, cancel: (() -> Unit)?): ByteArray {
+    internal fun lzwDecode(input: ByteArray, minCodeSize: Int, expected: Int, cancel: (() -> Unit)?, salvage: Salvage? = null): ByteArray {
         if (minCodeSize < 1 || minCodeSize > 8) {
             throw ImageDecodeException("GIF: LZW minimum code size $minCodeSize out of range")
         }
         val clear = 1 shl minCodeSize
         val out = ByteArray(expected)
+        fun upTo(size: Int, message: String): ByteArray {
+            val e = ImageDecodeException(message)
+            if (salvage == null) throw e
+            salvage.report(e)
+            return out.copyOf(size)
+        }
         val start = IntArray(MAX_CODES)
         val length = IntArray(MAX_CODES)
         var next = clear + 2
@@ -285,7 +310,7 @@ internal object GifDecoder {
                 untilCheck = CHECK_CODES
             }
             while (bits < width) {
-                if (pos == input.size) throw ImageDecodeException("GIF: LZW data ends after $at of $expected pixels")
+                if (pos == input.size) return upTo(at, "GIF: LZW data ends after $at of $expected pixels")
                 buffer = buffer or ((input[pos++].toInt() and 0xFF) shl bits)
                 bits += 8
             }
@@ -298,13 +323,13 @@ internal object GifDecoder {
                 lastLength = 0
                 continue
             }
-            if (code == clear + 1) throw ImageDecodeException("GIF: LZW data ends after $at of $expected pixels")
+            if (code == clear + 1) return upTo(at, "GIF: LZW data ends after $at of $expected pixels")
             // Added before the code is looked up, since the code may be this very entry.
             if (lastLength > 0 && next < MAX_CODES) {
                 start[next] = lastStart
                 length[next++] = lastLength + 1
             }
-            if (code >= next) throw ImageDecodeException("GIF: LZW code $code is not defined yet")
+            if (code >= next) return upTo(at, "GIF: LZW code $code is not defined yet")
             lastStart = at
             if (code < clear) {
                 out[at++] = code.toByte()
@@ -328,15 +353,15 @@ internal object GifDecoder {
     /** Undo the 4-pass interlace: storage order → natural row order. */
     private fun deinterlace(src: ByteArray, w: Int, h: Int): ByteArray {
         val out = ByteArray(src.size)
-        var srcRow = 0
-        for ((start, step) in listOf(0 to 8, 4 to 8, 2 to 4, 1 to 2)) {
-            var y = start
-            while (y < h) {
-                src.copyInto(out, y * w, srcRow * w, (srcRow + 1) * w)
-                srcRow++
-                y += step
-            }
-        }
+        rowsInOrder(h, interlaced = true) { y, at -> src.copyInto(out, y * w, at * w, (at + 1) * w) }
         return out
+    }
+
+    /** Runs [visit] with each of [h] rows and its place in the stored data. */
+    private inline fun rowsInOrder(h: Int, interlaced: Boolean, visit: (y: Int, at: Int) -> Unit) {
+        var at = 0
+        for ((start, step) in if (interlaced) listOf(0 to 8, 4 to 8, 2 to 4, 1 to 2) else listOf(0 to 1)) {
+            for (y in start until h step step) visit(y, at++)
+        }
     }
 }

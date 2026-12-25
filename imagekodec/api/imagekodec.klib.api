@@ -927,6 +927,18 @@ final class io.github.yuroyami.imagekodec/MotionPhotoInfo { // io.github.yuroyam
     }
 }
 
+final class io.github.yuroyami.imagekodec/PartialImage { // io.github.yuroyami.imagekodec/PartialImage|null[0]
+    final val bitmap // io.github.yuroyami.imagekodec/PartialImage.bitmap|{}bitmap[0]
+        final fun <get-bitmap>(): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/PartialImage.bitmap.<get-bitmap>|<get-bitmap>(){}[0]
+    final val damage // io.github.yuroyami.imagekodec/PartialImage.damage|{}damage[0]
+        final fun <get-damage>(): io.github.yuroyami.imagekodec/ImageDecodeException? // io.github.yuroyami.imagekodec/PartialImage.damage.<get-damage>|<get-damage>(){}[0]
+    final val readableRows // io.github.yuroyami.imagekodec/PartialImage.readableRows|{}readableRows[0]
+        final fun <get-readableRows>(): kotlin/Int // io.github.yuroyami.imagekodec/PartialImage.readableRows.<get-readableRows>|<get-readableRows>(){}[0]
+
+    final fun isRowReadable(kotlin/Int): kotlin/Boolean // io.github.yuroyami.imagekodec/PartialImage.isRowReadable|isRowReadable(kotlin.Int){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/PartialImage.toString|toString(){}[0]
+}
+
 final class io.github.yuroyami.imagekodec/PngEncodeOptions { // io.github.yuroyami.imagekodec/PngEncodeOptions|null[0]
     constructor <init>(io.github.yuroyami.imagekodec/PngColorType = ..., kotlin/Int? = ..., kotlin/Boolean = ..., kotlin/Int = ...) // io.github.yuroyami.imagekodec/PngEncodeOptions.<init>|<init>(io.github.yuroyami.imagekodec.PngColorType;kotlin.Int?;kotlin.Boolean;kotlin.Int){}[0]
 
@@ -1064,6 +1076,7 @@ final object io.github.yuroyami.imagekodec/ImageKodec { // io.github.yuroyami.im
     final fun decodeJpegComponents(kotlin/ByteArray, kotlin/Int = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/JpegComponents // io.github.yuroyami.imagekodec/ImageKodec.decodeJpegComponents|decodeJpegComponents(kotlin.ByteArray;kotlin.Int;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decodeJpxComponents(kotlin/ByteArray, kotlin/Int = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/JpxComponents // io.github.yuroyami.imagekodec/ImageKodec.decodeJpxComponents|decodeJpxComponents(kotlin.ByteArray;kotlin.Int;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decodePage(kotlin/ByteArray, kotlin/Int, kotlin/Boolean = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/ImageKodec.decodePage|decodePage(kotlin.ByteArray;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
+    final fun decodePartial(kotlin/ByteArray, kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/PartialImage // io.github.yuroyami.imagekodec/ImageKodec.decodePartial|decodePartial(kotlin.ByteArray;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decodeReduced(kotlin/ByteArray, kotlin/Int, io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/ImageKodec.decodeReduced|decodeReduced(kotlin.ByteArray;kotlin.Int;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decodeScaled(kotlin/ByteArray, kotlin/Int, kotlin/Int, kotlin/Boolean = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap // io.github.yuroyami.imagekodec/ImageKodec.decodeScaled|decodeScaled(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]
     final fun decodeThumbnail(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ..., io.github.yuroyami.imagekodec/ColorTarget = ..., kotlin/Function0<kotlin/Unit>? = ...): io.github.yuroyami.imagekodec/KiteBitmap? // io.github.yuroyami.imagekodec/ImageKodec.decodeThumbnail|decodeThumbnail(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Boolean;io.github.yuroyami.imagekodec.ColorTarget;kotlin.Function0<kotlin.Unit>?){}[0]

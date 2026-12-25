@@ -81,8 +81,15 @@ internal object Vp8lDecoder {
 
     private fun err(msg: String): Nothing = throw ImageDecodeException("WebP lossless: $msg")
 
-    /** Decode the VP8L chunk at [offset] (length [length]) into packed ARGB. [cancel] runs every 64 rows of each stage. */
-    fun decode(data: ByteArray, offset: Int, length: Int, cancel: (() -> Unit)? = null): Pixels {
+    /**
+     * Decode the VP8L chunk at [offset] (length [length]) into packed ARGB. [cancel] runs every 64 rows of each stage.
+     *
+     * With [cut], a fault among the pixels goes there with the number of pixels before it, counted
+     * from the top left, and the rest comes back as 0 (#201).
+     */
+    fun decode(
+        data: ByteArray, offset: Int, length: Int, cancel: (() -> Unit)? = null, cut: ((ImageDecodeException, Int) -> Unit)? = null,
+    ): Pixels {
         val br = BitReader(data, offset, length)
         if (br.read(8) != 0x2F) err("bad signature byte")
         val width = br.read(14) + 1
@@ -91,17 +98,18 @@ internal object Vp8lDecoder {
         if (br.read(3) != 0) err("unknown version")
         if (width > MAX_DIMENSION || height > MAX_DIMENSION) err("${width}x$height too large")
         if (width.toLong() * height > MAX_PIXELS) err("${width}x$height exceeds safety limits")
-        return Pixels(width, height, decodeImage(br, width, height, isTopLevel = true, cancel))
+        return Pixels(width, height, decodeImage(br, width, height, isTopLevel = true, cancel, cut))
     }
 
     class Pixels(val width: Int, val height: Int, val argb: IntArray)
 
     /**
      * A VP8L image stream with no header, [width] by [height], as an `ALPH` chunk compresses a lossy
-     * image's opacity with it: its green channel holds the levels.
+     * image's opacity with it: its green channel holds the levels. [cut] is that of [decode].
      */
-    fun decodeImageStream(data: ByteArray, offset: Int, length: Int, width: Int, height: Int, cancel: (() -> Unit)?): IntArray =
-        decodeImage(BitReader(data, offset, length), width, height, isTopLevel = true, cancel)
+    fun decodeImageStream(
+        data: ByteArray, offset: Int, length: Int, width: Int, height: Int, cancel: (() -> Unit)?, cut: ((ImageDecodeException, Int) -> Unit)? = null,
+    ): IntArray = decodeImage(BitReader(data, offset, length), width, height, isTopLevel = true, cancel, cut)
 
     // --- image stream ------------------------------------------------------------
 
@@ -113,7 +121,9 @@ internal object Vp8lDecoder {
         val data: IntArray,
     )
 
-    private fun decodeImage(br: BitReader, width: Int, height: Int, isTopLevel: Boolean, cancel: (() -> Unit)?): IntArray {
+    private fun decodeImage(
+        br: BitReader, width: Int, height: Int, isTopLevel: Boolean, cancel: (() -> Unit)?, cut: ((ImageDecodeException, Int) -> Unit)? = null,
+    ): IntArray {
         var w = width
         val transforms = ArrayList<Transform>(4)
 
@@ -152,7 +162,20 @@ internal object Vp8lDecoder {
             }
         }
 
-        var pixels = decodeEntropyCoded(br, w, height, isTopLevel, cancel)
+        var fault: ImageDecodeException? = null
+        var known = 0
+        var pixels = decodeEntropyCoded(
+            br, w, height, isTopLevel, cancel,
+            if (cut == null) null else { e, at ->
+                fault = e
+                known = at
+            },
+        )
+        if (fault != null) {
+            // Of a palette with several pixels in one, a pixel here is up to eight of the picture.
+            val packed = transforms.firstOrNull { it.type == COLOR_INDEXING_TRANSFORM }?.bits ?: 0
+            known = known / w * width + minOf((known % w) shl packed, width)
+        }
 
         for (i in transforms.indices.reversed()) {
             val t = transforms[i]
@@ -165,6 +188,11 @@ internal object Vp8lDecoder {
                 else -> pixels
             }
             if (t.type == COLOR_INDEXING_TRANSFORM) w = width
+        }
+        // The transforms take a pixel from those before it, so the ones after the fault spoil none.
+        fault?.let { e ->
+            pixels.fill(0, known)
+            cut?.invoke(e, known)
         }
         return pixels
     }
@@ -187,6 +215,7 @@ internal object Vp8lDecoder {
         height: Int,
         isTopLevel: Boolean,
         cancel: (() -> Unit)?,
+        cut: ((ImageDecodeException, Int) -> Unit)?,
     ): IntArray {
         // Optional colour cache, present at every level.
         var cacheBits = 0
@@ -267,56 +296,61 @@ internal object Vp8lDecoder {
         }
 
         var group = groupAt(0, 0)
-        while (at < out.size) {
-            if (jumped || x and tileMask == 0) {
-                group = groupAt(x, y)
-                jumped = false
-                if (y >= nextCheck) {
-                    cancel?.invoke()
-                    nextCheck = y + 64
-                }
-            }
-
-            val code = group.green.decode(br)
-            when {
-                code < NUM_LITERAL_CODES -> {
-                    // Literal: green came from the first tree, the rest follow.
-                    val red = group.red.decode(br)
-                    val blue = group.blue.decode(br)
-                    val alpha = group.alpha.decode(br)
-                    val pixel = (alpha shl 24) or (red shl 16) or (code shl 8) or blue
-                    out[at++] = pixel
-                    if (cache != null) cache[cacheHash(pixel, cacheBits)] = pixel
-                    x++
-                    if (x == width) { x = 0; y++ }
-                }
-                code < NUM_LITERAL_CODES + NUM_LENGTH_CODES -> {
-                    // Back reference.
-                    val length = prefixValue(br, code - NUM_LITERAL_CODES)
-                    val distCode = group.distance.decode(br)
-                    val distance = planeCodeToDistance(width, prefixValue(br, distCode))
-                    if (distance > at) err("back reference of $distance at pixel $at")
-                    if (at + length > out.size) err("back reference overruns the image")
-                    var src = at - distance
-                    repeat(length) {
-                        val p = out[src++]
-                        out[at++] = p
-                        if (cache != null) cache[cacheHash(p, cacheBits)] = p
+        try {
+            while (at < out.size) {
+                if (jumped || x and tileMask == 0) {
+                    group = groupAt(x, y)
+                    jumped = false
+                    if (y >= nextCheck) {
+                        cancel?.invoke()
+                        nextCheck = y + 64
                     }
-                    x = at % width
-                    y = at / width
-                    jumped = true
                 }
-                else -> {
-                    // Colour cache hit.
-                    val cacheArr = cache ?: err("cache index without a colour cache")
-                    val index = code - NUM_LITERAL_CODES - NUM_LENGTH_CODES
-                    if (index >= cacheArr.size) err("colour cache index $index out of ${cacheArr.size}")
-                    out[at++] = cacheArr[index]
-                    x++
-                    if (x == width) { x = 0; y++ }
+
+                val code = group.green.decode(br)
+                when {
+                    code < NUM_LITERAL_CODES -> {
+                        // Literal: green came from the first tree, the rest follow.
+                        val red = group.red.decode(br)
+                        val blue = group.blue.decode(br)
+                        val alpha = group.alpha.decode(br)
+                        val pixel = (alpha shl 24) or (red shl 16) or (code shl 8) or blue
+                        out[at++] = pixel
+                        if (cache != null) cache[cacheHash(pixel, cacheBits)] = pixel
+                        x++
+                        if (x == width) { x = 0; y++ }
+                    }
+                    code < NUM_LITERAL_CODES + NUM_LENGTH_CODES -> {
+                        // Back reference.
+                        val length = prefixValue(br, code - NUM_LITERAL_CODES)
+                        val distCode = group.distance.decode(br)
+                        val distance = planeCodeToDistance(width, prefixValue(br, distCode))
+                        if (distance > at) err("back reference of $distance at pixel $at")
+                        if (at + length > out.size) err("back reference overruns the image")
+                        var src = at - distance
+                        repeat(length) {
+                            val p = out[src++]
+                            out[at++] = p
+                            if (cache != null) cache[cacheHash(p, cacheBits)] = p
+                        }
+                        x = at % width
+                        y = at / width
+                        jumped = true
+                    }
+                    else -> {
+                        // Colour cache hit.
+                        val cacheArr = cache ?: err("cache index without a colour cache")
+                        val index = code - NUM_LITERAL_CODES - NUM_LENGTH_CODES
+                        if (index >= cacheArr.size) err("colour cache index $index out of ${cacheArr.size}")
+                        out[at++] = cacheArr[index]
+                        x++
+                        if (x == width) { x = 0; y++ }
+                    }
                 }
             }
+        } catch (e: ImageDecodeException) {
+            if (cut == null) throw e
+            cut(e, at)
         }
         return out
     }

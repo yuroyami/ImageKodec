@@ -1,0 +1,33 @@
+package io.github.yuroyami.imagekodec
+
+/**
+ * What [ImageKodec.decodePartial] read of a file that may be damaged.
+ *
+ * @property bitmap the picture at its full size. Pixels that could not be read are fully transparent.
+ * @property damage the first fault in the pixel data, as [ImageKodec.decode] would throw it, or null when
+ *   none was found
+ */
+public class PartialImage internal constructor(
+    public val bitmap: KiteBitmap,
+    public val damage: ImageDecodeException?,
+    private val rows: BooleanArray?,
+) {
+    /** How many rows of [bitmap] were read whole. */
+    public val readableRows: Int get() = rows?.count { it } ?: bitmap.height
+
+    /**
+     * Whether row [y] of [bitmap], counted from the top, was read whole. The readable rows of a cut
+     * file are the first ones, but the last ones in most BMP files, whose rows go up, and every
+     * second, fourth or eighth one in an interlaced PNG or GIF.
+     *
+     * @throws IllegalArgumentException if the picture has no row [y]
+     */
+    @Throws(IllegalArgumentException::class)
+    public fun isRowReadable(y: Int): Boolean {
+        require(y in 0 until bitmap.height) { "row $y of a picture of ${bitmap.height} rows" }
+        return rows == null || rows[y]
+    }
+
+    override fun toString(): String =
+        "PartialImage(${bitmap.width}x${bitmap.height}, $readableRows rows readable, damage=${damage?.message})"
+}
