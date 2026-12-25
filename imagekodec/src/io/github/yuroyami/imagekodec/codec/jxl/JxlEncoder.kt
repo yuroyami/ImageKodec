@@ -6,6 +6,7 @@ import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
 import io.github.yuroyami.imagekodec.Orientation
+import io.github.yuroyami.imagekodec.codec.ColorChunks
 import io.github.yuroyami.imagekodec.codec.MetadataIo
 import io.github.yuroyami.imagekodec.internal.color.IccForward
 
@@ -72,17 +73,14 @@ internal object JxlEncoder {
             encodePicture(JxlEncPicture.of(bitmap, narrowGray = isGray(m.icc)), options, m, cancel)
         }
 
-    /** The colour space of the samples a profile describes, from its header (ICC.1 7.2.6). */
-    private fun profileSpace(icc: ByteArray): String = if (icc.size < 20) "" else icc.decodeToString(16, 20)
-
-    private fun isGray(icc: ByteArray?): Boolean = icc != null && profileSpace(icc) == "GRAY"
+    private fun isGray(icc: ByteArray?): Boolean = ColorChunks.profileSpace(icc) == "GRAY"
 
     /**
      * [metadata] without a profile of another space than gray or RGB. A CMYK photo decodes to sRGB,
      * so the profile of its ink says nothing of the pixels.
      */
     private fun described(metadata: ImageMetadata): ImageMetadata {
-        val space = profileSpace(metadata.icc ?: return metadata)
+        val space = ColorChunks.profileSpace(metadata.icc ?: return metadata)
         if (space == "GRAY" || space == "RGB ") return metadata
         return ImageMetadata(exif = metadata.exif, xmp = metadata.xmp)
     }

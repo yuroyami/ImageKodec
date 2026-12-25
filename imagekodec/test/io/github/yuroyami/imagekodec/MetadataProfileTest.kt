@@ -53,6 +53,8 @@ class MetadataProfileTest {
         "JPEG XR" to { b, m -> ImageKodec.encodeJxr(b, JxrEncodeOptions(lossless = true), m) },
         "16-bit JPEG XR" to { b, m -> ImageKodec.encodeJxr16(wide(b), JxrEncodeOptions(lossless = true), m) },
         "AVIF" to { b, m -> ImageKodec.encodeAvif(b, HeifEncodeOptions(lossless = true), m) },
+        "lossy AVIF" to { b, m -> ImageKodec.encodeAvif(b, HeifEncodeOptions(quality = 90), m) },
+        "16-bit AVIF" to { b, m -> ImageKodec.encodeAvif16(wide(b), HeifEncodeOptions(lossless = true), m) },
         "animated AVIF" to { b, m -> ImageKodec.encodeAvif(moving(b), HeifEncodeOptions(lossless = true), m) },
     )
 
@@ -83,8 +85,6 @@ class MetadataProfileTest {
         for ((picture, b) in listOf("ramp" to ramp, "ramp with alpha" to clearRamp, "colour" to colour)) {
             for (icc in listOf(gray, rgb, cmyk)) {
                 for ((name, write) in writers + if (b === colour && icc === gray) emptyList() else strict) {
-                    // One gray channel of 16 bits under an RGB profile is refused as well, since the type follows the channels.
-                    if (name == "16-bit PNG" && icc === rgb && b !== colour) continue
                     val label = "$name of the $picture with a ${space(icc)} profile"
                     val data = write(b, ImageMetadata(xmp = "<x:xmpmeta/>", icc = icc))
                     val written = ImageKodec.readMetadata(data).icc
@@ -93,9 +93,8 @@ class MetadataProfileTest {
                         assertEquals(if (channels(data) == 1) "GRAY" else "RGB ", space(written), label)
                     }
                     if (icc === cmyk) assertNull(written, label)
-                    if (icc === rgb && b === colour && name != "gray JPEG") assertNotNull(written, label)
-                    // These write a gray picture as RGB for an RGB profile (#263, #305).
-                    if (icc === rgb && name in WIDENING) assertNotNull(written, label)
+                    // A gray picture is written in colour for an RGB profile (#263, #305), unless the options ask for one component.
+                    if (icc === rgb && name != "gray JPEG") assertNotNull(written, label)
                 }
             }
         }
@@ -120,6 +119,19 @@ class MetadataProfileTest {
         assertContentEquals(clearRamp.argb, ImageKodec.decode(png).argb)
     }
 
+    /** A gray picture keeps the colours an RGB profile gives it: 64 of a gamma of 1.0 is 137 in sRGB. */
+    @Test
+    fun aGrayPictureWithAnRgbProfileKeepsItsColours() {
+        val linear = ProfileFixtures.rgb(1.0)
+        val lossy = setOf("JPEG", "Jpegli", "JPEG with options", "colour JPEG", "lossy WebP", "lossy AVIF", "JP2")
+        for ((name, write) in writers.filter { it.first != "gray JPEG" } + strict) {
+            val data = write(ramp, ImageMetadata(icc = linear))
+            assertContentEquals(linear, ImageKodec.readMetadata(data).icc, name)
+            val got = ImageKodec.decode(data, colorTarget = ColorTarget.Srgb()).argb[64] and 0xFF
+            assertTrue(got in if (name in lossy) 131..143 else 136..138, "$name: $got")
+        }
+    }
+
     /** CMYK ink keeps its CMYK profile, and loses one of another space. */
     @Test
     fun inkKeepsItsProfile() {
@@ -131,9 +143,5 @@ class MetadataProfileTest {
             assertContentEquals(cmyk, ImageKodec.readMetadata(write(ImageMetadata(icc = cmyk))).icc, name)
             assertNull(ImageKodec.readMetadata(write(ImageMetadata(icc = rgb))).icc, name)
         }
-    }
-
-    private companion object {
-        val WIDENING = setOf("TIFF", "16-bit TIFF", "JP2", "JPEG XL")
     }
 }

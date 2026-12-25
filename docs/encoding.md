@@ -58,7 +58,7 @@ val twelve = ImageKodec.encodeJpeg16(bitmap16, JpegEncodeOptions(quality = 90, p
 val lossless = ImageKodec.encodeJpeg16(bitmap16, JpegEncodeOptions(lossless = true, precision = 16, predictor = 7))
 ```
 
-- The defaults write what `encodeJpeg(bitmap, 90)` writes, byte for byte, except that a gray bitmap becomes one component, which is smaller. `JpegGrayscale.Never` keeps three; `Always` writes the luma of a colour bitmap.
+- The defaults write what `encodeJpeg(bitmap, 90)` writes, byte for byte, except that a gray bitmap becomes one component, which is smaller. `JpegGrayscale.Never` keeps three; `Always` writes the luma of a colour bitmap. With an RGB ICC profile in the metadata, `Auto` writes a gray bitmap in three components, which is what the profile describes.
 - `progressive` writes the scan script libjpeg uses by default: the DC coefficients at half precision, the AC coefficients in bands and two steps of successive approximation, then the last bits. Its Huffman tables are built for the file, since the example tables have no end-of-band runs.
 - `optimizeHuffman` builds the Huffman tables of a sequential file from its own symbol counts in a second pass. A 12-bit or lossless Huffman file always gets them.
 - `arithmetic` codes the same coefficients with the QM coder of T.81 Annex D, about a tenth smaller than Huffman coding with built tables. `arithmeticDcLower`, `arithmeticDcUpper` and `arithmeticAcThreshold` set the conditioning of the DAC segment. Browsers do not read arithmetic-coded files; libjpeg-turbo does.
@@ -151,7 +151,8 @@ val ink = ImageKodec.encodeJxrCmyk(width, height, cmyk, JxrEncodeOptions(lossles
   lowpass, highpass and flexbits packets, all DC packets first, so a reader can stop early.
 - The ICC profile, the XMP packet and the EXIF block of an `ImageMetadata` go into the file's
   directory. The EXIF orientation becomes the Transformation tag, the camera's make, model and
-  dates become tags of the directory, and the EXIF and GPS directories are copied after it.
+  dates become tags of the directory, and the EXIF and GPS directories are copied after it. With an RGB
+  profile a gray bitmap is written as RGB.
 - `cancellationCheck` runs before each row of macroblocks and may throw to stop the encode.
 - `encodeJxrCmyk` writes CMYK ink, four samples a pixel from no ink (0) to full, as
   `encodeTiffCmyk` takes it: 32bppCMYK from a `ByteArray`, 64bppCMYK from a `ShortArray` (#189).
@@ -338,7 +339,7 @@ val bmp = ImageKodec.encodeBmp(upright, BmpEncodeOptions(), kept)    // ICC only
 - Every format but TIFF and JPEG XR stores the blocks whole, and `readMetadata` gives back each byte for byte. One exception: JPEG, HEIC and AVIF leave out the XMP fields that promise the video of a Motion Photo, since an encoder writes no video (#212).
 - A TIFF or JPEG XR file has no place for an EXIF block as such. Its descriptive tags (make, model, dates, orientation, and in a TIFF the resolution) join the file's directory, and its EXIF, GPS and Interoperability directories are copied after it, little endian, at new offsets. `readMetadata` builds a block again from the same directories, so a block read back from such a file returns byte for byte the next time through. The thumbnail directory (IFD1) is left out, and a maker note that holds offsets of its own points to the wrong place once moved, as after any editor that moves it.
 - `readMetadata` gives a TIFF or JPEG XR file an EXIF block only when the file points to an EXIF or GPS directory; the tags of a plain scan are not EXIF.
-- An encoder writes an ICC profile only when it is of the colour space the file is in (#283). `decode` gives RGB pixels, so the CMYK profile of a print photo is left out of every format but a CMYK TIFF or JPEG XR. A gray profile stays with a gray picture, which JPEG and PNG then write as gray samples, and is left out of a picture with colour and of WebP, GIF and BMP, which have no gray samples. An RGB profile stays with a gray picture in TIFF, JPEG 2000 and JPEG XL, which then write the picture as RGB, and in PNG; a gray JPEG, JPEG XR, HEIC or AVIF goes without it. TIFF, JPEG 2000, JPEG XL and PNG with options refuse a gray profile on a picture with colour.
+- An encoder writes an ICC profile only when it is of the colour space the file is in (#283). `decode` gives RGB pixels, so the CMYK profile of a print photo is left out of every format but a CMYK TIFF or JPEG XR. A gray profile stays with a gray picture, which JPEG and PNG then write as gray samples, and is left out of a picture with colour and of WebP, GIF and BMP, which have no gray samples. An RGB profile stays with a gray picture, which every format then holds in colour, since the profile describes three channels; only a bi-level TIFF page and a JPEG of `JpegGrayscale.Always` go without it. TIFF, JPEG 2000, JPEG XL and PNG with options refuse a gray profile on a picture with colour.
 - JPEG writes an EXIF block or an XMP packet only when it fits one segment, about 64 KB. A profile of any size up to 255 segments goes in.
 - JPEG XL reads `Exif` and `xml ` boxes also when a `brob` box holds them compressed with Brotli, as `exiftool -api Compress=1` and libjxl write them. ArchiveKodec decompresses them.
 - GIF and BMP have no place for EXIF, and BMP none for XMP: those blocks are left out. A GIF's pixels and a BMP's pixels are those the calls without metadata write, and with empty metadata the bytes are the same.
@@ -404,7 +405,8 @@ val kept = ImageKodec.encodeHeic(upright, HeifEncodeOptions(thumbnailSize = 320)
 (#176). AV1 is royalty-free, so the encoder needs no module. It takes the same `HeifEncodeOptions` as
 `encodeHeic`, and the file has the same structure: colour in BT.601's matrix in full range signalled as
 sRGB, alpha as an auxiliary image (`auxC` `urn:mpeg:mpegB:cicp:systems:auxiliary:alpha`), a thumbnail, `irot` and `imir`, and the ICC profile, EXIF and
-XMP of an `ImageMetadata`.
+XMP of an `ImageMetadata`. Both code a gray picture as luma alone, or in three channels with an RGB
+profile.
 
 ```kotlin
 val avif = ImageKodec.encodeAvif(bitmap, quality = 60)

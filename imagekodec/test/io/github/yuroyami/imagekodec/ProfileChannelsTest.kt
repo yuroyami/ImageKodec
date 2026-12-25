@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec
 
+import io.github.yuroyami.imagekodec.codec.avif.AvifContainer
+import io.github.yuroyami.imagekodec.codec.avif.AvifProperty
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -9,7 +11,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * An ICC profile describes as many channels as its colour space has, so a TIFF or a JP2 file holds that
+ * An ICC profile describes as many channels as its colour space has, so a file with one holds that
  * many: three for the RGB profile of a black and white photo, one for a gray profile (#263).
  */
 class ProfileChannelsTest {
@@ -144,6 +146,68 @@ class ProfileChannelsTest {
         assertContentEquals(ImageKodec.encodeJp2(colour, plain), ImageKodec.encodeJp2(colour, plain, ImageMetadata(icc = gray)))
         for (bitmap in listOf(ramp, colour)) {
             assertContentEquals(ImageKodec.encodeJp2(bitmap, lossless), ImageKodec.encodeJp2(bitmap, lossless, ImageMetadata(icc = ProfileFixtures.cmyk())))
+        }
+    }
+
+    /** The channels of a JPEG, JPEG XR or HEIF file's samples: a HEIF one says them of its primary item in `pixi`. */
+    private fun channels(file: ByteArray): Int = when (ImageKodec.detect(file)) {
+        ImageFormat.AVIF -> AvifContainer.parse(file).let { c -> c.items.getValue(c.primary!!).property<AvifProperty.PixelInfo>()!!.depths.size }
+        else -> ImageKodec.probe(file).colorChannels
+    }
+
+    private val exactHeif = HeifEncodeOptions(lossless = true, thumbnailSize = 4)
+
+    /** The writers of JPEG, JPEG XR and AVIF files that choose the channels themselves (#263). */
+    private fun choosing(b: KiteBitmap, m: ImageMetadata) = listOf(
+        "JPEG" to ImageKodec.encodeJpeg(b, JpegEncodeOptions(quality = 100), m),
+        "Jpegli" to ImageKodec.encodeJpeg(b, JpegEncodeOptions(quality = 100, encoder = JpegEncoderKind.Jpegli), m),
+        "lossless JPEG" to ImageKodec.encodeJpeg(b, JpegEncodeOptions(lossless = true), m),
+        "JPEG XR" to ImageKodec.encodeJxr(b, JxrEncodeOptions(lossless = true), m),
+        "AVIF" to ImageKodec.encodeAvif(b, exactHeif, m),
+        "AVIF grid" to ImageKodec.encodeAvif(b.scaled80(), HeifEncodeOptions(lossless = true, tileSize = 64), m),
+        "AVIF sequence" to ImageKodec.encodeAvif(KiteAnimation(8, 8, listOf(KiteFrame(b, 10, 1), KiteFrame(b, 10, 1)), 0), HeifEncodeOptions(lossless = true), m),
+    )
+
+    /** The bitmap repeated to 80 by 80, more than one tile. */
+    private fun KiteBitmap.scaled80() = KiteBitmap(80, 80, IntArray(6400) { argb[it / 80 % 8 * 8 + it % 8] })
+
+    @Test
+    fun everyWriterThatChoosesItsChannelsFollowsTheProfile() {
+        for ((name, file) in choosing(ramp, ImageMetadata(icc = rgb))) {
+            assertEquals(3, channels(file), name)
+            assertContentEquals(rgb, ImageKodec.readMetadata(file).icc, name)
+            val stored = ImageKodec.decode(file)
+            val want = ImageKodec.convertToSrgb(stored, ColorProfile(icc = rgb))
+            assertTrue(want.argb[30] and 255 != stored.argb[30] and 255, "$name: the profile changes the samples")
+            for ((i, p) in srgb(file).withIndex()) assertTrue(abs((p and 255) - (want.argb[i] and 255)) <= 1, "$name, pixel $i")
+        }
+        for ((name, file) in choosing(ramp, ImageMetadata(icc = gray))) {
+            assertEquals(1, channels(file), name)
+            assertContentEquals(gray, ImageKodec.readMetadata(file).icc, name)
+        }
+        for ((name, file) in choosing(ramp, ImageMetadata())) assertEquals(1, channels(file), name)
+    }
+
+    @Test
+    fun wideSamplesOfTheOtherWritersFollowTheProfile() {
+        val one = KiteBitmap16(5, 4, 1, ShortArray(20) { (it * 3271).toShort() })
+        val three = KiteBitmap16(5, 4, 3, ShortArray(60) { (it / 3 * 3271).toShort() })
+        fun files(b: KiteBitmap16, icc: ByteArray) = ImageMetadata(icc = icc).let { m ->
+            listOf(
+                "JPEG" to ImageKodec.encodeJpeg16(b, JpegEncodeOptions(lossless = true, precision = 16), m),
+                "JPEG XR" to ImageKodec.encodeJxr16(b, JxrEncodeOptions(lossless = true), m),
+                "AVIF" to ImageKodec.encodeAvif16(b, HeifEncodeOptions(lossless = true), m),
+            )
+        }
+        for (b in listOf(one, three)) {
+            for ((icc, count) in listOf(rgb to 3, gray to 1)) {
+                for ((name, file) in files(b, icc)) {
+                    assertEquals(count, channels(file), name)
+                    assertContentEquals(icc, ImageKodec.readMetadata(file).icc, name)
+                    val back = ImageKodec.decode16(file)
+                    if (name != "AVIF") for (i in 0 until 20) assertEquals(one.samples[i], back.samples[i * back.channels], "$name, pixel $i")
+                }
+            }
         }
     }
 }

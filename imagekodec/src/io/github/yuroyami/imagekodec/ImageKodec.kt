@@ -962,7 +962,8 @@ public object ImageKodec {
      * value, a palette where a picture of 8-bit samples has 256 colours or fewer, and a `tRNS`
      * colour key in place of an alpha channel where the alpha allows it. A fixed type is written
      * as asked, and [decode16] then gives the channels that type has: a gray type gives one
-     * channel, or two with a colour key, and a palette three, or four with `tRNS`.
+     * channel, or two with a colour key, and a palette three, or four with `tRNS`. An RGB profile in
+     * [metadata] makes Auto write gray samples in a colour type, so they come back as RGB.
      *
      * @throws IllegalArgumentException as [encodePng] with options does
      */
@@ -1290,6 +1291,9 @@ public object ImageKodec {
      * writes it. Alpha is discarded. The defaults of [JpegEncodeOptions] write what
      * `encodeJpeg(bitmap, 90)` writes, except that a gray bitmap becomes one component.
      *
+     * An ICC profile describes the components, so [JpegGrayscale.Auto] writes a gray bitmap in three
+     * with an RGB one.
+     *
      * A lossless file from an 8-bit bitmap keeps every sample: [decode] returns the same pixels.
      * [cancellationCheck], when given, runs once a row of MCUs and once a scan, and may throw to
      * stop the encode; what it throws comes out of this call as it is.
@@ -1404,7 +1408,8 @@ public object ImageKodec {
      * the runner of [setTileRunner] encodes. [HeifEncodeOptions.thumbnailSize] adds a thumbnail item, and
      * [HeifEncodeOptions.orientation] writes `irot` and `imir`.
      *
-     * [metadata] adds its ICC profile as a `colr` `prof` property, its EXIF block as an `Exif` item and
+     * [metadata] adds its ICC profile as a `colr` `prof` property: with an RGB one a gray bitmap codes all
+     * three channels. It adds its EXIF block as an `Exif` item and
      * its XMP packet as a `mime` item, which [readMetadata] reads back; a gain map is not written, and
      * the XMP fields that promise the video of a Motion Photo are left out (#212).
      * [cancellationCheck] runs at least once a tile and once a row of coding blocks, and what it throws
@@ -1561,7 +1566,8 @@ public object ImageKodec {
      * quality, 4:4:4 or 4:2:0 chroma, the overlap mode, quantizers per channel and per tile,
      * tiles, spatial or frequency order, and planar or interleaved alpha. The ICC profile, XMP
      * packet and EXIF block of [metadata] go into the file's directory, the EXIF orientation as
-     * its Transformation tag; a [ImageMetadata.gainMap] is left out. [cancellationCheck] runs
+     * its Transformation tag; a [ImageMetadata.gainMap] is left out. With an RGB profile a gray
+     * bitmap is written as RGB. [cancellationCheck] runs
      * before each row of macroblocks of each codestream and may throw to stop the encode.
      *
      * @throws IllegalArgumentException if [bitmap] has more than 2^28 pixels, or [options] asks
@@ -1577,7 +1583,8 @@ public object ImageKodec {
 
     /**
      * [encodeJxr] for 16-bit samples: 16bppGray, 48bppRGB or 64bppRGBA, as [bitmap] has one,
-     * three or four channels; gray with alpha goes as 64bppRGBA. Chroma stays 4:4:4.
+     * three or four channels; gray with alpha goes as 64bppRGBA. Chroma stays 4:4:4. An RGB
+     * profile makes gray 48bppRGB, and a gray one makes gray of three equal channels.
      *
      * @throws IllegalArgumentException as [encodeJxr] does
      */

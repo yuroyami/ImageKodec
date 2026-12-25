@@ -149,6 +149,24 @@ class HeicEncodeTest {
         }
     }
 
+    /** An RGB profile describes three channels, so a gray picture has three beside one, and one beside a gray profile (#263). */
+    @Test
+    fun aGrayPictureHasTheChannelsItsProfileDescribes() {
+        val bitmap = gray(photo(19, 13))
+        fun channels(space: String): Int {
+            // The header of a profile, whose data colour space is at offset 16.
+            val icc = ByteArray(132).also { space.encodeToByteArray().copyInto(it, 16) }
+            val file = ImageKodec.encodeHeic(bitmap, lossless, ImageMetadata(icc = icc))
+            assertContentEquals(icc, ImageKodec.readMetadata(file).icc, space)
+            assertContentEquals(bitmap.argb, ImageKodec.decode(file).argb, space)
+            val pixi = "pixi".encodeToByteArray()
+            val at = (0..file.size - 4).first { i -> pixi.indices.all { file[i + it] == pixi[it] } }
+            return file[at + 8].toInt()
+        }
+        assertEquals(3, channels("RGB "))
+        assertEquals(1, channels("GRAY"))
+    }
+
     @Test
     fun theBytesOfFixedInputsKeepTheirHash() {
         val files = listOf(

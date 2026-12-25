@@ -99,7 +99,7 @@ internal class HeifPlaneMaker(
     /** 0 or 1 each: the chroma subsampling of a colour picture. */
     val subX: Int,
     val subY: Int,
-    /** Whether to code luma alone: the source's own grayness, or a sequence's, which every frame shares (#177). */
+    /** Whether to code luma alone: what the source and the profile allow, and in a sequence every frame (#177). */
     private val gray: Boolean = source.gray,
     /** The side of the luma blocks the planes have room for whole, a power of 2: past the picture, its last column and row repeated. */
     private val block: Int = 1,

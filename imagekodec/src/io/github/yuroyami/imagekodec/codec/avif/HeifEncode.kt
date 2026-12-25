@@ -15,6 +15,7 @@ import io.github.yuroyami.imagekodec.KiteBitmap16
 import io.github.yuroyami.imagekodec.MotionPhoto
 import io.github.yuroyami.imagekodec.Orientation
 import io.github.yuroyami.imagekodec.UnsupportedImageException
+import io.github.yuroyami.imagekodec.codec.ColorChunks
 import io.github.yuroyami.imagekodec.codec.MetadataIo
 import io.github.yuroyami.imagekodec.internal.Budget
 import io.github.yuroyami.imagekodec.internal.Tiles
@@ -69,6 +70,10 @@ internal object HeifEncode {
         return writer.build()
     }
 
+    /** Whether [source] is coded as luma alone: a gray picture, unless the file holds an RGB profile, which describes three channels (#263). */
+    private fun codesGray(source: HeifRgbSource, metadata: ImageMetadata): Boolean =
+        source.gray && ColorChunks.profileSpace(metadata.icc) != "RGB "
+
     /**
      * The tile size of [HeifEncodeOptions.tileSize] 0, or null for one picture. HEVC takes the 512 of phones. AV1 has
      * tiles inside a frame, so libavif writes one item whatever the size, and Firefox's parser reads no 'grid' (#243).
@@ -116,7 +121,7 @@ internal object HeifEncode {
             "HEIF: ${animation.loopCount} plays of $once ms last longer than a track holds; ${Long.MAX_VALUE / once} plays fit, and 0 plays for ever"
         }
         val sources = animation.frames.map { HeifRgbSource(it.bitmap) }
-        val gray = sources.all { it.gray }
+        val gray = sources.all { codesGray(it, metadata) }
         val alpha = sources.any { it.alpha }
         val depth = options.bitDepth ?: 8
         val lossless = options.lossless
@@ -257,11 +262,11 @@ internal object HeifEncode {
          * an auxiliary image, and returns the item's ID.
          */
         fun image(source: HeifRgbSource, depth: Int, tile: Int?): Int {
-            val gray = source.gray
+            val gray = codesGray(source, metadata)
             val lossless = options.lossless
             val subX = if (gray || lossless || options.chroma == HeifChroma.Yuv444) 0 else 1
             val subY = if (gray || lossless || options.chroma != HeifChroma.Yuv420) 0 else 1
-            val maker = HeifPlaneMaker(source, depth, lossless, subX, subY, block = planeBlock(encoder))
+            val maker = HeifPlaneMaker(source, depth, lossless, subX, subY, gray, planeBlock(encoder))
             val icc = MetadataIo.describing(metadata, if (gray) MetadataIo.GRAY else MetadataIo.RGB).icc
             // sRGB as libavif and libheif write it: BT.709 primaries, the sRGB curve, BT.601's matrix,
             // full range; the identity matrix for lossless colour. With an ICC profile, which gives the

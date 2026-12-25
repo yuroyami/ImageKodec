@@ -5,6 +5,7 @@ import io.github.yuroyami.imagekodec.JxrChroma
 import io.github.yuroyami.imagekodec.JxrEncodeOptions
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
+import io.github.yuroyami.imagekodec.codec.ColorChunks
 import io.github.yuroyami.imagekodec.codec.MetadataIo
 
 /**
@@ -98,8 +99,8 @@ internal object JxrEncoder {
             val r = (p shr 16) and 0xFF
             if (r != (p shr 8) and 0xFF || r != p and 0xFF) gray = false
         }
-        // Gray with alpha has no pixel format of its own, so it goes as BGRA.
-        val channels = if (gray && opaque) 1 else 3
+        // Gray with alpha has no pixel format of its own, so it goes as BGRA, and an RGB profile describes three channels (#263).
+        val channels = if (gray && opaque && ColorChunks.profileSpace(metadata.icc) != "RGB ") 1 else 3
         val n = argb.size
         val color = Array(channels) { c ->
             val shift = if (channels == 1) 0 else 16 - 8 * c
@@ -114,11 +115,15 @@ internal object JxrEncoder {
         val s = bitmap.samples
         val ch = bitmap.channels
         val n = bitmap.width * bitmap.height
-        val colorChannels = if (ch <= 2) 1 else 3
-        // Gray with alpha has no pixel format of its own, so it goes as RGBA.
-        val planes = if (ch == 2) 3 else colorChannels
-        val color = Array(planes) { c ->
-            val from = if (colorChannels == 1) 0 else c
+        // Gray with alpha has no pixel format of its own, so it goes as RGBA. A profile decides for the others (#263): an
+        // RGB one describes three channels, and to a gray one equal red, green and blue are gray.
+        val gray = when (ColorChunks.profileSpace(metadata.icc)) {
+            "RGB " -> false
+            "GRAY" -> ch == 1 || ch == 3 && (0 until n).all { s[3 * it] == s[3 * it + 1] && s[3 * it] == s[3 * it + 2] }
+            else -> ch == 1
+        }
+        val color = Array(if (gray) 1 else 3) { c ->
+            val from = if (ch <= 2) 0 else c
             IntArray(n) { s[it * ch + from].toInt() and 0xFFFF }
         }
         val alpha = if (bitmap.hasAlpha) IntArray(n) { s[it * ch + ch - 1].toInt() and 0xFFFF } else null

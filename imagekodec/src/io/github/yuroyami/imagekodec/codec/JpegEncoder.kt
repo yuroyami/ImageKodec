@@ -193,7 +193,8 @@ internal object JpegEncoder {
             val gray = when (options.grayscale) {
                 JpegGrayscale.Always -> true
                 JpegGrayscale.Never -> false
-                JpegGrayscale.Auto -> source.allGray()
+                // An RGB profile describes three components, gray pixels or not (#263).
+                JpegGrayscale.Auto -> ColorChunks.profileSpace(metadata.icc) != "RGB " && source.allGray()
             }
             val described = MetadataIo.describing(metadata, if (gray) MetadataIo.GRAY else MetadataIo.RGB)
             val header = when {

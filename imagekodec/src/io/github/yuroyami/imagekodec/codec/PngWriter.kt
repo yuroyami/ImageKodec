@@ -227,7 +227,7 @@ internal object PngWriter {
     private fun still(src: Source, sixteen: Boolean, options: PngEncodeOptions, metadata: ImageMetadata, cancel: (() -> Unit)?): ByteArray {
         val survey = Survey(listOf(src), cancel)
         val forceTrns = sixteen && (src.channels == 2 || src.channels == 4)
-        val layouts = layouts(survey, options, if (sixteen) src.channels else 0, forceTrns, iccSpace(metadata))
+        val layouts = layouts(survey, options, if (sixteen) src.channels else 0, forceTrns, ColorChunks.profileSpace(metadata.icc))
         val pixels = src.pixels.toLong()
         val rule = ruleChoice(layouts, pixels, survey.colours.size)
         // Effort 2 also tries the best type without a palette, which a picture of smooth shades
@@ -289,7 +289,7 @@ internal object PngWriter {
         }
         // ffmpeg 6 reads the frames after the first wrong at fewer than 8 bits a sample, so an
         // animation takes 8 unless the caller asked for fewer.
-        val layouts = layouts(survey, options, 0, forceTrns = false, iccSpace(profiled)).map {
+        val layouts = layouts(survey, options, 0, forceTrns = false, ColorChunks.profileSpace(profiled.icc)).map {
             if (it.depth < 8 && options.bitDepth == null) Layout(it.colorType, 8, it.palette, it.trnsCount, it.key) else it
         }
         val layout = ordered(ruleChoice(layouts, width.toLong() * height, survey.colours.size), survey.colours, BY_FREQUENCY)
@@ -351,17 +351,16 @@ internal object PngWriter {
 
     // --- Choosing a colour type --------------------------------------------------------------
 
-    /** The colour space of an ICC profile, which must agree with gray or colour (PNG, Third Edition, 11.3.2.3). */
-    private fun iccSpace(metadata: ImageMetadata): String? = metadata.icc?.let { MetadataIo.profileSpace(it) }
-
     /** [metadata] without a profile that is neither gray nor RGB, such as the CMYK one of a photo that a decode turned to RGB (#283). */
     private fun described(metadata: ImageMetadata): ImageMetadata =
-        if (iccSpace(metadata) == MetadataIo.GRAY) metadata else MetadataIo.describing(metadata, MetadataIo.RGB)
+        if (ColorChunks.profileSpace(metadata.icc) == MetadataIo.GRAY) metadata else MetadataIo.describing(metadata, MetadataIo.RGB)
 
     /**
      * The layouts that hold the survey's pictures exactly: the one [options] fixes, or for
      * [PngColorType.Auto] every type that does. With [sixteenChannels] of a 16-bit picture, Auto
-     * keeps to the types that [PngDecoder.decode16] reads back to that many channels.
+     * keeps to the types that [PngDecoder.decode16] reads back to that many channels, or to those of
+     * a picture in colour when the profile of a gray one is of RGB. [icc] is the
+     * colour space of the ICC profile, which must agree with gray or colour (PNG, Third Edition, 11.3.2.3).
      */
     private fun layouts(survey: Survey, options: PngEncodeOptions, sixteenChannels: Int, forceTrns: Boolean, icc: String?): List<Layout> {
         fun iccAllows(type: PngColorType): Boolean = when (icc) {
@@ -374,7 +373,7 @@ internal object PngWriter {
             val fit = fit(options.colorType, options.bitDepth, survey, forceTrns)
             return listOf(fit.layout ?: throw IllegalArgumentException("PngColorType.${options.colorType} cannot hold this picture exactly: ${fit.reason}"))
         }
-        val types = when (sixteenChannels) {
+        val types = when (if (icc == "RGB " && sixteenChannels in 1..2) sixteenChannels + 2 else sixteenChannels) {
             0 -> PngColorType.entries.filter { it != PngColorType.Auto }
             1 -> listOf(PngColorType.Gray)
             2 -> if (survey.opaque) listOf(PngColorType.GrayAlpha) else listOf(PngColorType.Gray, PngColorType.GrayAlpha)

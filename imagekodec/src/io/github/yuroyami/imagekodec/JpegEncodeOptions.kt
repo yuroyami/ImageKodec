@@ -20,7 +20,10 @@ public enum class JpegSubsampling {
 
 /** Whether [ImageKodec.encodeJpeg] writes one component, the gray level, or three. */
 public enum class JpegGrayscale {
-    /** One component when every pixel is gray (red, green and blue equal), three otherwise. */
+    /**
+     * One component when every pixel is gray (red, green and blue equal), three otherwise, and three
+     * for gray pixels with an RGB ICC profile, which describes three.
+     */
     Auto,
 
     /** One component, the luma of each pixel by the weights of JFIF (0.299, 0.587, 0.114). */
