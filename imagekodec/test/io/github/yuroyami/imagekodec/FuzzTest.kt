@@ -36,15 +36,17 @@ import kotlin.test.fail
  * test rather than a lottery.
  *
  * A decode that *succeeds* on corrupt input is fine: plenty of mutations land in
- * pixel data and simply produce a different picture. Only the escape of a wrong
- * exception type is a failure.
+ * pixel data and simply produce a different picture. What fails is the escape of a
+ * wrong exception type, a decode past its deadline and, on the JVM, one that
+ * allocates or computes far more than its picture needs.
  */
 class FuzzTest {
 
     private companion object {
         /**
-         * Far past what any mutant needs, so only a loop or a runaway allocation reaches it. The
-         * slowest mutant, an AVIF with a large picture, takes 36 s in a debug binary on a CI runner.
+         * Far past what any mutant needs, so only a loop reaches it. The slowest mutant, an AVIF with a
+         * large picture, takes 36 s in a debug binary on a CI runner. On the JVM [withinCost] holds each
+         * decode to far less.
          */
         const val DEADLINE_MILLIS = 120_000L
     }
@@ -455,10 +457,11 @@ class FuzzTest {
 
     /**
      * Run [body] and fail the test unless it either returns or throws an
-     * [ImageDecodeException]. Anything else means a decoder let a raw runtime
+     * [ImageDecodeException], at a cost in proportion to [pictureBytes], the ARGB output that
+     * the file declares. Anything else means a decoder let a raw runtime
      * fault out of the library.
      */
-    private fun mustFailCleanly(label: String, body: () -> Unit) {
+    private fun mustFailCleanly(label: String, pictureBytes: Long, body: () -> Unit) = withinCost(label + FuzzSettings.replay, pictureBytes) {
         try {
             body()
         } catch (_: ImageDecodeException) {
@@ -532,7 +535,10 @@ class FuzzTest {
     }
 
     private fun exerciseEveryPath(label: String, bytes: ByteArray) {
-        mustFailCleanly("$label decode") { ImageKodec.decode(bytes, applyOrientation = true) }
+        val info = ImageKodec.probeOrNull(bytes)
+        val picture = if (info == null) 0L else argbBytes(info.width, info.height)
+        val frames = picture * (info?.frameCount ?: 1)
+        mustFailCleanly("$label decode", picture) { ImageKodec.decode(bytes, applyOrientation = true) }
         // The reduced paths allocate and index their own planes, so they get the same abuse. Each
         // mutant takes one reduction, and every third one the sized decode, so every path sees
         // thousands of mutants while the suite costs about what it did.
@@ -541,60 +547,60 @@ class FuzzTest {
         if (ImageFormat.sniff(bytes) == ImageFormat.JP2) {
             // The facade reports any exception from the JPEG 2000 decoder as a decode error, so only
             // the decoder's own entry point shows a fault as a fault (#102).
-            mustFailCleanly("$label JpxDecoder 1/$reduction") { JpxDecoder.decodeChecked(bytes, reduction) }
+            mustFailCleanly("$label JpxDecoder 1/$reduction", picture) { JpxDecoder.decodeChecked(bytes, reduction) }
         } else {
-            mustFailCleanly("$label decodeReduced 1/$reduction") { ImageKodec.decodeReduced(bytes, reduction) }
+            mustFailCleanly("$label decodeReduced 1/$reduction", picture) { ImageKodec.decodeReduced(bytes, reduction) }
         }
-        if (variant == 0) mustFailCleanly("$label decodeScaled") { ImageKodec.decodeScaled(bytes, 7, 5, applyOrientation = true) }
-        mustFailCleanly("$label decodeAnimation") { ImageKodec.decodeAnimation(bytes, applyOrientation = true) }
+        if (variant == 0) mustFailCleanly("$label decodeScaled", picture) { ImageKodec.decodeScaled(bytes, 7, 5, applyOrientation = true) }
+        mustFailCleanly("$label decodeAnimation", frames) { ImageKodec.decodeAnimation(bytes, applyOrientation = true) }
         // The frame-by-frame scale runs the decoders with a hook on their live canvas (#193).
-        if (variant == 1) mustFailCleanly("$label decodeAnimationDownscaledTo") { ImageKodec.decodeAnimationDownscaledTo(bytes, 1, 1, applyOrientation = true) }
+        if (variant == 1) mustFailCleanly("$label decodeAnimationDownscaledTo", frames) { ImageKodec.decodeAnimationDownscaledTo(bytes, 1, 1, applyOrientation = true) }
         // Handing frames out leaves the decoder without them, so what follows the last frame runs on stand-ins (#200).
-        if (variant == 2) mustFailCleanly("$label decodeAnimationFrames") { ImageKodec.decodeAnimationFrames(bytes, applyOrientation = true) {} }
-        mustFailCleanly("$label probe") { ImageKodec.probe(bytes) }
+        if (variant == 2) mustFailCleanly("$label decodeAnimationFrames", frames) { ImageKodec.decodeAnimationFrames(bytes, applyOrientation = true) {} }
+        mustFailCleanly("$label probe", picture) { ImageKodec.probe(bytes) }
         // Metadata is read apart from the pixels, and a damaged block is left out, never an error (#186).
-        mustFailCleanly("$label readMetadata") { ImageKodec.readMetadata(bytes) }
+        mustFailCleanly("$label readMetadata", picture) { ImageKodec.readMetadata(bytes) }
         // The 16-bit paths read their own samples; the others widen what decode gives.
         val format = ImageFormat.sniff(bytes)
         if (format == ImageFormat.PNG || format == ImageFormat.TIFF || format == ImageFormat.AVIF || format == ImageFormat.HEIC || format == ImageFormat.JXL || format == ImageFormat.JXR) {
-            mustFailCleanly("$label decode16") { ImageKodec.decode16(bytes, applyOrientation = true) }
+            mustFailCleanly("$label decode16", picture) { ImageKodec.decode16(bytes, applyOrientation = true) }
         }
         // A file that declares its colour converts through it when asked, so a profile's tables
         // and the chunks' values take the damage too.
-        if (ImageKodec.probeOrNull(bytes)?.colorProfile != null) {
-            mustFailCleanly("$label decode to sRGB") { ImageKodec.decode(bytes, colorTarget = ColorTarget.Srgb()) }
+        if (info?.colorProfile != null) {
+            mustFailCleanly("$label decode to sRGB", picture) { ImageKodec.decode(bytes, colorTarget = ColorTarget.Srgb()) }
             if (format == ImageFormat.PNG || format == ImageFormat.TIFF || format == ImageFormat.JPEG) {
-                mustFailCleanly("$label decode16 to sRGB") { ImageKodec.decode16(bytes, colorTarget = ColorTarget.Srgb()) }
+                mustFailCleanly("$label decode16 to sRGB", picture) { ImageKodec.decode16(bytes, colorTarget = ColorTarget.Srgb()) }
             }
         }
         // The repack has a JPEG reader of its own. Its facade answers any exception with the file as it
         // is, so its checked entry point runs too, where a fault shows (#295).
         if (format == ImageFormat.JPEG) {
             val progressive = variant == 1
-            mustFailCleanly("$label repackJpeg") { ImageKodec.repackJpeg(bytes, progressive) }
-            mustFailCleanly("$label JpegRepack") { JpegRepack.rewriteChecked(bytes, progressive) }
-            mustFailCleanly("$label decodeJpegComponents 1/$reduction") { ImageKodec.decodeJpegComponents(bytes, reduction) }
+            mustFailCleanly("$label repackJpeg", picture) { ImageKodec.repackJpeg(bytes, progressive) }
+            mustFailCleanly("$label JpegRepack", picture) { JpegRepack.rewriteChecked(bytes, progressive) }
+            mustFailCleanly("$label decodeJpegComponents 1/$reduction", picture) { ImageKodec.decodeJpegComponents(bytes, reduction) }
         }
         if (format == ImageFormat.JPEG || format == ImageFormat.AVIF || format == ImageFormat.HEIC) {
-            mustFailCleanly("$label motionPhoto") { ImageKodec.motionPhoto(bytes) }
-            mustFailCleanly("$label removeMotion") { ImageKodec.removeMotion(bytes) }
+            mustFailCleanly("$label motionPhoto", picture) { ImageKodec.motionPhoto(bytes) }
+            mustFailCleanly("$label removeMotion", picture) { ImageKodec.removeMotion(bytes) }
         }
         // The auxiliary images and the gain map of a HEIF file read their own items (#153, #154).
         if (format == ImageFormat.AVIF || format == ImageFormat.HEIC) {
-            mustFailCleanly("$label auxiliaryImages") { ImageKodec.auxiliaryImages(bytes) }
+            mustFailCleanly("$label auxiliaryImages", picture) { ImageKodec.auxiliaryImages(bytes) }
             val auxiliary = try {
                 ImageKodec.auxiliaryImages(bytes).size
             } catch (_: ImageDecodeException) {
                 0
             }
-            for (i in 0 until minOf(auxiliary, 2)) mustFailCleanly("$label decodeAuxiliaryImage $i") { ImageKodec.decodeAuxiliaryImage(bytes, i) }
-            mustFailCleanly("$label decodeGainMap") { ImageKodec.decodeGainMap(bytes) }
+            for (i in 0 until minOf(auxiliary, 2)) mustFailCleanly("$label decodeAuxiliaryImage $i", picture) { ImageKodec.decodeAuxiliaryImage(bytes, i) }
+            mustFailCleanly("$label decodeGainMap", picture) { ImageKodec.decodeGainMap(bytes) }
         }
         // A damaged chain of TIFF pages: the last page the probe counts must be reachable.
-        val pages = ImageKodec.probeOrNull(bytes)?.pageCount ?: 1
+        val pages = info?.pageCount ?: 1
         if (pages > 1) {
-            mustFailCleanly("$label decodePage") { ImageKodec.decodePage(bytes, pages - 1, applyOrientation = true) }
-            mustFailCleanly("$label probePage") { ImageKodec.probePage(bytes, pages - 1) }
+            mustFailCleanly("$label decodePage", picture) { ImageKodec.decodePage(bytes, pages - 1, applyOrientation = true) }
+            mustFailCleanly("$label probePage", picture) { ImageKodec.probePage(bytes, pages - 1) }
         }
         // probeOrNull promises never to throw on unreadable input at all.
         try {
@@ -636,7 +642,7 @@ class FuzzTest {
             fun run(label: String, stream: ByteArray, dictionary: ByteArray?) {
                 if (!shard.takesNext()) return
                 withDeadline(label + FuzzSettings.replay, DEADLINE_MILLIS) {
-                    mustFailCleanly(label) { Jbig2Decoder.decodeChecked(stream, dictionary, width, height) }
+                    mustFailCleanly(label, 4L * width * height) { Jbig2Decoder.decodeChecked(stream, dictionary, width, height) }
                 }
             }
             run("$name whole", data, globals)

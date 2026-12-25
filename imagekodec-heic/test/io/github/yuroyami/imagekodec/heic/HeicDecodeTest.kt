@@ -1,11 +1,13 @@
 package io.github.yuroyami.imagekodec.heic
 
+import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageFormat
 import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.Orientation
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -55,6 +57,17 @@ class HeicDecodeTest {
         var calls = 0
         ImageKodec.decode(HeicVector.file, cancellationCheck = { calls++ })
         assertTrue(calls >= 4 * 2 + 4, "$calls checks")
+    }
+
+    /** 502 bytes that code 16384 by 16384 pixels for a window of 12 by 10 once allocated planes for them all (#274). */
+    @Test
+    fun aPictureFarPastItsWindowIsRefusedBeforeItDecodes() {
+        ImageKodecHeic.install()
+        val refused = assertFailsWith<ImageDecodeException> { ImageKodec.decode(HeicCropVector.coded16384) }
+        assertTrue("a picture of 16384 by 16384 is coded for a window of 12 by 10" in refused.message.orEmpty(), refused.message)
+        // 2^20 pixels stay allowed, so this one gets as far as its slice, which stops early.
+        val short = assertFailsWith<ImageDecodeException> { ImageKodec.decode(HeicCropVector.coded1024) }
+        assertTrue("is coded for a window" !in short.message.orEmpty(), short.message)
     }
 
     private companion object {

@@ -1070,10 +1070,21 @@ internal object AvifDecoder {
         if (size.first == p.width && size.second == p.height) p
         else AvifPlanes(size.first, size.second, p.depth, p.subX, p.subY, p.planes, p.strides, p.fullRange)
 
-    /** The coded size of [item], within the same ceiling as its 'ispe'. */
+    /** The coded size of [item], within the same ceiling as its 'ispe' and not far past the 'ispe' itself. */
     private fun checkedSize(item: AvifItem, h: HeifCodecInfo): Pair<Int, Int> {
         if (h.width !in 1..MAX_SIDE || h.height !in 1..MAX_SIDE || h.width.toLong() * h.height > Budget.MAX_PIXELS) {
             throw ImageDecodeException("AVIF: item ${item.id} codes a picture of ${h.width} by ${h.height}")
+        }
+        // The samples past the 'ispe' are padding. Where they outnumber the picture several times over, the
+        // codec's header is damaged, and it would take hundreds of megabytes for a picture of a few pixels (#274).
+        // An item that names a layer or an operating point shows a small one of a larger sequence.
+        val ispe = item.property<AvifProperty.Extent>()
+        val layered = item.property<AvifProperty.LayerSelector>() != null || item.property<AvifProperty.OperatingPoint>() != null
+        val coded = h.width.toLong() * h.height
+        if (ispe != null && !layered && ispe.width in 1..h.width && ispe.height in 1..h.height &&
+            coded > Budget.MIN_PIXELS && coded / 4 > ispe.width * ispe.height
+        ) {
+            throw ImageDecodeException("AVIF: item ${item.id} is ${ispe.width} by ${ispe.height} and codes a picture of ${h.width} by ${h.height}")
         }
         return h.width to h.height
     }

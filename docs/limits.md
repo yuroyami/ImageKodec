@@ -66,6 +66,9 @@ ImageKodec does not do, and the bounds it puts on hostile input.
 - WebP, AVIF, HEIC, JPEG XL, JPEG XR, fax-compressed TIFF, `CcittFax` and `Jbig2Decoder` use that ceiling alone.
   Constant VP8L pixels and fax reference rows can take no entropy bits, or one bit a row, so a
   ratio to the input size would refuse valid files.
+- An AVIF or HEIC item may code more samples than its `ispe` shows, as padding. One that codes over
+  2^20 pixels and over four times its `ispe` is refused before it decodes, unless it names a layer (`lsel`)
+  or an operating point (`a1op`). An HEVC picture has the same bound over its conformance window.
 - Other paths also keep a loose bound relative to the input: 4096 pixels for each input byte,
   scaled by eight divided by the stored bits per pixel for PNG and TIFF pixels smaller than a byte.
   That bound can still refuse a file that compresses unusually well.

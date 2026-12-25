@@ -61,7 +61,9 @@ null instead. Anything else from a decoder entry point is a bug worth reporting:
   with a position rather than as a crash, or, in a JPEG after its first scan header,
   as a picture with blocks missing.
 - **A fuzz suite in CI** that mutates valid files thousands of ways per run and
-  fails on any exception type other than `ImageDecodeException`.
+  fails on any exception type other than `ImageDecodeException`. On the JVM it also fails
+  on a decode that allocates more than 128 MB past four times the picture its header
+  declares, or takes more than ten seconds of processor time.
 
 ## Reducing your own exposure
 
