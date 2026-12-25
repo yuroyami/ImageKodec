@@ -59,6 +59,9 @@ public interface HeifCodec {
      *
      * The default ignores [check]. The core then checks each picture that the session of a sequence returns,
      * after its decode.
+     *
+     * A codec that wraps another with `by` has to override this method too: the delegation sends it to the
+     * other codec, past an override of the method without [check].
      */
     public fun open(configuration: ByteArray?, check: HeifPictureCheck): HeifCodecSession = open(configuration)
 }

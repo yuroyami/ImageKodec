@@ -101,6 +101,9 @@ class TileRunnerTest {
 
     /** [HashTileCodec], but the tiles whose number is in [bad] throw an exception that names it. */
     private class FailingTiles(val bad: Set<Int>) : HeifCodec by HashTileCodec {
+        // The delegation would send this one, which the core calls, past the other.
+        override fun open(configuration: ByteArray?, check: HeifPictureCheck): HeifCodecSession = open(configuration)
+
         override fun open(configuration: ByteArray?): HeifCodecSession {
             val session = HashTileCodec.open(configuration)
             return object : HeifCodecSession {
