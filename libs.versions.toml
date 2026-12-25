@@ -9,8 +9,8 @@ kitecanvas = "0.4.0"
 composeMaterial3 = "1.13.0"
 # Android host tests of the Android image conversions (#90).
 robolectric = "4.19-beta-1"
-# Suspending tests of imagekodec-coil. The version that coil resolves.
-coroutines = "1.11.0"
+# Suspending tests of imagekodec-coil.
+coroutines = "1.12.0-rc01"
 
 [libraries] ######################################################################################
 # imagekodec: DEFLATE, zlib and CRC-32.
