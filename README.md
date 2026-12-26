@@ -27,14 +27,14 @@ and chroma subsampling (color stored at a lower resolution than brightness) are 
 you see a pixel.
 
 The core artifact is pure Kotlin. Its one dependency is [ArchiveKodec](https://github.com/yuroyami/ArchiveKodec),
-which supplies DEFLATE, zlib, LZW, PackBits, Zstandard and LZMA. HEIC and the bindings
+which supplies DEFLATE, zlib, LZW, PackBits, Zstandard, LZMA and Brotli. HEIC and the bindings
 for Compose and Coil come as three optional modules.
 
 ## Install
 
 ```kotlin
 commonMain.dependencies {
-    implementation("io.github.yuroyami:imagekodec:0.6.0")
+    implementation("io.github.yuroyami:imagekodec:0.6.1")
 }
 ```
 
@@ -42,7 +42,7 @@ A project on the Kotlin Toolchain lists the same coordinates in its `module.yaml
 
 ```yaml
 dependencies:
-  - io.github.yuroyami:imagekodec:0.6.0
+  - io.github.yuroyami:imagekodec:0.6.1
 ```
 
 The library comes as a Kotlin Archive (KAR), which needs Gradle with Kotlin 2.5.0 or later, or the Kotlin
@@ -51,9 +51,9 @@ Toolchain 0.15.0 or later. A plain JVM project can depend on `imagekodec-jvm` wi
 Three optional modules have the same version:
 
 ```kotlin
-implementation("io.github.yuroyami:imagekodec-heic:0.6.0")      // HEIC, on every target of the core
-implementation("io.github.yuroyami:imagekodec-compose:0.6.0")   // the KiteImage composable
-implementation("io.github.yuroyami:imagekodec-coil:0.6.0")      // the Coil 3 decoder
+implementation("io.github.yuroyami:imagekodec-heic:0.6.1")      // HEIC, on every target of the core
+implementation("io.github.yuroyami:imagekodec-compose:0.6.1")   // the KiteImage composable
+implementation("io.github.yuroyami:imagekodec-coil:0.6.1")      // the Coil 3 decoder
 ```
 
 HEIC also needs one call at startup, `ImageKodecHeic.install()`. HEVC is covered by patents, so read
@@ -229,7 +229,7 @@ Report a security problem as [SECURITY.md](SECURITY.md) describes. Open work is 
 Apache-2.0. ImageKodec combines specification implementations with ports of permissively licensed
 code, including [stb_image](https://github.com/nothings/stb) (public domain or MIT),
 [Apache Commons Imaging](https://github.com/apache/commons-imaging) (Apache-2.0), libwebp and
-libjxl (BSD-3-Clause). The DEFLATE, LZW, PackBits, Zstandard and LZMA code comes from [ArchiveKodec](https://github.com/yuroyami/ArchiveKodec),
+libjxl (BSD-3-Clause). The DEFLATE, LZW, PackBits, Zstandard, LZMA and Brotli code comes from [ArchiveKodec](https://github.com/yuroyami/ArchiveKodec),
 the archive library of the same family. [reference/REFERENCES.md](reference/REFERENCES.md) and
 [NOTICE](NOTICE) give the attribution for each codec.
 

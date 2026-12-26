@@ -12,6 +12,18 @@ reviewable in the diff.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-26
+
+### Changed
+
+- ImageKodec uses ArchiveKodec 1.0.0-beta01, and only the five modules that it needs: `archivekodec-flate`,
+  `archivekodec-document`, `archivekodec-zstd`, `archivekodec-lzma` and `archivekodec-brotli`. An app that also depends on
+  ArchiveKodec 0.2.0 itself must move to 1.0.0-beta01, because both versions hold the same classes.
+
+### Fixed
+
+- `decode` of a TIFF with damaged Zstandard data ends in an `ImageDecodeException` on every platform.
+
 ## [0.6.0] - 2026-12-25
 
 Compile again everything that calls ImageKodec.
