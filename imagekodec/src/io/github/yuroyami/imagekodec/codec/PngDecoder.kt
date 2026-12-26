@@ -8,7 +8,7 @@ import io.github.yuroyami.imagekodec.internal.keptPixels
 import io.github.yuroyami.imagekodec.internal.kept
 import io.github.yuroyami.imagekodec.internal.ofCanvas
 import io.github.yuroyami.imagekodec.internal.ofFresh
-import io.github.yuroyami.archivekodec.ArchiveException
+import io.github.yuroyami.archivekodec.base.ArchiveException
 import io.github.yuroyami.archivekodec.checksum.Crc32
 import io.github.yuroyami.archivekodec.codec.deflate.Inflate
 import io.github.yuroyami.archivekodec.codec.deflate.InflateBlockListener

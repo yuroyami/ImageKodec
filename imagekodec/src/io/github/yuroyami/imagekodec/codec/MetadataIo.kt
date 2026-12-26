@@ -1,6 +1,6 @@
 package io.github.yuroyami.imagekodec.codec
 
-import io.github.yuroyami.archivekodec.codec.Codecs
+import io.github.yuroyami.archivekodec.codec.brotli.BrotliCodecs
 import io.github.yuroyami.archivekodec.security.ArchiveLimits
 import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageMetadata
@@ -162,7 +162,7 @@ internal object MetadataIo {
                     } else if (body.size >= 4) {
                         val inner = ascii(body, 0, 4)
                         if ((inner == "Exif" && exif == null) || (inner == "xml " && xmp == null)) {
-                            budget.unpack { room -> Codecs.BROTLI.decompress(body.copyOfRange(4, body.size), brotliLimits(room)) }
+                            budget.unpack { room -> BrotliCodecs.BROTLI.decompress(body.copyOfRange(4, body.size), brotliLimits(room)) }
                                 ?.let { box(inner, it) }
                         }
                     }

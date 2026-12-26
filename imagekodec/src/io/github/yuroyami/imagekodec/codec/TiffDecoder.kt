@@ -1,11 +1,12 @@
 package io.github.yuroyami.imagekodec.codec
 
-import io.github.yuroyami.archivekodec.ArchiveException
-import io.github.yuroyami.archivekodec.ArchiveFormatException
+import io.github.yuroyami.archivekodec.base.ArchiveException
+import io.github.yuroyami.archivekodec.base.ArchiveFormatException
 import io.github.yuroyami.archivekodec.codec.ByteSink
 import io.github.yuroyami.archivekodec.codec.ByteSource
 import io.github.yuroyami.archivekodec.codec.Codec
-import io.github.yuroyami.archivekodec.codec.Codecs
+import io.github.yuroyami.archivekodec.codec.lzma.LzmaCodecs
+import io.github.yuroyami.archivekodec.codec.zstd.ZstdCodecs
 import io.github.yuroyami.archivekodec.codec.lzw.Lzw
 import io.github.yuroyami.archivekodec.codec.lzw.LzwOptions
 import io.github.yuroyami.archivekodec.codec.packbits.PackBits
@@ -610,8 +611,8 @@ internal object TiffDecoder {
                     throw ImageDecodeException("TIFF: strip inflate failed: ${e.message}", e)
                 }
                 32773 -> packBits(comp, expect)
-                34925 -> unpack(Codecs.XZ, "LZMA", comp, expect, unpackLimit, onlyStrip)
-                50000 -> unpack(Codecs.ZSTD, "ZSTD", comp, expect, unpackLimit, onlyStrip)
+                34925 -> unpack(LzmaCodecs.XZ, "LZMA", comp, expect, unpackLimit, onlyStrip)
+                50000 -> unpack(ZstdCodecs.ZSTD, "ZSTD", comp, expect, unpackLimit, onlyStrip)
                 2 -> fax(k = 0, byteAligned = true)
                 3 -> {
                     // T4Options fill zeros align the end of EOL, not the row cursor.
@@ -1327,7 +1328,7 @@ internal object TiffDecoder {
 
     /** TIFF LZW (MSB-first codes with early change), decoded by ArchiveKodec. */
     private fun tiffLzw(input: ByteArray, expected: Int): ByteArray = try {
-        Lzw.decode(input, LzwOptions { expectedSize = expected.toLong() }).output
+        Lzw.decode(input, LzwOptions.DEFAULT, expectedSize = expected.toLong()).output
     } catch (e: ArchiveException) {
         throw ImageDecodeException("TIFF: ${e.message}", e)
     }
@@ -1359,9 +1360,6 @@ internal object TiffDecoder {
         if (output.size > expected) output.copyOf(expected) else output
     } catch (e: ArchiveException) {
         throw ImageDecodeException("TIFF: $name strip failed: ${e.message}", e)
-    } catch (e: IndexOutOfBoundsException) {
-        // ArchiveKodec 0.2.0 lets some damaged frames through to this.
-        throw ImageDecodeException("TIFF: $name strip is damaged", e)
     }
 
     /** The ratio check is off: a blank strip of zstd or xz can pass 10,000:1. */
@@ -1393,7 +1391,7 @@ internal object TiffDecoder {
 
     /** PackBits (Apple RLE), decoded by ArchiveKodec. */
     private fun packBits(input: ByteArray, expected: Int): ByteArray = try {
-        PackBits.decode(input, PackBitsOptions { expectedSize = expected.toLong() }).output
+        PackBits.decode(input, PackBitsOptions.DEFAULT, expectedSize = expected.toLong()).output
     } catch (e: ArchiveException) {
         throw ImageDecodeException("TIFF: ${e.message}", e)
     }

@@ -1,6 +1,6 @@
 [versions] #######################################################################################
 # The imagekodec core depends on ArchiveKodec only. The other versions serve imagekodec-compose and imagekodec-coil.
-archivekodec = "0.2.0"
+archivekodec = "1.0.0-beta01"
 # The Kotlin version is in library.module-template.yaml, the Compose version in compose.module-template.yaml.
 skiko = "0.156.1"
 coil = "3.7.0"
@@ -13,8 +13,12 @@ robolectric = "4.19-beta-1"
 coroutines = "1.12.0-rc01"
 
 [libraries] ######################################################################################
-# imagekodec: DEFLATE, zlib and CRC-32.
-archivekodec = { module = "io.github.yuroyami:archivekodec", version.ref = "archivekodec" }
+# imagekodec: DEFLATE, zlib and CRC-32 (flate), LZW and PackBits (document), and one module for each other codec.
+archivekodec-brotli = { module = "io.github.yuroyami:archivekodec-brotli", version.ref = "archivekodec" }
+archivekodec-document = { module = "io.github.yuroyami:archivekodec-document", version.ref = "archivekodec" }
+archivekodec-flate = { module = "io.github.yuroyami:archivekodec-flate", version.ref = "archivekodec" }
+archivekodec-lzma = { module = "io.github.yuroyami:archivekodec-lzma", version.ref = "archivekodec" }
+archivekodec-zstd = { module = "io.github.yuroyami:archivekodec-zstd", version.ref = "archivekodec" }
 
 # sample only.
 compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeMaterial3" }

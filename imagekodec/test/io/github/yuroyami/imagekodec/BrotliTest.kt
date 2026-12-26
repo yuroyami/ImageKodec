@@ -1,8 +1,8 @@
 package io.github.yuroyami.imagekodec
 
-import io.github.yuroyami.archivekodec.ArchiveException
+import io.github.yuroyami.archivekodec.base.ArchiveException
 import io.github.yuroyami.archivekodec.checksum.Crc32
-import io.github.yuroyami.archivekodec.codec.Codecs
+import io.github.yuroyami.archivekodec.codec.brotli.BrotliCodecs
 import io.github.yuroyami.archivekodec.security.ArchiveLimits
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
@@ -32,7 +32,7 @@ class BrotliTest {
     private fun crc(data: ByteArray): Long = Crc32().also { it.update(data) }.value()
 
     private fun decompress(stream: ByteArray, limit: Int): ByteArray =
-        Codecs.BROTLI.decompress(stream, ArchiveLimits { maxUncompressedBytes = limit.toLong() })
+        BrotliCodecs.BROTLI.decompress(stream, ArchiveLimits { maxUncompressedBytes = limit.toLong() })
 
     @Test
     fun every_vector_decodes_to_its_data() {

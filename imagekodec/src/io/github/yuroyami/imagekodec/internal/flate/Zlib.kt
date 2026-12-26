@@ -34,7 +34,7 @@ internal object Zlib {
      *
      * [cancel] runs after each DEFLATE block, so an image decode can stop inside its inflate.
      *
-     * @throws io.github.yuroyami.archivekodec.ArchiveException for a malformed or truncated stream,
+     * @throws io.github.yuroyami.archivekodec.base.ArchiveException for a malformed or truncated stream,
      *   a wrong or missing Adler-32 when [checkAdler] is set, or output past [maximumSize] without
      *   [stopAtMaximum].
      */

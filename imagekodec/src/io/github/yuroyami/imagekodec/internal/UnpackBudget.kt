@@ -1,6 +1,6 @@
 package io.github.yuroyami.imagekodec.internal
 
-import io.github.yuroyami.archivekodec.ArchiveException
+import io.github.yuroyami.archivekodec.base.ArchiveException
 import io.github.yuroyami.imagekodec.internal.flate.Zlib
 
 /**

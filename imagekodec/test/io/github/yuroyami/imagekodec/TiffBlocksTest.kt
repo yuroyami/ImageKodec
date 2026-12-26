@@ -1,6 +1,7 @@
 package io.github.yuroyami.imagekodec
 
-import io.github.yuroyami.archivekodec.codec.Codecs
+import io.github.yuroyami.archivekodec.codec.lzma.LzmaCodecs
+import io.github.yuroyami.archivekodec.codec.zstd.ZstdCodecs
 import io.github.yuroyami.archivekodec.codec.lzw.Lzw
 import io.github.yuroyami.imagekodec.internal.flate.Zlib
 import kotlin.test.Test
@@ -135,8 +136,8 @@ class TiffBlocksTest {
             val run = raw.copyOfRange(i, minOf(i + 48, raw.size))
             a + byteArrayOf((run.size - 1).toByte()) + run
         }
-        34925 -> Codecs.XZ.compress(raw)
-        50000 -> Codecs.ZSTD.compress(raw)
+        34925 -> LzmaCodecs.XZ.compress(raw)
+        50000 -> ZstdCodecs.ZSTD.compress(raw)
         else -> raw
     }
 
