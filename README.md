@@ -26,7 +26,8 @@ color instead of a color already multiplied by the alpha value. Palettes, graysc
 and chroma subsampling (color stored at a lower resolution than brightness) are resolved before
 you see a pixel.
 
-The core artifact is pure Kotlin. Its one dependency is [ArchiveKodec](https://github.com/yuroyami/ArchiveKodec),
+The core artifact is Kotlin code and bundles no native library. To unpack DEFLATE data faster, it calls the zlib
+that the JVM, Android, Apple systems and Node.js already have. Its one dependency is [ArchiveKodec](https://github.com/yuroyami/ArchiveKodec),
 which supplies DEFLATE, zlib, LZW, PackBits, Zstandard, LZMA and Brotli. HEIC and the bindings
 for Compose and Coil come as three optional modules.
 
@@ -34,7 +35,7 @@ for Compose and Coil come as three optional modules.
 
 ```kotlin
 commonMain.dependencies {
-    implementation("io.github.yuroyami:imagekodec:0.6.1")
+    implementation("io.github.yuroyami:imagekodec:0.7.0")
 }
 ```
 
@@ -42,7 +43,7 @@ A project on the Kotlin Toolchain lists the same coordinates in its `module.yaml
 
 ```yaml
 dependencies:
-  - io.github.yuroyami:imagekodec:0.6.1
+  - io.github.yuroyami:imagekodec:0.7.0
 ```
 
 The library comes as a Kotlin Archive (KAR), which needs Gradle with Kotlin 2.5.0 or later, or the Kotlin
@@ -51,9 +52,9 @@ Toolchain 0.15.0 or later. A plain JVM project can depend on `imagekodec-jvm` wi
 Three optional modules have the same version:
 
 ```kotlin
-implementation("io.github.yuroyami:imagekodec-heic:0.6.1")      // HEIC, on every target of the core
-implementation("io.github.yuroyami:imagekodec-compose:0.6.1")   // the KiteImage composable
-implementation("io.github.yuroyami:imagekodec-coil:0.6.1")      // the Coil 3 decoder
+implementation("io.github.yuroyami:imagekodec-heic:0.7.0")      // HEIC, on every target of the core
+implementation("io.github.yuroyami:imagekodec-compose:0.7.0")   // the KiteImage composable
+implementation("io.github.yuroyami:imagekodec-coil:0.7.0")      // the Coil 3 decoder
 ```
 
 HEIC also needs one call at startup, `ImageKodecHeic.install()`. HEVC is covered by patents, so read
@@ -131,13 +132,16 @@ The Compose and Coil bindings convert to sRGB by default. See [Color management]
 
 `decodeScaled` decodes a JPEG, JPEG 2000 or JPEG XR at a reduced size inside the decoder, so the full-size
 image never exists. A 6000 by 4000 JPEG decoded for a 200 by 200 box takes about a fifth of the time
-of a full decode and allocates 2.6 MiB instead of 126 MiB.
+of a full decode and allocates 2.6 MiB instead of 126 MiB. A PNG or a TIFF is scaled a few rows at a time as it decodes,
+which saves the memory of the full-size image too.
 
 ```kotlin
 val thumbnail = ImageKodec.decodeScaled(bytes, maxWidth = 256, maxHeight = 256)
 ```
 
-[Resizing and orientation](docs/resizing.md) covers exact sizes, crops and rotations.
+To show one part of a large image, `decodeRegion` decodes a rectangle of it.
+
+[Resizing and orientation](docs/resizing.md) covers exact sizes, regions, crops and rotations.
 
 ### Write a file
 

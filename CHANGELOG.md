@@ -12,6 +12,39 @@ reviewable in the diff.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-27
+
+### Added
+
+- `ImageKodec.decodeRegion` decodes one rectangle of an image, for a viewer that zooms into a large scan or map. A PNG
+  keeps only that rectangle in memory. A TIFF also skips the strips and tiles outside it. Other formats decode in full
+  and are then cropped (#334).
+- `TiffCompression.Zstd` and `TiffCompression.Lzma` for `encodeTiff`. libtiff reads both (#338).
+- `JxlEncodeOptions.compressMetadata`. `encodeJxl` now stores EXIF and XMP compressed with Brotli where that is smaller.
+  Set it to false for a reader that does not know such boxes (#342).
+- `decodePartial` reads a damaged TIFF. Pixels are lost only in the strips and tiles that hold the damage (#341).
+
+### Changed
+
+- A PNG decodes with about half the memory: its unpacked rows are no longer kept beside the pixels (#331).
+- `decodeScaled`, `decodeDownscaledTo` and `decodeReduced` shrink a PNG or a TIFF a few rows at a time as it decodes. The
+  full-size picture is never in memory, but for an interlaced PNG and a few kinds of TIFF (#332, #333).
+- A TIFF decodes a strip, or a part of a long strip, at a time (#333).
+- A PNG with more than 64 KiB of rows inflates with the zlib of the platform on the JVM, on Android, on Apple platforms
+  and on Node.js. A TIFF does so for strips and tiles of more than 64 KiB, but not on Node.js. In the tests it unpacked
+  rows 1.5 to 5 times faster on the JVM, 6 to 14 times on macOS and 1.4 to 27 times on Node.js. Android was not
+  measured. The pixels and the errors are the same as before (#343).
+- PNG `effort` 3 writes files that are 5 percent smaller on the pictures of the tests (#336).
+- TIFF `effort` 3 writes Deflate strips that are 4 to 6 percent smaller (#337).
+- The bytes of a PNG can differ from those of 0.6.1. The pixels are the same.
+
+### Fixed
+
+- `encodePng` runs its `cancellationCheck` while it compresses (#335).
+- A long TIFF strip in LZW, PackBits, Zstandard or LZMA can be cancelled while it decodes (#339).
+- TIFF files of early writers decode, whose LZW codes are packed from the lowest bit (#340).
+- `readMetadata` unpacks an XMP packet that a HEIC or AVIF file stores compressed (#344).
+
 ## [0.6.1] - 2026-12-26
 
 ### Changed
