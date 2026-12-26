@@ -36,9 +36,14 @@ dependencies:
   - $libs.archivekodec.lzma
   - $libs.archivekodec.brotli
 
-# The JVM actuals of the test helpers in test@jvmAndAndroid also serve the Android host tests.
+# The zlib of Node.js. In a browser it leaves the work to the Kotlin code.
+dependencies@js:
+  - $libs.archivekodec.accel.node
+
+# src@jvmAndAndroid, src@apple and src@js inflate with the zlib of the platform. src@portable has none.
 aliases:
   - jvmAndAndroid: [ jvm, android ]
+  - portable: [ androidNativeArm32, androidNativeArm64, androidNativeX64, androidNativeX86, linuxX64, linuxArm64, mingwX64, wasmJs, wasmWasi ]
 
 apply:
   - //library.module-template.yaml

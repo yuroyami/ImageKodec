@@ -49,7 +49,8 @@ Each reads the header, decodes a JPEG, JPEG 2000 or JPEG XR at the largest reduc
 covers the target, and finishes with the same box filter. So the result is never smaller than you
 asked for and never upscaled. A 6000 by 4000 JPEG asked for at 200 by 200 takes about a fifth of
 the time of a full decode followed by `scaled`, and it allocates 2.6 MiB where that allocates
-126 MiB. A HEIC or AVIF grid decodes its tiles in full, and scales one row of them at a time, so the
+126 MiB. A PNG or a TIFF is scaled a few rows at a time as it decodes: a PNG of 4000 by 3000 for a 200 by 200 box allocates 7 MB
+instead of 55 MB. A HEIC or AVIF grid decodes its tiles in full, and scales one row of them at a time, so the
 full-size image never exists there either. Other formats decode in full and filter once.
 
 To pick the reduction yourself:
@@ -69,7 +70,22 @@ The reduction is 1, 2, 4 or 8.
 - A JPEG XR image decodes the thumbnail of jxrlib, as `JxrDecApp -T` does: a sample of each block
   of pixels rather than their average, and at a quarter or an eighth no first transform stage at
   all. A size jxrlib would round otherwise decodes in full and averages.
+- A PNG or a TIFF averages each block of pixels as its rows decode. [Limits](limits.md) lists the few kinds that decode
+  in full.
 - Other formats decode in full, then average each block of pixels.
+
+## Decode a part of the image
+
+`decodeRegion` gives one rectangle of an image, such as the visible part of a large scan:
+
+```kotlin
+val part = ImageKodec.decodeRegion(bytes, x = 1500, y = 1000, width = 1000, height = 1000)
+```
+
+The pixels equal those of `decode` followed by `cropped`. With `applyOrientation = true`, the rectangle counts in the
+upright image. A PNG decodes from the top to the last row of the region and keeps only the region. A TIFF also skips the
+strips and tiles outside the region, so a tiled TIFF is the best format for this call. Other formats decode in full
+first. A rectangle that extends outside the image throws `IllegalArgumentException`.
 
 ## Use the thumbnail the file carries
 

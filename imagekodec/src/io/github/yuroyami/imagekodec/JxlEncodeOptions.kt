@@ -29,6 +29,9 @@ import kotlin.jvm.JvmSynthetic
  * @property orientation how to show the stored pixels, in the image header (#214), or null to take
  *   it from the EXIF block of the metadata. A JPEG XL reader goes by the header and not by the EXIF
  *   tag, so an EXIF block written with an orientation given here takes the same one.
+ * @property compressMetadata write EXIF and XMP compressed with Brotli (#342), each where that makes it
+ *   smaller, in `brob` boxes as `cjxl` does. Set it to false for a reader that knows only the plain `Exif`
+ *   and `xml ` boxes.
  */
 public class JxlEncodeOptions private constructor(builder: Builder) {
     public val quality: Int = builder._quality
@@ -37,6 +40,7 @@ public class JxlEncodeOptions private constructor(builder: Builder) {
     public val effort: Int = builder._effort
     public val container: Boolean = builder._container
     public val orientation: Orientation? = builder._orientation
+    public val compressMetadata: Boolean = builder._compressMetadata
 
     init {
         require(quality in 0..100) { "JPEG XL quality must be 0 to 100, was $quality" }
@@ -82,7 +86,8 @@ public class JxlEncodeOptions private constructor(builder: Builder) {
         get() = distance ?: if (quality >= 30) 0.1 + (100 - quality) * 0.09 else 53.0 / 3000.0 * quality * quality - 23.0 / 20.0 * quality + 25.0
 
     override fun toString(): String =
-        "JxlEncodeOptions(quality=$quality, distance=$distance, lossless=$lossless, effort=$effort, container=$container, orientation=$orientation)"
+        "JxlEncodeOptions(quality=$quality, distance=$distance, lossless=$lossless, effort=$effort, container=$container, orientation=$orientation, " +
+            "compressMetadata=$compressMetadata)"
 
     /**
      * The values for [JxlEncodeOptions], which says what they mean. Each is at its default until it is set.
@@ -125,6 +130,12 @@ public class JxlEncodeOptions private constructor(builder: Builder) {
         public var orientation: Orientation?
             @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _orientation
             set(value) { _orientation = value }
+
+        @get:JvmSynthetic internal var _compressMetadata: Boolean = true
+            private set
+        public var compressMetadata: Boolean
+            @Deprecated(WRITE_ONLY, level = DeprecationLevel.HIDDEN) get() = _compressMetadata
+            set(value) { _compressMetadata = value }
 
         /**
          * The [JxlEncodeOptions] with these values.

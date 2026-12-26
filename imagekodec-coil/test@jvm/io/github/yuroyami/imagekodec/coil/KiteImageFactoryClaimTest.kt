@@ -304,7 +304,7 @@ class KiteImageFactoryClaimTest {
     fun aJpegXlWithLargeExifBeforeItsCodestreamDecodes() {
         val photo = KiteBitmap(16, 16, IntArray(256) { 0xFF336699.toInt() })
         val exif = "II".encodeToByteArray() + le16(42) + le32(8) + le16(0) + le32(0) + ByteArray(100_000)
-        val bytes = ImageKodec.encodeJxl(photo, JxlEncodeOptions(), ImageMetadata(exif = exif))
+        val bytes = ImageKodec.encodeJxl(photo, JxlEncodeOptions { compressMetadata = false }, ImageMetadata(exif = exif))
         assertNull(ImageKodec.probeOrNull(bytes.copyOf(65_536)), "the peek of this file should not probe")
         val image = assertIs<BitmapImage>(load(bytes))
         assertEquals(16 to 16, image.width to image.height)

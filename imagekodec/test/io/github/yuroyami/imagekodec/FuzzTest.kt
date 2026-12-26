@@ -122,6 +122,8 @@ class FuzzTest {
         "gif-subrect" to hex(GIF_SUBRECT),
         "gif-no-screen" to GifFiles.gif(0, 0, listOf(GifFiles.Frame(1, 0, 4, 3, IntArray(12) { it / 4 }, transparent = 2, delay = 3))),
         "gif-code-size-1" to GifFiles.gif(12, 9, listOf(GifFiles.Frame(0, 0, 12, 9, IntArray(108) { (it * it / 5) and 1 })), intArrayOf(gray(0), gray(255)), codeSize = 1),
+        "tiff-zstd" to ImageKodec.encodeTiff(PhotoScenes.city(20, 12).bitmap, TiffEncodeOptions { compression = TiffCompression.Zstd; tileWidth = 16; tileLength = 16 }),
+        "tiff-lzma" to ImageKodec.encodeTiff(PhotoScenes.city(20, 12).bitmap, TiffEncodeOptions { compression = TiffCompression.Lzma; rowsPerStrip = 5 }),
         "tiff-deflate" to hex(buildTiff(compression = 8)),
         "tiff-tiled" to hex(buildTiff(tiled = true)),
         "tiff-pages" to TiffPagesTest().let { it.tiff(it.pages) },
@@ -603,8 +605,12 @@ class FuzzTest {
             mustFailCleanly("$label decode16", picture) { ImageKodec.decode16(bytes, applyOrientation = true) }
         }
         // These go on past a fault that ends the plain decode (#201).
-        if (format == ImageFormat.PNG || format == ImageFormat.GIF || format == ImageFormat.BMP || format == ImageFormat.WEBP) {
+        if (format == ImageFormat.PNG || format == ImageFormat.GIF || format == ImageFormat.BMP || format == ImageFormat.WEBP || format == ImageFormat.TIFF) {
             mustFailCleanly("$label decodePartial", picture) { ImageKodec.decodePartial(bytes) }
+        }
+        // These leave out what lies outside the region (#334); the others decode whole and then crop.
+        if (info != null && variant == 1 && (format == ImageFormat.PNG || format == ImageFormat.TIFF)) {
+            mustFailCleanly("$label decodeRegion", picture) { ImageKodec.decodeRegion(bytes, info.displayWidth / 2, info.displayHeight / 2, 1, 1, applyOrientation = true) }
         }
         // A file that declares its colour converts through it when asked, so a profile's tables
         // and the chunks' values take the damage too.

@@ -203,4 +203,14 @@ class TiffOldJpegTest {
         assertFailsWith<ImageDecodeException> { ImageKodec.decode(bytes) }
         assertEquals(ImageFormat.TIFF, ImageKodec.detect(bytes))
     }
+
+    @Test
+    fun aCutStripShowsAsDamage() {
+        val file = interchangeFormat()
+        assertEquals(null, ImageKodec.decodePartial(file).damage)
+        // The strip is the last thing in the file.
+        val part = ImageKodec.decodePartial(file.copyOf(file.size - 60))
+        assertTrue(part.damage != null)
+        assertEquals(0, part.readableRows)
+    }
 }

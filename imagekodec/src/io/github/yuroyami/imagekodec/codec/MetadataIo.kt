@@ -1,6 +1,7 @@
 package io.github.yuroyami.imagekodec.codec
 
 import io.github.yuroyami.archivekodec.codec.brotli.BrotliCodecs
+import io.github.yuroyami.archivekodec.codec.deflate.FlateCodecs
 import io.github.yuroyami.archivekodec.security.ArchiveLimits
 import io.github.yuroyami.imagekodec.ImageDecodeException
 import io.github.yuroyami.imagekodec.ImageMetadata
@@ -27,8 +28,8 @@ internal object MetadataIo {
     private const val XMP_SIGNATURE = "http://ns.adobe.com/xap/1.0/\u0000"
     private const val XMP_KEYWORD = "XML:com.adobe.xmp"
 
-    /** The size alone bounds a `brob` box: a padded XMP packet can pass any ratio of a small file. */
-    private fun brotliLimits(room: Long) = ArchiveLimits {
+    /** The size alone bounds compressed metadata: a padded XMP packet can pass any ratio of a small file. */
+    private fun sizeLimit(room: Long) = ArchiveLimits {
         maxUncompressedBytes = room
         maxCompressionRatio = Int.MAX_VALUE
     }
@@ -162,7 +163,7 @@ internal object MetadataIo {
                     } else if (body.size >= 4) {
                         val inner = ascii(body, 0, 4)
                         if ((inner == "Exif" && exif == null) || (inner == "xml " && xmp == null)) {
-                            budget.unpack { room -> BrotliCodecs.BROTLI.decompress(body.copyOfRange(4, body.size), brotliLimits(room)) }
+                            budget.unpack { room -> BrotliCodecs.BROTLI.decompress(body.copyOfRange(4, body.size), sizeLimit(room)) }
                                 ?.let { box(inner, it) }
                         }
                     }
@@ -291,7 +292,7 @@ internal object MetadataIo {
             if (offset > body.size - 4L - 8) null else body.copyOfRange(4 + offset.toInt(), body.size)
         }
         val xmp = described.firstOrNull { it.type == AvifContainer.MIME && it.contentType == "application/rdf+xml" }
-            ?.let { c.itemDataOrNull(it)?.decodeToString() }
+            ?.let { item -> c.itemDataOrNull(item)?.let { decoded(it, item.contentEncoding) }?.decodeToString() }
         var icc: ByteArray? = null
         var at = c.items[primary]
         repeat(9) {
@@ -300,6 +301,27 @@ internal object MetadataIo {
             at = c.referencesFrom(item.id, AvifContainer.DIMG).firstOrNull()?.let { c.items[it] }
         }
         return ImageMetadata { this.exif = exif; this.xmp = xmp; this.icc = icc }
+    }
+
+    /**
+     * [data] of a HEIF item without its [encoding] (#344), or null when that is unknown or the data is damaged. The
+     * names are those of HTTP's Content-Encoding (ISO/IEC 14496-12, 8.11.6.3); `compress_zlib` is one of libheif.
+     */
+    private fun decoded(data: ByteArray, encoding: String): ByteArray? {
+        val budget = UnpackBudget()
+        return when (encoding.lowercase()) {
+            "", "identity" -> data
+            "gzip", "x-gzip" -> budget.unpack { FlateCodecs.GZIP.decompress(data, sizeLimit(it)) }
+            "br" -> budget.unpack { BrotliCodecs.BROTLI.decompress(data, sizeLimit(it)) }
+            // HTTP means a zlib stream, and some writers store the DEFLATE data without its header. The low bits of
+            // a zlib header would open a stored block there, whose padding no encoder fills to a multiple of 31.
+            "deflate", "compress_zlib" -> if (data.size >= 2 && data[0].toInt() and 0x0F == 8 && (data[0].toInt() * 256 + (data[1].toInt() and 0xFF)) % 31 == 0) {
+                budget.unzip(data)
+            } else {
+                budget.unpack { FlateCodecs.DEFLATE.decompress(data, sizeLimit(it)) }
+            }
+            else -> null
+        }
     }
 
     private fun readJpeg(data: ByteArray): ImageMetadata {

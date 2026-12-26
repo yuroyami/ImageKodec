@@ -92,6 +92,9 @@ internal class AvifItem(val id: Long, val type: Int, val hidden: Boolean) {
     /** The content type of a `mime` item, such as `application/rdf+xml` for XMP. */
     var contentType: String? = null
 
+    /** How the data of a `mime` item is compressed, such as `deflate` (ISO/IEC 14496-12, 8.11.6.3), or empty for not at all. */
+    var contentEncoding: String = ""
+
     inline fun <reified T : AvifProperty> property(): T? = properties.firstOrNull { it is T } as T?
 }
 
@@ -595,10 +598,11 @@ internal class AvifContainer(
                 val type = ir.fourcc()
                 if (id in items) ir.fail("declares item $id twice")
                 val item = AvifItem(id, type, (flags and 1) != 0)
-                // ISO/IEC 23008-12 9.2: a mime item names its content type after the item name.
+                // ISO/IEC 23008-12 9.2: a mime item names its content type after the item name, and an optional content encoding after that.
                 if (type == MIME && ir.remaining > 0) {
                     ir.string()
                     if (ir.remaining > 0) item.contentType = ir.string()
+                    if (ir.remaining > 0) item.contentEncoding = ir.string()
                 }
                 items[id] = item
             }

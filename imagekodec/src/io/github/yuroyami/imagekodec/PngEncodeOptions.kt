@@ -49,9 +49,9 @@ public enum class PngColorType {
  *   is compressed three ways, filtered a row at a time and unfiltered with the usual search, and
  *   filtered with Huffman coding alone, the smallest kept: never larger than the call without
  *   options. At 3, every type that holds the image, both palette orders (by frequency and by
- *   luminance), and six filter choices with three match searches are tried, and the best three are
- *   compressed again with a long lazy search: 7 to 24 times slower than 2, and 3 to 9 percent
- *   smaller on photographs. The output is the same on every platform at every effort.
+ *   luminance), and six filter choices are tried with a short match search and with Huffman coding alone, and
+ *   the best four are compressed again with a search for a near-optimal result: 8 to 10 times slower than 2
+ *   and 7 to 16 percent smaller on photographs. The output is the same on every platform at every effort.
  */
 public class PngEncodeOptions private constructor(builder: Builder) {
     public val colorType: PngColorType = builder._colorType

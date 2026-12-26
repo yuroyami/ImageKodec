@@ -2,6 +2,10 @@ package io.github.yuroyami.imagekodec.codec
 
 import io.github.yuroyami.archivekodec.codec.deflate.DeflateOptions
 import io.github.yuroyami.archivekodec.codec.deflate.DeflateStrategy
+import io.github.yuroyami.archivekodec.codec.lzma.LzmaCodecs
+import io.github.yuroyami.archivekodec.codec.lzma.LzmaOptions
+import io.github.yuroyami.archivekodec.codec.zstd.ZstdCodecs
+import io.github.yuroyami.archivekodec.codec.zstd.ZstdOptions
 import io.github.yuroyami.imagekodec.ImageMetadata
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
@@ -35,6 +39,13 @@ internal object TiffEncoder {
     private const val RATIONAL = 5
     private const val UNDEFINED = 7
     private const val STRIP_BYTES = 8192
+
+    /** The strips of Zstandard and LZMA, whose blocks cost more to begin and pay on long ones. */
+    private const val LONG_STRIP_BYTES = 256 * 1024
+    private val EXTENSIONS = setOf(TiffCompression.Zstd, TiffCompression.Lzma)
+
+    /** The compressions that code the differences of a predictor. */
+    private val PREDICTED = EXTENSIONS + TiffCompression.Deflate + TiffCompression.Lzw
 
     /** The largest strip or tile of samples a block is built in, so that its buffer is an array. */
     private const val MAX_BLOCK_BYTES = (1L shl 31) - 64
@@ -278,7 +289,8 @@ internal object TiffEncoder {
                     }
                     options.rowsPerStrip.coerceAtMost(page.height)
                 } else {
-                    val rows = (STRIP_BYTES / maxOf(1L, page.rowBytesLong)).toInt().coerceIn(1, page.height)
+                    val bytes = if (options.compression in EXTENSIONS) LONG_STRIP_BYTES else STRIP_BYTES
+                    val rows = (bytes / maxOf(1L, page.rowBytesLong)).toInt().coerceIn(1, page.height)
                     // A JPEG strip that is not the last is a whole number of MCU rows (Technical Note 2).
                     if (mcu > 1) minOf(page.height, (rows + mcu - 1) / mcu * mcu) else rows
                 }
@@ -313,7 +325,7 @@ internal object TiffEncoder {
         for ((index, page) in pages.withIndex()) {
             val layout = Layout(page, options, subsampled && page.jpegSource != null && !page.jpegGray)
             val predict = options.predictor && page.photometric != 3 && page.bits >= 8 &&
-                (options.compression == TiffCompression.Deflate || options.compression == TiffCompression.Lzw)
+                options.compression in PREDICTED
             var jpegTables: ByteArray? = null
             val offsets = IntArray(layout.across * layout.down)
             val counts = IntArray(offsets.size)
@@ -428,6 +440,8 @@ internal object TiffEncoder {
                 TiffCompression.CcittG4 -> 4
                 TiffCompression.CcittG3 -> 3
                 TiffCompression.Jpeg -> 7
+                TiffCompression.Zstd -> 50000
+                TiffCompression.Lzma -> 34925
             }
             entry(254, LONG, 1, if (pages.size > 1) 2 else 0)
             entry(256, LONG, 1, page.width)
@@ -523,6 +537,8 @@ internal object TiffEncoder {
             TiffCompression.PackBits -> packBits(raw, rowBytes, rows)
             TiffCompression.Lzw -> lzw(raw)
             TiffCompression.Deflate -> deflate(raw, options.effort)
+            TiffCompression.Zstd -> ZstdCodecs.ZSTD.compress(raw, ZSTD_LEVELS[options.effort - 1])
+            TiffCompression.Lzma -> LzmaCodecs.XZ.compress(raw, LZMA_LEVELS[options.effort - 1])
             // The rows are packed with black as 1, which is what WhiteIsZero stores.
             TiffCompression.CcittG4 -> encodeCcittRows(raw, columns, rows, -1, true, false, false, true, cancel)
             TiffCompression.CcittG3 -> encodeCcittRows(raw, columns, rows, 0, true, false, true, false, cancel)
@@ -530,18 +546,18 @@ internal object TiffEncoder {
         }
     }
 
+    /** The levels of `effort` 1 to 3. */
+    private val ZSTD_LEVELS = listOf(3, 9, 19).map { ZstdOptions { level = it } }
+    private val LZMA_LEVELS = listOf(LzmaOptions { level = 1 }, LzmaOptions { level = 6 }, LzmaOptions { level = 9; extreme = true })
+
     private val FAST = DeflateOptions { level = 1 }
 
     /**
-     * Differenced samples of a photograph have few matches worth their codes, so leaving the short
-     * ones out, or all of them, often beats the default strategy there and loses on flat artwork.
+     * Level 12 weighs each match against its literals. Differenced samples of a photograph can have so few
+     * matches that Huffman codes alone, whose blocks are cut elsewhere, are smaller still.
      */
     private val THOROUGH = listOf(
-        DeflateOptions { level = 9 },
-        DeflateOptions {
-            level = 9
-            strategy = DeflateStrategy.FILTERED
-        },
+        DeflateOptions { level = 12 },
         DeflateOptions { strategy = DeflateStrategy.HUFFMAN_ONLY },
     )
 

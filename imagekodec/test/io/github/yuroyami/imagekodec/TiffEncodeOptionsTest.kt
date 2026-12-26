@@ -16,7 +16,9 @@ import kotlin.test.assertTrue
  */
 class TiffEncodeOptionsTest {
 
-    private val lossless = listOf(TiffCompression.None, TiffCompression.PackBits, TiffCompression.Lzw, TiffCompression.Deflate)
+    private val lossless = listOf(
+        TiffCompression.None, TiffCompression.PackBits, TiffCompression.Lzw, TiffCompression.Deflate, TiffCompression.Zstd, TiffCompression.Lzma,
+    )
 
     /** Strips of the default size, short strips, and tiles that leave a ragged edge. */
     private fun layouts(compression: TiffCompression, predictor: Boolean = true) = listOf(
@@ -67,8 +69,13 @@ class TiffEncodeOptionsTest {
                 for (file in files) assertContentEquals(src.argb, ImageKodec.decode(file).argb, "$name $layout")
                 val sizes = files.map { it.size }
                 assertContentEquals(ImageKodec.encodeTiff(src, layout), files[1], "$name $layout: 2 is the default")
-                assertTrue(sizes[0] > sizes[2] && sizes[1] >= sizes[2], "$name $layout: $sizes bytes")
+                assertTrue(sizes[0] > sizes[2] && sizes[1] > sizes[2], "$name $layout: $sizes bytes")
             }
+        }
+        for (scheme in listOf(TiffCompression.Zstd, TiffCompression.Lzma)) {
+            val files = (1..3).map { ImageKodec.encodeTiff(photo, TiffEncodeOptions { compression = scheme; effort = it }) }
+            for (file in files) assertContentEquals(photo.argb, ImageKodec.decode(file).argb, "$scheme")
+            assertTrue(files[0].size > files[2].size && files[1].size >= files[2].size, "$scheme: ${files.map { it.size }} bytes")
         }
         // The other compressions take no notice of it.
         val lzw = (1..3).map { ImageKodec.encodeTiff(photo, TiffEncodeOptions { compression = TiffCompression.Lzw; effort = it }).toList() }

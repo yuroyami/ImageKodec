@@ -7,8 +7,10 @@ import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The EXIF block, XMP packet and ICC profile through every encoder that has a place for them, read
@@ -249,6 +251,27 @@ class MetadataEveryFormatTest {
         assertEquals(BROTLI_XMP_CRC, Crc32().also { it.update(text.encodeToByteArray()) }.value())
         assertNull(m.exif, "a damaged compressed box is left out")
         assertContentEquals(bitmap.argb, ImageKodec.decode(file).argb)
+    }
+
+    /** The encoder writes metadata that Brotli makes smaller as `brob` boxes, unless it is told not to (#342). */
+    @Test
+    fun jpeg_xl_writes_compressed_boxes() {
+        fun ByteArray.holds(type: String) = decodeToString().contains(type)
+        val padded = ImageMetadata { exif = MetadataFixtures.exif() + ByteArray(400); xmp = MetadataFixtures.XMP.trimEnd() + " ".repeat(2000) }
+        val small = ImageKodec.encodeJxl(bitmap, JxlEncodeOptions(), padded)
+        val plain = ImageKodec.encodeJxl(bitmap, JxlEncodeOptions { compressMetadata = false }, padded)
+        assertTrue(small.size < plain.size - 2000, "${small.size} and ${plain.size} bytes")
+        assertTrue(small.holds("brobExif") && small.holds("brobxml "))
+        assertFalse(plain.holds("brob"))
+        for (file in listOf(small, plain)) {
+            val m = ImageKodec.readMetadata(file)
+            assertContentEquals(padded.exif, m.exif)
+            assertEquals(padded.xmp, m.xmp)
+        }
+        // Nothing is gained on a packet this short.
+        val short = ImageKodec.encodeJxl(bitmap, JxlEncodeOptions(), ImageMetadata { xmp = "<x/>" })
+        assertFalse(short.holds("brob"))
+        assertEquals("<x/>", ImageKodec.readMetadata(short).xmp)
     }
 
     /** An XMP packet padded with spaces to 8 MiB, which libbrotlienc writes in 33 bytes: more than 250,000:1 (#302). */

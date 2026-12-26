@@ -345,8 +345,17 @@ internal object JpegDecoder {
             else -> 0xD9
         }
 
-        /** True once a read has met the inserted EOI: the file ended before its own. */
-        val cutShort: Boolean get() = pos > input.size
+        /** Whether a scan ran out of data before its last block, or its header could not be read. */
+        var lost = false
+
+        /** The components that a scan coded, a bit each. */
+        var coded = 0
+
+        /**
+         * Whether a part of the picture is missing. A file without an EOI is whole when each component had its scan to
+         * the end. That does not show for a progressive picture, which can have more scans, or for arithmetic coding.
+         */
+        val cutShort: Boolean get() = lost || coded != (1 shl imgN) - 1 || pos > input.size && (progressive || arithmetic)
     }
 
     /** The data ended inside a marker segment. */
@@ -1170,6 +1179,8 @@ internal object JpegDecoder {
      * its data at an end, as [starved] tests it, so its blocks keep what they hold.
      */
     private fun huffRestart(j: State): Boolean {
+        // The last block of the interval may have used bits that are padding.
+        if (j.codeBits < j.padBits) j.lost = true
         val interval = resync(j)
         if (interval == Interval.NONE) return false
         val held = j.marker
@@ -1179,6 +1190,11 @@ internal object JpegDecoder {
             j.nomore = true
         }
         return true
+    }
+
+    /** Notes that a scan ended after [done] of its [all] units, at a marker that is no restart. */
+    private fun endAt(j: State, done: Int, all: Int) {
+        if (done < all) j.lost = true
     }
 
     // stbi__process_marker
@@ -1317,6 +1333,7 @@ internal object JpegDecoder {
 
     // stbi__process_frame_header (scan == STBI__SCAN_load), for any SOF [marker]
     private fun processFrameHeader(j: State, marker: Int) {
+        j.coded = 0
         val lf = j.u16be()
         if (lf < 11) err("bad SOF len")
         val precision = j.u8()
@@ -1585,12 +1602,13 @@ internal object JpegDecoder {
                 for (i in 0 until w) {
                     // Without a restart interval nothing can follow the end of the data.
                     val live = !starved(j)
+                    if (!live) j.lost = true
                     if (!live && j.restartInterval == 0) return
                     if (live) {
                         decodeBlock(j, data, j.huffDc[comp.hd], j.huffAc[comp.ha], j.fastAc[comp.ha], n, comp.quantization!!)
                         idctInto(j, comp, i, jj, data, tmp)
                     }
-                    if (--j.todo <= 0 && !huffRestart(j)) return
+                    if (--j.todo <= 0 && !huffRestart(j)) return endAt(j, jj * w + i + 1, w * h)
                 }
             }
         } else {
@@ -1599,6 +1617,7 @@ internal object JpegDecoder {
                 j.cancel?.invoke()
                 for (i in 0 until j.mcuX) {
                     val live = !starved(j)
+                    if (!live) j.lost = true
                     if (!live && j.restartInterval == 0) return
                     if (live) {
                         for (k in 0 until j.scanN) {
@@ -1612,7 +1631,7 @@ internal object JpegDecoder {
                             }
                         }
                     }
-                    if (--j.todo <= 0 && !huffRestart(j)) return
+                    if (--j.todo <= 0 && !huffRestart(j)) return endAt(j, jj * j.mcuX + i + 1, j.mcuX * j.mcuY)
                 }
             }
         }
@@ -1632,6 +1651,7 @@ internal object JpegDecoder {
                 for (i in 0 until w) {
                     // A block inside an EOB run reads no Huffman code, so it can be live with no data left.
                     val live = !starved(j) || j.eobRun > 0
+                    if (!live) j.lost = true
                     if (!live && j.restartInterval == 0) return
                     if (live) {
                         val ofs = 64 * (i + jj * comp.coeffW)
@@ -1641,7 +1661,7 @@ internal object JpegDecoder {
                             decodeBlockProgAc(j, coeff, ofs, j.huffAc[comp.ha], j.fastAc[comp.ha], comp.lastNonzero!!)
                         }
                     }
-                    if (--j.todo <= 0 && !huffRestart(j)) return
+                    if (--j.todo <= 0 && !huffRestart(j)) return endAt(j, jj * w + i + 1, w * h)
                 }
             }
         } else {
@@ -1650,6 +1670,7 @@ internal object JpegDecoder {
                 j.cancel?.invoke()
                 for (i in 0 until j.mcuX) {
                     val live = !starved(j)
+                    if (!live) j.lost = true
                     if (!live && j.restartInterval == 0) return
                     if (live) {
                         for (k in 0 until j.scanN) {
@@ -1665,7 +1686,7 @@ internal object JpegDecoder {
                             }
                         }
                     }
-                    if (--j.todo <= 0 && !huffRestart(j)) return
+                    if (--j.todo <= 0 && !huffRestart(j)) return endAt(j, jj * j.mcuX + i + 1, j.mcuX * j.mcuY)
                 }
             }
         }
@@ -1966,7 +1987,7 @@ internal object JpegDecoder {
                 j.cancel?.invoke()
                 for (bx in 0 until w) {
                     arithBlock(j, comp, bx, by, data, tmp)
-                    if (!arithRestart(j)) return
+                    if (!arithRestart(j)) return endAt(j, by * w + bx + 1, w * h)
                 }
             }
         } else {
@@ -1979,7 +2000,7 @@ internal object JpegDecoder {
                             for (x in 0 until comp.h) arithBlock(j, comp, mx * comp.h + x, my * comp.v + y, data, tmp)
                         }
                     }
-                    if (!arithRestart(j)) return
+                    if (!arithRestart(j)) return endAt(j, my * j.mcuX + mx + 1, j.mcuX * j.mcuY)
                 }
             }
         }
@@ -2122,7 +2143,10 @@ internal object JpegDecoder {
                                         losslessArithDiff(j, comp, left, above).also { categories!![i] = j.lastCategory.toByte() }
                                     }
                                 }
-                                starved(j) -> 0
+                                starved(j) -> {
+                                    j.lost = true
+                                    0
+                                }
                                 else -> losslessHuffmanDiff(j, comp)
                             }
                             val prediction = when {
@@ -2152,6 +2176,7 @@ internal object JpegDecoder {
                     val going = if (j.arithmetic) losslessArithRestart(j) else huffRestart(j)
                     if (!going) {
                         ended = true
+                        endAt(j, my * across + mx + 1, across * down)
                     } else {
                         intervalStart = my * across + mx + 1
                         if (mx == across - 1) {
@@ -2606,8 +2631,8 @@ internal object JpegDecoder {
         return KiteBitmap(outX, outSize(j.imgY, j.scale), argb)
     }
 
-    /** What [decodeComponents] returns: the samples, and the color model [decode] would apply to them. */
-    internal class Components(val components: JpegComponents, val model: ColorModel)
+    /** What [decodeComponents] returns: the samples, the color model [decode] would apply to them, and whether the data ended early. */
+    internal class Components(val components: JpegComponents, val model: ColorModel, val cutShort: Boolean)
 
     /**
      * The samples of [input] after the IDCT and the upsampling that [decode] runs, before its
@@ -2615,7 +2640,7 @@ internal object JpegDecoder {
      */
     fun decodeComponents(input: ByteArray, scale: Int = 0, cancel: (() -> Unit)? = null): Components {
         val j = decodeFrame(input, scale, cancel)
-        return Components(components(j), colorModel(j))
+        return Components(components(j), colorModel(j), j.cutShort)
     }
 
     private fun components(j: State): JpegComponents {
@@ -2651,7 +2676,7 @@ internal object JpegDecoder {
     }
 
     /** What [decodeWideComponents] returns: [count] components a pixel at [precision] bits, interleaved. */
-    internal class WideComponents(val width: Int, val height: Int, val count: Int, val precision: Int, val samples: IntArray)
+    internal class WideComponents(val width: Int, val height: Int, val count: Int, val precision: Int, val samples: IntArray, val cutShort: Boolean)
 
     /**
      * The components of a frame deeper than 8 bits at their own precision, upsampled as
@@ -2662,7 +2687,7 @@ internal object JpegDecoder {
     fun decodeWideComponents(input: ByteArray, ycbcr: Boolean, cancel: (() -> Unit)? = null): WideComponents {
         val j = decodeFrame(input, 0, cancel)
         val n = j.imgN
-        if (!wide(j)) return WideComponents(j.imgX, j.imgY, n, j.precision, IntArray(0))
+        if (!wide(j)) return WideComponents(j.imgX, j.imgY, n, j.precision, IntArray(0), j.cutShort)
         val out = IntArray(j.imgX * j.imgY * n)
         val rgb = IntArray(3)
         forEachWideRow(j) { row, rows ->
@@ -2676,7 +2701,7 @@ internal object JpegDecoder {
                 }
             }
         }
-        return WideComponents(j.imgX, j.imgY, n, j.precision, out)
+        return WideComponents(j.imgX, j.imgY, n, j.precision, out, j.cutShort)
     }
 
     /**
@@ -2719,7 +2744,7 @@ internal object JpegDecoder {
     internal class Plane(val samples: ByteArray, val stride: Int, val width: Int, val height: Int, val h: Int, val v: Int)
 
     /** Every component of a frame [width] by [height] pixels, in the frame header's order. */
-    internal class Planes(val width: Int, val height: Int, val hMax: Int, val vMax: Int, val planes: List<Plane>)
+    internal class Planes(val width: Int, val height: Int, val hMax: Int, val vMax: Int, val planes: List<Plane>, val cutShort: Boolean)
 
     /**
      * The components of [input] at their own resolutions, before upsampling and color
@@ -2734,7 +2759,7 @@ internal object JpegDecoder {
             val data = if (wide(j)) ByteArray(c.samples!!.size) { to8(c.samples!![it].toInt() and 0xFFFF, j.precision).toByte() } else c.data
             Plane(data, c.ws, c.x, c.y, c.h, c.v)
         }
-        return Planes(j.imgX, j.imgY, j.hMax, j.vMax, planes)
+        return Planes(j.imgX, j.imgY, j.hMax, j.vMax, planes, j.cutShort)
     }
 
     /** [components] through the color conversion of [model], row by row as [decode] converts its rows. */
@@ -2828,9 +2853,15 @@ internal object JpegDecoder {
                 sawScan && m != 0xDA && !startsSegment(m) -> m = getMarker(j)
                 m == 0xDA -> {   // SOS
                     if (++j.scans > MAX_SCANS) err("more than $MAX_SCANS scans")
-                    if (!readable(sawScan) { processScanHeader(j) }) return 0xD9
+                    if (!readable(sawScan) { processScanHeader(j) }) {
+                        j.lost = true
+                        return 0xD9
+                    }
                     startScan(j)
                     if (j.skipScan) skipScanData(j) else parseEntropyCodedData(j)
+                    // The last block may have used bits that are padding.
+                    if (!j.arithmetic && j.codeBits < j.padBits) j.lost = true
+                    for (k in 0 until j.scanN) j.coded = j.coded or (1 shl j.order[k])
                     sawScan = true
                     m = getMarker(j)
                 }
@@ -2841,7 +2872,7 @@ internal object JpegDecoder {
             }
         }
         if (!sawScan) {
-            if (j.cutShort) throw CutShort()
+            if (j.pos > j.input.size) throw CutShort()
             err("no SOS scan before ${if (m == 0xD9) "EOI" else "the next frame"}")
         }
         return m

@@ -204,7 +204,7 @@ internal object JxlEncoder {
         val exif = metadata.exif?.let { if (tag == null) it else MetadataIo.withOrientation(it, image.orientation.exifValue) }
         val xmp = metadata.xmp?.encodeToByteArray()
         if (exif == null && xmp == null && !options.container) return codestream
-        return JxlEncHeaders.container(codestream, exif, xmp)
+        return JxlEncHeaders.container(codestream, exif, xmp, options.compressMetadata)
     }
 
     /** The smallest rectangle (x, y, width, height) outside which [b] equals [a], or null when they are equal. */

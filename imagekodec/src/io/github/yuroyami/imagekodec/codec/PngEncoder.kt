@@ -1,13 +1,12 @@
 package io.github.yuroyami.imagekodec.codec
 
 import io.github.yuroyami.archivekodec.checksum.Crc32
+import io.github.yuroyami.archivekodec.codec.deflate.DeflateOptions
 import io.github.yuroyami.imagekodec.ImageMetadata
 import io.github.yuroyami.imagekodec.KiteAnimation
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.PngEncodeOptions
 import io.github.yuroyami.imagekodec.internal.flate.ByteArrayBuilder
-import io.github.yuroyami.imagekodec.internal.flate.Zlib
-import kotlin.math.abs
 
 /**
  * PNG and APNG encoder (lodepng as the structural reference, libpng's filter heuristic).
@@ -29,9 +28,6 @@ internal object PngEncoder {
     const val BLEND_SOURCE = 0
     const val BLEND_OVER = 1
 
-    /** The filter strategy that picks a filter a row, by [filterRows]. */
-    const val ADAPTIVE = 5
-
     val SIGNATURE: ByteArray get() = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
     fun encode(bitmap: KiteBitmap, metadata: ImageMetadata?, cancel: (() -> Unit)?): ByteArray {
@@ -41,11 +37,12 @@ internal object PngEncoder {
             return PngWriter.encode(bitmap, PngEncodeOptions(), metadata!!, cancel)
         }
         val alpha = bitmap.hasTransparency()
-        val out = ByteArrayBuilder(bitmap.width * bitmap.height + 128)
+        val data = compressed(bitmap.argb, bitmap.width, 0, 0, bitmap.width, bitmap.height, alpha, null, cancel)
+        val out = ByteArrayBuilder(data.size + 1024)
         header(out, bitmap.width, bitmap.height, alpha)
         // iCCP comes before the image data, and so does eXIf (PNG, Third Edition, 5.6, #129).
         if (metadata != null) for ((type, body) in MetadataIo.pngChunks(MetadataIo.describing(metadata, MetadataIo.RGB))) appendChunk(out, type, body)
-        appendChunk(out, "IDAT", compressed(bitmap.argb, bitmap.width, 0, 0, bitmap.width, bitmap.height, alpha, null, cancel))
+        appendChunk(out, "IDAT", data)
         appendChunk(out, "IEND", ByteArray(0))
         return out.toByteArray()
     }
@@ -185,92 +182,19 @@ internal object PngEncoder {
         argb: IntArray, stride: Int, x0: Int, y0: Int, w: Int, h: Int, alpha: Boolean, unchangedFrom: IntArray?, cancel: (() -> Unit)?,
     ): ByteArray {
         val bpp = if (alpha) 4 else 3
-        val rowBytes = w * bpp
-        val raw = ByteArray(h * rowBytes)
-        var o = 0
-        for (y in y0 until y0 + h) {
-            if (y and 15 == 0) cancel?.invoke()
-            for (x in x0 until x0 + w) {
-                val i = y * stride + x
+        val rows = PngRows(DeflateOptions.DEFAULT, cancel)
+        rows.add(h, w * bpp, bpp, PngRows.ADAPTIVE) { row, into ->
+            var o = 0
+            val from = (y0 + row) * stride + x0
+            for (i in from until from + w) {
                 val p = if (unchangedFrom != null && unchangedFrom[i] == argb[i]) 0 else argb[i]
-                raw[o++] = ((p ushr 16) and 0xFF).toByte()
-                raw[o++] = ((p ushr 8) and 0xFF).toByte()
-                raw[o++] = (p and 0xFF).toByte()
-                if (alpha) raw[o++] = ((p ushr 24) and 0xFF).toByte()
+                into[o++] = (p ushr 16).toByte()
+                into[o++] = (p ushr 8).toByte()
+                into[o++] = p.toByte()
+                if (alpha) into[o++] = (p ushr 24).toByte()
             }
         }
-
-        val filtered = ByteArray(h * (1 + rowBytes))
-        filterRows(raw, 0, h, rowBytes, bpp, ADAPTIVE, filtered, 0, cancel)
-        cancel?.invoke()
-        return Zlib.compress(filtered)
-    }
-
-    /**
-     * The [rows] rows of [rowBytes] bytes at [rawAt] of [raw], each with its filter type byte
-     * before it, into [out] at [outAt] (PNG, Third Edition, 9.2). [unit] is the bytes a pixel, or
-     * 1 below 8 bits. A [strategy] of 0 to 4 puts that filter on every row; [ADAPTIVE] tries all
-     * five on each row and keeps the one of least sum of absolute differences, the heuristic of
-     * PNG, Third Edition, 12.8, ties going to the lower type.
-     */
-    internal fun filterRows(
-        raw: ByteArray, rawAt: Int, rows: Int, rowBytes: Int, unit: Int, strategy: Int,
-        out: ByteArray, outAt: Int, cancel: (() -> Unit)?,
-    ) {
-        val candidate = ByteArray(rowBytes)
-        val best = ByteArray(rowBytes)
-        for (y in 0 until rows) {
-            cancel?.invoke()
-            val rowOfs = rawAt + y * rowBytes
-            val prevOfs = rowOfs - rowBytes
-            val dst = outAt + y * (1 + rowBytes)
-            if (strategy != ADAPTIVE) {
-                filterRow(strategy, raw, rowOfs, prevOfs, y > 0, rowBytes, unit, out, dst + 1)
-                out[dst] = strategy.toByte()
-                continue
-            }
-            var bestFilter = 0
-            var bestScore = Long.MAX_VALUE
-            for (filter in 0..4) {
-                val score = filterRow(filter, raw, rowOfs, prevOfs, y > 0, rowBytes, unit, candidate, 0)
-                if (score < bestScore) {
-                    bestScore = score
-                    bestFilter = filter
-                    candidate.copyInto(best)
-                }
-            }
-            out[dst] = bestFilter.toByte()
-            best.copyInto(out, dst + 1)
-        }
-    }
-
-    /** One row through [filter] into [out] at [at], returning its sum of absolute differences, bytes read as signed. */
-    private fun filterRow(
-        filter: Int, raw: ByteArray, rowOfs: Int, prevOfs: Int, hasPrev: Boolean, rowBytes: Int, unit: Int,
-        out: ByteArray, at: Int,
-    ): Long {
-        var score = 0L
-        for (i in 0 until rowBytes) {
-            val x = raw[rowOfs + i].toInt() and 0xFF
-            val a = if (i >= unit) raw[rowOfs + i - unit].toInt() and 0xFF else 0
-            val b = if (hasPrev) raw[prevOfs + i].toInt() and 0xFF else 0
-            val c = if (hasPrev && i >= unit) raw[prevOfs + i - unit].toInt() and 0xFF else 0
-            val v = when (filter) {
-                0 -> x
-                1 -> (x - a) and 0xFF
-                2 -> (x - b) and 0xFF
-                3 -> (x - ((a + b) ushr 1)) and 0xFF
-                else -> {
-                    val p = a + b - c
-                    val pa = abs(p - a); val pb = abs(p - b); val pc = abs(p - c)
-                    val pred = if (pa <= pb && pa <= pc) a else if (pb <= pc) b else c
-                    (x - pred) and 0xFF
-                }
-            }
-            out[at + i] = v.toByte()
-            score += if (v < 128) v.toLong() else (256 - v).toLong()
-        }
-        return score
+        return rows.finish()
     }
 
     internal fun writeBe32(d: ByteArray, at: Int, v: Int) {

@@ -245,6 +245,7 @@ class FrameLimitsTest {
         for (call in listOf<() -> Any?>(
             { ImageKodec.decode(data) }, { ImageKodec.decode16(data) }, { ImageKodec.decodeReduced(data, 2) },
             { ImageKodec.decodeScaled(data, 5, 5) }, { ImageKodec.decodeDownscaledTo(data, 4, 4) },
+            { ImageKodec.decodeRegion(data, 1, 1, 4, 4) },
         )) {
             assertTrue(reason in assertFailsWith<ImageTooLargeException> { call() }.message.orEmpty())
         }

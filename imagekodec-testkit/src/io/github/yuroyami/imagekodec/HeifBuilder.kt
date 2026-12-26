@@ -8,6 +8,7 @@ class HeifBuilder(val major: String = "avif", val brands: List<String> = listOf(
     class Item(
         val id: Int, val type: String, val data: ByteArray, val properties: List<Pair<ByteArray, Boolean>>,
         val hidden: Boolean, val idat: Boolean, val extents: Int, val contentType: String? = null,
+        val contentEncoding: String? = null,
     )
 
     /**
@@ -34,8 +35,9 @@ class HeifBuilder(val major: String = "avif", val brands: List<String> = listOf(
     fun add(
         id: Int, type: String, data: ByteArray, properties: List<Pair<ByteArray, Boolean>>,
         hidden: Boolean = false, idat: Boolean = false, extents: Int = 1, contentType: String? = null,
+        contentEncoding: String? = null,
     ) {
-        items += Item(id, type, data, properties, hidden, idat, extents, contentType)
+        items += Item(id, type, data, properties, hidden, idat, extents, contentType, contentEncoding)
     }
 
     fun addTrack(
@@ -100,7 +102,8 @@ class HeifBuilder(val major: String = "avif", val brands: List<String> = listOf(
             val iinf = arrayListOf(be16(items.size))
             for (item in items) {
                 iinf += fullBox("infe", 2, if (item.hidden) 1 else 0, be16(item.id) + be16(0) + item.type.encodeToByteArray() + byteArrayOf(0) +
-                        (item.contentType?.let { it.encodeToByteArray() + byteArrayOf(0) } ?: ByteArray(0)))
+                        (item.contentType?.let { it.encodeToByteArray() + byteArrayOf(0) } ?: ByteArray(0)) +
+                        (item.contentEncoding?.let { it.encodeToByteArray() + byteArrayOf(0) } ?: ByteArray(0)))
             }
             val ipco = ArrayList<ByteArray>()
             val ipma = arrayListOf(be32(items.size))

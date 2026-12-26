@@ -294,6 +294,20 @@ class PngEncodeOptionsTest {
     }
 
     @Test
+    fun theCheckRunsWhileTheRowsCompress() {
+        val bitmap = PhotoScenes.landscape(300, 200).bitmap
+        for (effort in 1..3) {
+            var calls = 0
+            ImageKodec.encodePng(bitmap, PngEncodeOptions { this.effort = effort }, cancellationCheck = { calls++ })
+            // One for each row that is filtered and compressed, in every try.
+            assertTrue(calls >= 200 * effort, "effort $effort: the check ran $calls times")
+        }
+        var calls = 0
+        ImageKodec.encodePng(bitmap, cancellationCheck = { calls++ })
+        assertTrue(calls >= 200, "the check ran $calls times")
+    }
+
+    @Test
     fun cancellationStopsTheEncode() {
         class Stop : RuntimeException()
         var calls = 0
@@ -344,5 +358,14 @@ class PngEncodeOptionsTest {
             "5821d5689f9265ed", "9aad5a2171fb07e4", "d494535ea4832aae", "a9b71c8eced0a862",
             "86bf0bf34eac8df6", "cdd09e6499129b7b", "5485a97e155aa7e8", "20fd2fead08f0817",
         )
+    }
+
+    @Test
+    fun moreEffortNeverGivesALargerFile() {
+        val plain = KiteBitmap(1500, 1200, IntArray(1500 * 1200) { argb(255, 20, 90, 160) })
+        for ((name, picture) in listOf("plain" to plain, "photo" to PhotoScenes.city(200, 150).bitmap)) {
+            val (usual, thorough) = listOf(2, 3).map { ImageKodec.encodePng(picture, PngEncodeOptions(effort = it)).size }
+            assertTrue(thorough <= usual, "$name: $thorough bytes at effort 3, $usual at 2")
+        }
     }
 }

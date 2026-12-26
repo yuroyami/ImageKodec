@@ -92,6 +92,10 @@ expectsCancel("PNG decode") {
 expectsCancel("JPEG decode") {
     _ = try kodec.decode(data: jpeg, applyOrientation: true, colorTarget: ColorTarget.Source.shared, cancellationSignal: $0)
 }
+expectsCancel("PNG region") {
+    _ = try kodec.decodeRegion(
+        data: png, x: 1, y: 900, width: 64, height: 64, applyOrientation: false, colorTarget: ColorTarget.Source.shared, cancellationSignal: $0)
+}
 expectsCancel("JPEG encode") { _ = try kodec.encodeJpeg(bitmap: photo, quality: 80, cancellationSignal: $0) }
 expectsCancel("AVIF encode") { _ = try kodec.encodeAvif(bitmap: photo, quality: 50, cancellationSignal: $0) }
-print("Four running calls were cancelled from Swift")
+print("Five running calls were cancelled from Swift")

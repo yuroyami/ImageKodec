@@ -1,5 +1,6 @@
 package io.github.yuroyami.imagekodec.codec.jxl
 
+import io.github.yuroyami.archivekodec.codec.brotli.BrotliCodecs
 import io.github.yuroyami.imagekodec.Orientation
 import io.github.yuroyami.imagekodec.internal.color.IccForward
 
@@ -317,14 +318,20 @@ internal object JxlEncHeaders {
 
     /**
      * The ISO BMFF file of 18181-2: the signature box, `ftyp`, then `Exif` and `xml ` boxes
-     * when there is metadata, then the codestream in one `jxlc` box.
+     * when there is metadata, then the codestream in one `jxlc` box. With [compress], metadata that Brotli
+     * makes smaller, up to 8 MB, goes into a `brob` box instead: the type of the box it stands for, then its Brotli stream (#342).
      */
-    fun container(codestream: ByteArray, exif: ByteArray?, xmp: ByteArray?): ByteArray {
+    fun container(codestream: ByteArray, exif: ByteArray?, xmp: ByteArray?, compress: Boolean): ByteArray {
         val out = JxlBitWriter(codestream.size + 256)
         box(out, "JXL ", byteArrayOf(0x0D, 0x0A, 0x87.toByte(), 0x0A))
         box(out, "ftyp", "jxl ".encodeToByteArray() + byteArrayOf(0, 0, 0, 0) + "jxl ".encodeToByteArray())
-        if (exif != null) box(out, "Exif", byteArrayOf(0, 0, 0, 0) + exif)
-        if (xmp != null) box(out, "xml ", xmp)
+        fun metadata(type: String, payload: ByteArray) {
+            // readMetadata unpacks 16 MB of these boxes at the most, both together.
+            val packed = if (compress && payload.size < 8 shl 20) type.encodeToByteArray() + BrotliCodecs.BROTLI.compress(payload) else payload
+            if (packed.size < payload.size) box(out, "brob", packed) else box(out, type, payload)
+        }
+        if (exif != null) metadata("Exif", byteArrayOf(0, 0, 0, 0) + exif)
+        if (xmp != null) metadata("xml ", xmp)
         box(out, "jxlc", codestream)
         return out.toByteArray()
     }

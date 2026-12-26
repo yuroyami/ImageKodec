@@ -372,6 +372,29 @@ public fun ImageKodec.decodeDownscaledTo(
         cancellationCheck = cancellationSignal.asCheck(),
     )
 
+/** [ImageKodec.decodeRegion] that [cancellationSignal] can stop. */
+@Throws(ImageDecodeException::class, IllegalArgumentException::class, ImageCancelledException::class)
+public fun ImageKodec.decodeRegion(
+    data: ByteArray,
+    x: Int,
+    y: Int,
+    width: Int,
+    height: Int,
+    applyOrientation: Boolean,
+    colorTarget: ColorTarget,
+    cancellationSignal: CancellationSignal,
+): KiteBitmap =
+    decodeRegion(
+        data = data,
+        x = x,
+        y = y,
+        width = width,
+        height = height,
+        applyOrientation = applyOrientation,
+        colorTarget = colorTarget,
+        cancellationCheck = cancellationSignal.asCheck(),
+    )
+
 /** [ImageKodec.decodeJpegComponents] that [cancellationSignal] can stop. */
 @Throws(ImageDecodeException::class, IllegalArgumentException::class, ImageCancelledException::class)
 public fun ImageKodec.decodeJpegComponents(

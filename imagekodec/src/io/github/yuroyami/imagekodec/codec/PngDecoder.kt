@@ -10,6 +10,7 @@ import io.github.yuroyami.imagekodec.internal.ofCanvas
 import io.github.yuroyami.imagekodec.internal.ofFresh
 import io.github.yuroyami.archivekodec.base.ArchiveException
 import io.github.yuroyami.archivekodec.checksum.Crc32
+import io.github.yuroyami.archivekodec.codec.ByteSource
 import io.github.yuroyami.archivekodec.codec.deflate.Inflate
 import io.github.yuroyami.archivekodec.codec.deflate.InflateBlockListener
 import io.github.yuroyami.archivekodec.codec.deflate.InflateError
@@ -24,6 +25,7 @@ import io.github.yuroyami.imagekodec.KiteFrame
 import io.github.yuroyami.imagekodec.UnsupportedImageException
 import io.github.yuroyami.imagekodec.internal.Budget
 import io.github.yuroyami.imagekodec.internal.ByteReader
+import io.github.yuroyami.imagekodec.internal.flate.InflateSource
 import io.github.yuroyami.imagekodec.internal.flate.MAX_ARRAY
 import io.github.yuroyami.imagekodec.internal.flate.Zlib
 import io.github.yuroyami.imagekodec.internal.sourceOver
@@ -111,6 +113,9 @@ internal object PngDecoder {
         return channels
     }
 
+    /** How many bytes of rows are read at a time. */
+    private const val BAND_BYTES = 64 * 1024
+
     private const val MAX_TOTAL_PIXELS = 1L shl 28   // most frames an acTL may claim
 
     // APNG dispose_op / blend_op wire values (APNG spec).
@@ -138,6 +143,36 @@ internal object PngDecoder {
         val png = parse(data, wantAnimation = false)
         val channels = channels16(png)
         return KiteBitmap16(png.width, png.height, channels, renderSubImage16(png, png.width, png.height, png.idat, channels, cancel))
+    }
+
+    /**
+     * Hands [band] the rows from [from] to [until] of the default image, a few at a time from the top, as [decode] or
+     * with [wide] as [decode16] gives them (#332). An 8-bit band is used again for the next one. Returns false, with no
+     * band handed on, for an interlaced file, whose rows come in seven passes, and with [grayOnly] for one of a colour
+     * type with colour. The data after row [until] is not read, so a fault there does not show.
+     */
+    fun bands(
+        data: ByteArray, from: Int, until: Int, wide: Boolean, grayOnly: Boolean, cancel: (() -> Unit)?,
+        band: (KiteBitmap?, KiteBitmap16?) -> Unit,
+    ): Boolean {
+        val png = parse(data, wantAnimation = false)
+        if (png.interlace != 0 || grayOnly && png.colorType != 0 && png.colorType != 4) return false
+        val channels = channels16(png)
+        var last: KiteBitmap? = null
+        val rows = RowReader(png, png.idat, inflatedSize(png, png.width, png.height), cancel)
+        rows.read(png.width, png.height, until, 0, 1, png.width, { d, base, w, h, rowBytes, _, _, _ ->
+            if (wide) {
+                val samples = ShortArray(w * h * channels)
+                expand16(png, d, base, w, h, rowBytes, samples, channels, 0, 1, w, cancel)
+                band(null, KiteBitmap16(w, h, channels, samples))
+            } else {
+                val out = last?.takeIf { it.height == h } ?: KiteBitmap(w, h, IntArray(w * h)).also { last = it }
+                expand(png, d, base, w, h, rowBytes, out.argb, 0, 1, w, cancel)
+                band(out, null)
+            }
+        }, from)
+        if (until == png.height) rows.end()
+        return true
     }
 
     /**
@@ -230,8 +265,13 @@ internal object PngDecoder {
         val disposeOp: Int,
         val blendOp: Int,
         /** zlib parts for this frame: `IDAT` for the default image, `fdAT` payloads otherwise. */
-        val data: List<ByteArray>,
+        val data: List<Part>,
     )
+
+    /** Image data of one chunk, the bytes of [bytes] from [from] to [until], in the file itself. */
+    private class Part(val bytes: ByteArray, val from: Int, val until: Int) {
+        val size: Int get() = until - from
+    }
 
     private class Png(
         val width: Int,
@@ -246,7 +286,7 @@ internal object PngDecoder {
         val trnsR: Int,
         val trnsG: Int,
         val trnsB: Int,
-        val idat: List<ByteArray>,
+        val idat: List<Part>,
         val frames: List<Frame>,
         val loopCount: Long,
         val cgbi: Boolean = false,
@@ -328,7 +368,7 @@ internal object PngDecoder {
         var paletteAlpha: IntArray? = null       // parallel alpha, 255 default
         var trnsGray = -1                        // color-key at native depth, type 0
         var trnsR = -1; var trnsG = -1; var trnsB = -1   // color-key, type 2
-        val idat = ArrayList<ByteArray>()
+        val idat = ArrayList<Part>()
         var sureBytes = -1
         var sawEnd = false
 
@@ -337,7 +377,7 @@ internal object PngDecoder {
         var declaredFrames = -1
         val frames = ArrayList<Frame>()
         var pending: PendingFrame? = null
-        var pendingData = ArrayList<ByteArray>()
+        var pendingData = ArrayList<Part>()
         var defaultImageIsFrame = false
 
         fun flushPending() {
@@ -348,7 +388,7 @@ internal object PngDecoder {
         }
 
         // Takes in the data of an APNG chunk, or throws for a fault in it.
-        fun animationChunk(raw: ByteArray) {
+        fun animationChunk(raw: ByteArray, at: Int) {
             val f = ByteReader(raw)
             when (chunk.type) {
                 "acTL" -> {
@@ -396,7 +436,7 @@ internal object PngDecoder {
                     if (raw.size < 4) throw ImageDecodeException("PNG: fdAT length ${raw.size}")
                     if (pending == null) throw ImageDecodeException("PNG: fdAT without a preceding fcTL")
                     // First 4 bytes are the sequence number, the rest is IDAT-shaped data.
-                    pendingData.add(raw.copyOfRange(4, raw.size))
+                    pendingData.add(Part(data, at + 4, at + raw.size))
                 }
             }
         }
@@ -441,10 +481,11 @@ internal object PngDecoder {
                     return
                 }
                 // A chunk cut off by the end of the file is a fault of the file, not of the animation.
+                val at = r.pos
                 val raw = r.bytes(chunk.length)
                 try {
                     verifyCrc(r, chunk.type, raw)
-                    animationChunk(raw)
+                    animationChunk(raw, at)
                 } catch (_: ImageDecodeException) {
                     animationEnded = true
                     pending = null
@@ -489,13 +530,15 @@ internal object PngDecoder {
                 "IDAT" -> {
                     // Of a chunk that the end of the file cuts off, a salvage takes what is there.
                     val toEnd = salvage != null && chunk.length > r.remaining - 4
-                    val raw = r.bytes(if (salvage != null) minOf(chunk.length, r.remaining) else chunk.length)
+                    val at = r.pos
+                    r.skip(if (salvage != null) minOf(chunk.length, r.remaining) else chunk.length)
+                    val raw = Part(data, at, r.pos)
                     // With the end chunk inside it, the file is not cut and the length is wrong.
                     if (sureBytes < 0 && (gap || toEnd && holdsEndChunk(raw))) sureBytes = idat.sumOf { it.size }
                     idat.add(raw)
                     r.require(4)
                     try {
-                        verifyCrc(r, "IDAT", raw)
+                        verifyCrc(r, "IDAT", data, raw.from, raw.size)
                     } catch (e: ImageDecodeException) {
                         if (salvage == null) throw e
                         salvage.report(e)
@@ -549,7 +592,7 @@ internal object PngDecoder {
     private val ANIMATION_CHUNKS = setOf("acTL", "fcTL", "fdAT")
 
     /** Stand-in for "this frame's pixels are the IDAT default image". */
-    private val DEFAULT_IMAGE_MARKER = ByteArray(0)
+    private val DEFAULT_IMAGE_MARKER = Part(ByteArray(0), 0, 0)
 
     private class PendingFrame(
         val width: Int,
@@ -560,7 +603,7 @@ internal object PngDecoder {
         val disposeOp: Int,
         val blendOp: Int,
     ) {
-        fun toFrame(data: List<ByteArray>): Frame {
+        fun toFrame(data: List<Part>): Frame {
             // Same browser rule GIF gets: "as fast as possible" renders at 100 ms.
             val normalised = if (millis <= 10) 100 else millis
             return Frame(
@@ -665,7 +708,7 @@ internal object PngDecoder {
      * palette and interlace method; only the dimensions and the data differ.
      */
     private fun renderSubImage(
-        png: Png, width: Int, height: Int, parts: List<ByteArray>, cancel: (() -> Unit)?, salvage: Salvage? = null,
+        png: Png, width: Int, height: Int, parts: List<Part>, cancel: (() -> Unit)?, salvage: Salvage? = null,
     ): IntArray {
         val argb = IntArray(width * height)
         unpack(png, width, height, parts, cancel, salvage) { d, base, w, h, rowBytes, first, step, rowStep ->
@@ -684,7 +727,7 @@ internal object PngDecoder {
     }
 
     /** [renderSubImage] at 16 bits, in [channels] samples a pixel. */
-    private fun renderSubImage16(png: Png, width: Int, height: Int, parts: List<ByteArray>, channels: Int, cancel: (() -> Unit)?): ShortArray {
+    private fun renderSubImage16(png: Png, width: Int, height: Int, parts: List<Part>, channels: Int, cancel: (() -> Unit)?): ShortArray {
         val samples = ShortArray(width * height * channels)
         unpack(png, width, height, parts, cancel, null) { d, base, w, h, rowBytes, first, step, rowStep ->
             expand16(png, d, base, w, h, rowBytes, samples, channels, first, step, rowStep, cancel)
@@ -692,102 +735,205 @@ internal object PngDecoder {
         return samples
     }
 
-    /**
-     * Inflates and unfilters [parts], handing [region] each unfiltered region with the
-     * final index of its first pixel and the steps to the next pixel and the next row: the
-     * whole image once, or each Adam7 pass with its scatter. The steps are numbers and not a
-     * function of x and y, which would box three objects a pixel (#280). [cancel] runs before each inflate block, every 64
-     * unfiltered rows (#123) and every 64 expanded ones (#227).
-     * With [salvage], a region has the rows that can be read, from its top.
-     */
-    private fun unpack(
-        png: Png,
-        width: Int,
-        height: Int,
-        parts: List<ByteArray>,
-        cancel: (() -> Unit)?,
-        salvage: Salvage?,
-        region: (d: ByteArray, base: Int, width: Int, height: Int, rowBytes: Int, first: Int, step: Int, rowStep: Int) -> Unit,
-    ) {
-        val compressed = concat(parts)
+    /** What takes unfiltered rows: [height] rows from [base] in [d], with the final index of the first pixel and the steps to the next pixel and row. */
+    private fun interface Region {
+        fun take(d: ByteArray, base: Int, width: Int, height: Int, rowBytes: Int, first: Int, step: Int, rowStep: Int)
+    }
 
-        // Exact size is knowable from IHDR: each row is one filter byte + ceil(bits/8).
-        // Interlaced files are the sum over the seven Adam7 passes, each an
-        // independent sub-image with its own filter bytes.
-        fun rowBytesFor(w: Int) = ((w.toLong() * png.channels * png.bitDepth + 7) / 8).toInt()
-        val expected: Long = if (png.interlace == 0) {
-            height.toLong() * (1 + rowBytesFor(width))
+    /** The bytes of a row of [w] pixels, without its filter byte. */
+    private fun rowBytesFor(png: Png, w: Int) = ((w.toLong() * png.channels * png.bitDepth + 7) / 8).toInt()
+
+    /** The filter's "previous pixel" step: whole bytes for depths >= 8, one byte for packed sub-byte rows (the filters operate on bytes, not samples). */
+    private fun filterUnit(png: Png) = maxOf(1, (png.channels * png.bitDepth) / 8)
+
+    /**
+     * How many bytes [width] by [height] pixels inflate to, which the header says exactly: each row is one filter
+     * byte and its samples. Interlaced files are the sum over the seven Adam7 passes, each an independent
+     * sub-image with its own filter bytes.
+     */
+    private fun inflatedSize(png: Png, width: Int, height: Int): Long {
+        var total = 0L
+        if (png.interlace == 0) {
+            total = height.toLong() * (1 + rowBytesFor(png, width))
         } else {
-            var total = 0L
             for (p in 0 until 7) {
                 val wp = passWidth(width, p)
                 val hp = passHeight(height, p)
-                if (wp > 0 && hp > 0) total += hp.toLong() * (1 + rowBytesFor(wp))
+                if (wp > 0 && hp > 0) total += hp.toLong() * (1 + rowBytesFor(png, wp))
             }
-            total
         }
-        if (expected > MAX_ARRAY) throw ImageDecodeException("PNG: $expected inflated bytes do not fit in one array")
+        if (total > MAX_ARRAY) throw ImageDecodeException("PNG: $total inflated bytes do not fit in one array")
+        return total
+    }
+
+    /**
+     * Inflates and unfilters [parts], handing [region] the unfiltered rows with their place in the picture. The
+     * steps are numbers and not a function of x and y, which would box three objects a pixel (#280). [cancel] runs
+     * for every 64 KiB of rows or 64 of them (#123), and as often while they expand (#227).
+     * With [salvage], the rows that can be read come, from the top of the picture or pass.
+     */
+    private fun unpack(png: Png, width: Int, height: Int, parts: List<Part>, cancel: (() -> Unit)?, salvage: Salvage?, region: Region) {
+        if (salvage != null) return salvageRows(png, width, height, parts, cancel, salvage, region)
+        val rows = RowReader(png, parts, inflatedSize(png, width, height), cancel)
+        if (png.interlace == 0) {
+            rows.read(width, height, height, 0, 1, width, region)
+        } else {
+            // Adam7: each pass unfilters and expands independently, scattering its
+            // pixels to (xStart + x*xStep, yStart + y*yStep) in the final image.
+            for (p in 0 until 7) {
+                val wp = passWidth(width, p)
+                val hp = passHeight(height, p)
+                if (wp == 0 || hp == 0) continue
+                rows.read(wp, hp, hp, PASS_Y_START[p] * width + PASS_X_START[p], PASS_X_STEP[p], PASS_Y_STEP[p] * width, region)
+            }
+        }
+        rows.end()
+    }
+
+    /** [parts] one after the other, read from the file in place. */
+    private class PartsSource(private val parts: List<Part>, private val cancel: (() -> Unit)?) : ByteSource {
+        private var part = 0
+        private var at = parts[0].from
+
+        override fun read(into: ByteArray, offset: Int, length: Int): Int {
+            // Blocks without output come this way too.
+            cancel?.invoke()
+            while (at == parts[part].until) {
+                if (part == parts.lastIndex) return -1
+                at = parts[++part].from
+            }
+            val n = minOf(length, parts[part].until - at)
+            parts[part].bytes.copyInto(into, offset, at, at + n)
+            at += n
+            return n
+        }
+    }
+
+    /**
+     * The rows of [parts], inflated as they are read and unfiltered a band at a time, so that only the band and the
+     * row above it are in memory (#331). [expected] is the size of all of them.
+     */
+    private class RowReader(private val png: Png, private val parts: List<Part>, private val expected: Long, private val cancel: (() -> Unit)?) {
+        private val source by lazy(LazyThreadSafetyMode.NONE) {
+            val limits = ArchiveLimits {
+                maxUncompressedBytes = expected
+                maxCompressionRatio = Int.MAX_VALUE
+            }
+            when {
+                // A streaming inflater takes 256 KiB, too much for each of many small frames.
+                expected <= BAND_BYTES -> ByteSource.of(small(limits))
+                png.cgbi -> InflateSource(limits, trailer = 0) { PartsSource(parts, cancel) }
+                else -> Zlib.source(limits) { PartsSource(parts, cancel) }
+            }
+        }
+
+        /** All the rows of a small picture. */
+        private fun small(bounds: ArchiveLimits): ByteArray {
+            val compressed = concat(parts)
+            if (!png.cgbi) return Zlib.decompress(compressed, maximumSize = expected, cancel = cancel, checkAdler = false)
+            return Inflate.inflate(compressed, InflateOptions {
+                limits = bounds
+                sizeHint = expected
+                allowTrailingData = true
+                if (cancel != null) onBlock = InflateBlockListener { _, _ -> cancel() }
+            }).output
+        }
+
+        private var inflated = 0L
+
+        /**
+         * Hands [region] rows of [w] pixels up to row [until] of an image or pass of [h] rows. The pixels are to go to
+         * [first], [step] apart, and the rows [rowStep] apart. Rows above [from] are read and not handed on.
+         */
+        fun read(w: Int, h: Int, until: Int, first: Int, step: Int, rowStep: Int, region: Region, from: Int = 0) {
+            val rowBytes = rowBytesFor(png, w)
+            val stride = 1 + rowBytes
+            val most = minOf(h, 64, maxOf(1, BAND_BYTES / stride))
+            // The row above a band stays in front of it.
+            val band = ByteArray((stride.toLong() * (1 + most)).let { if (it > MAX_ARRAY) throw ImageDecodeException("PNG: rows of $rowBytes bytes do not fit in memory") else it.toInt() })
+            var y = 0
+            // CgBI colour is made ordinary in place, and the filters of the next row run on the stored bytes.
+            val stored = if (png.cgbi) ByteArray(stride) else null
+            while (y < until) {
+                val rows = minOf(most, until - y)
+                fill(band, stride, rows * stride)
+                val done = unfilter(band, stride, rows, rowBytes, filterUnit(png), cancel, top = y)
+                if (done < rows) throw badFilter(band[(1 + done) * stride], y + done)
+                stored?.let { band.copyInto(it, 0, rows * stride, (rows + 1) * stride) }
+                val skip = (from - y).coerceIn(0, rows)
+                if (skip < rows) {
+                    if (png.cgbi) cgbiToRgb(png, band, (1 + skip) * stride, w, rows - skip, rowBytes)
+                    region.take(band, (1 + skip) * stride, w, rows - skip, rowBytes, first + (y + skip) * rowStep, step, rowStep)
+                }
+                if (stored != null) stored.copyInto(band) else band.copyInto(band, 0, rows * stride, (rows + 1) * stride)
+                y += rows
+            }
+        }
+
+        private fun fill(into: ByteArray, offset: Int, length: Int) {
+            var at = 0
+            try {
+                while (at < length) {
+                    if (at > 0) cancel?.invoke()
+                    val n = source.read(into, offset + at, minOf(length - at, BAND_BYTES))
+                    if (n < 0) throw ImageDecodeException("PNG: inflated to $inflated bytes, expected $expected")
+                    at += n
+                    inflated += n
+                }
+            } catch (e: ArchiveException) {
+                throw inflateFailed(e)
+            }
+        }
+
+        /** Checks that the data ends with the last row. A wrong Adler-32 and bytes after the stream are let through. */
+        fun end() {
+            try {
+                source.read(ByteArray(1), 0, 1)
+            } catch (e: ArchiveException) {
+                throw inflateFailed(e)
+            }
+        }
+    }
+
+    private fun inflateFailed(e: ArchiveException) = ImageDecodeException("PNG: IDAT inflate failed: ${e.message}", e)
+
+    private fun badFilter(type: Byte, row: Int) = ImageDecodeException("PNG: unknown filter type ${type.toInt() and 0xFF} in row $row")
+
+    /** [unpack] for a file that may be damaged. It unpacks into one array, since the faults decide which rows of it to trust. */
+    private fun salvageRows(png: Png, width: Int, height: Int, parts: List<Part>, cancel: (() -> Unit)?, salvage: Salvage, region: Region) {
+        val expected = inflatedSize(png, width, height)
         var sure = expected
-        val inflated = if (salvage != null) {
-            inflatePart(png, compressed, expected, cancel, salvage) { sure = it }
-        } else try {
-            if (png.cgbi) {
-                Inflate.inflate(compressed, InflateOptions {
-                    limits = ArchiveLimits { maxUncompressedBytes = expected }
-                    sizeHint = expected
-                    allowTrailingData = true
-                    if (cancel != null) onBlock = InflateBlockListener { _, _ -> cancel() }
-                }).output
-            } else {
-                Zlib.decompress(compressed, maximumSize = expected, cancel = cancel, checkAdler = false)
-            }
-        } catch (e: ArchiveException) {
-            throw ImageDecodeException("PNG: IDAT inflate failed: ${e.message}", e)
-        }
-        if (salvage == null && inflated.size.toLong() != expected) {
-            throw ImageDecodeException("PNG: inflated to ${inflated.size} bytes, expected $expected")
-        }
-
-        // The filter's "previous pixel" step: whole bytes for depths >= 8, one byte
-        // for packed sub-byte rows (spec: filters operate on bytes, not samples).
-        val fUnit = maxOf(1, (png.channels * png.bitDepth) / 8)
-
-        salvage?.start(height)
+        val inflated = inflatePart(png, concat(parts), expected, cancel, salvage) { sure = it }
+        salvage.start(height)
         var stopped = false
 
         // Unfilters the [h] rows at [ofs] and hands them on. In the picture they are [yStep] apart from [yStart] on.
         fun rows(ofs: Int, w: Int, h: Int, rowBytes: Int, yStart: Int, yStep: Int, first: Int, step: Int) {
             fun whole(bytes: Long) = ((bytes - ofs) / (1 + rowBytes)).coerceIn(0, h.toLong()).toInt()
-            val there = if (salvage == null) h else if (stopped) 0 else whole(inflated.size.toLong())
-            val done = unfilter(inflated, ofs, there, rowBytes, fUnit, cancel)
+            val there = if (stopped) 0 else whole(inflated.size.toLong())
+            val done = unfilter(inflated, ofs, there, rowBytes, filterUnit(png), cancel)
             if (done < there) {
-                val e = ImageDecodeException("PNG: unknown filter type ${inflated[ofs + done * (1 + rowBytes)].toInt() and 0xFF} in row $done")
-                if (salvage == null) throw e
-                salvage.report(e)
+                salvage.report(badFilter(inflated[ofs + done * (1 + rowBytes)], done))
                 stopped = true
             }
             if (png.cgbi) cgbiToRgb(png, inflated, ofs, w, done, rowBytes)
-            if (salvage != null) {
-                for (y in minOf(done, whole(sure)) until h) salvage.lose(yStart + y * yStep)
-                loseBadIndices(png, inflated, ofs, w, done, rowBytes) { y, e ->
-                    salvage.report(e)
-                    salvage.lose(yStart + y * yStep)
-                }
+            for (y in minOf(done, whole(sure)) until h) salvage.lose(yStart + y * yStep)
+            loseBadIndices(png, inflated, ofs, w, done, rowBytes) { y, e ->
+                salvage.report(e)
+                salvage.lose(yStart + y * yStep)
             }
-            region(inflated, ofs, w, done, rowBytes, first, step, yStep * width)
+            region.take(inflated, ofs, w, done, rowBytes, first, step, yStep * width)
         }
 
         if (png.interlace == 0) {
-            rows(0, width, height, rowBytesFor(width), 0, 1, 0, 1)
+            rows(0, width, height, rowBytesFor(png, width), 0, 1, 0, 1)
         } else {
-            // Adam7: each pass unfilters + expands independently, scattering its
-            // pixels to (xStart + x*xStep, yStart + y*yStep) in the final image.
             var ofs = 0
             for (p in 0 until 7) {
                 val wp = passWidth(width, p)
                 val hp = passHeight(height, p)
                 if (wp == 0 || hp == 0) continue
-                val rb = rowBytesFor(wp)
+                val rb = rowBytesFor(png, wp)
                 rows(ofs, wp, hp, rb, PASS_Y_START[p], PASS_Y_STEP[p], PASS_Y_START[p] * width + PASS_X_START[p], PASS_X_STEP[p])
                 ofs += hp * (1 + rb)
             }
@@ -954,8 +1100,9 @@ internal object PngDecoder {
     }
 
     /** Whether the length and type of an `IEND` chunk stand in [data]. */
-    private fun holdsEndChunk(data: ByteArray): Boolean {
-        for (at in 7 until data.size) {
+    private fun holdsEndChunk(part: Part): Boolean {
+        val data = part.bytes
+        for (at in part.from + 7 until part.until) {
             if (data[at] != 'D'.code.toByte() || data[at - 1] != 'N'.code.toByte()) continue
             if (data[at - 2] != 'E'.code.toByte() || data[at - 3] != 'I'.code.toByte()) continue
             if ((at - 7..at - 4).all { data[it].toInt() == 0 }) return true
@@ -964,11 +1111,11 @@ internal object PngDecoder {
     }
 
     /** Consume the 4-byte chunk CRC and check it against type + data. */
-    private fun verifyCrc(r: ByteReader, type: String, chunkData: ByteArray) {
+    private fun verifyCrc(r: ByteReader, type: String, chunkData: ByteArray, from: Int = 0, length: Int = chunkData.size) {
         val stored = r.u32be()
         val crc = Crc32()
         crc.update(ByteArray(4) { type[it].code.toByte() })
-        crc.update(chunkData)
+        crc.update(chunkData, from, length)
         if (crc.value() != stored) {
             throw ImageDecodeException(
                 "PNG: CRC mismatch in $type chunk (corrupt file)",
@@ -976,14 +1123,13 @@ internal object PngDecoder {
         }
     }
 
-    private fun concat(parts: List<ByteArray>): ByteArray {
-        if (parts.size == 1) return parts[0]
+    private fun concat(parts: List<Part>): ByteArray {
         var total = 0
         for (p in parts) total += p.size
         val out = ByteArray(total)
         var at = 0
         for (p in parts) {
-            p.copyInto(out, at)
+            p.bytes.copyInto(out, at, p.from, p.until)
             at += p.size
         }
         return out
@@ -993,13 +1139,15 @@ internal object PngDecoder {
      * Reverse the per-row filters in place for a region starting at [base]
      * (the whole image, or one Adam7 pass). Layout: `height` rows of
      * `1 + rowBytes`, first byte = filter type. After this runs, the filter bytes
-     * are stale and the sample bytes are raw. Returns the row it stops at for an unknown
-     * filter type, or [height].
+     * are stale and the sample bytes are raw. The region starts at row [top] of the image or pass, and
+     * the row above it, if there is one, lies in front of [base]. Returns the row of the region it stops
+     * at for an unknown filter type, or [height].
      */
-    private fun unfilter(d: ByteArray, base: Int, height: Int, rowBytes: Int, fUnit: Int, cancel: (() -> Unit)?): Int {
-        for (y in 0 until height) {
+    private fun unfilter(d: ByteArray, base: Int, height: Int, rowBytes: Int, fUnit: Int, cancel: (() -> Unit)?, top: Int = 0): Int {
+        for (row in 0 until height) {
+            val y = top + row
             if ((y and 63) == 0) cancel?.invoke()
-            val rowStart = base + y * (1 + rowBytes) + 1
+            val rowStart = base + row * (1 + rowBytes) + 1
             val prevStart = rowStart - (1 + rowBytes)
             val filter = d[rowStart - 1].toInt() and 0xFF
 
@@ -1035,7 +1183,7 @@ internal object PngDecoder {
                         d[rowStart + i] = (d[rowStart + i] + pred).toByte()
                     }
                 }
-                else -> return y
+                else -> return row
             }
         }
         return height

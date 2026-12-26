@@ -212,15 +212,21 @@ public object ImageKodec {
 
     /**
      * [decode] for a viewer that would rather show a part of a damaged picture than none (#201). It gives
-     * the rows that can be read of a PNG, GIF, BMP or WebP file that is cut short or has a fault in its
+     * the rows that can be read of a PNG, GIF, BMP, WebP or TIFF file that is cut short or has a fault in its
      * pixel data, where [decode] throws. The rest of [PartialImage.bitmap] is transparent, and
      * [PartialImage.damage] says what is wrong. An undamaged file gives the pixels of [decode].
      *
      * Of an interlaced file, a row or a pixel that only a later pass holds is transparent too. A lossy
      * WebP loses up to 7 rows above the damage as well, which the missing blocks would change. The rows of a PNG after a
      * chunk with a wrong checksum are drawn as they come, but [PartialImage.isRowReadable] is false for them
-     * unless the checksum of all the data is right. The other formats have no checksum, so there a damaged byte
-     * can also give wrong pixels that nothing shows. A 32-bit BMP without colour masks does not say whether its
+     * unless the checksum of all the data is right. GIF, BMP, WebP and most kinds of TIFF have no checksum, so there
+     * a damaged byte can also give wrong pixels that nothing shows. A TIFF has one with Deflate, and can have one with
+     * Zstandard and LZMA.
+     *
+     * A TIFF loses pixels only in the strips or tiles that hold the damage. The rows of a block whose checksum is wrong
+     * are drawn, but [PartialImage.isRowReadable] is false for them, as it is for a JPEG block that ends early. The
+     * directory has to be there, and many writers put it at the end of the file.
+     * A 32-bit BMP without colour masks does not say whether its
      * fourth byte is an alpha, and the rows that are there decide it, so a cut one can be opaque where the
      * whole file is transparent.
      *
@@ -518,9 +524,10 @@ public object ImageKodec {
      * thumbnail, as `JxrDecApp -T` does: every second sample of the full transform at 2, and
      * every fourth or eighth, the DCs of the second transform stage alone, at 4 and 8, for which
      * a file in frequency order skips its highpass. Where jxrlib would round a side otherwise,
-     * the image decodes in full and averages as below. Other formats decode in full, then
-     * average each block of [reduction] by [reduction] pixels, weighted by alpha as [scaled]
-     * does. [colorTarget] converts as for [decode], after the reduction, and [cancellationCheck]
+     * the image decodes in full and averages as below. Other formats average each block of
+     * [reduction] by [reduction] pixels, weighted by alpha as [scaled] does: a PNG or a TIFF as its rows decode,
+     * so the full-size pixels never exist, and the rest after a full decode. An interlaced PNG, a TIFF whose CMYK
+     * converts through its profile and one with an old-style JPEG decode in full too. [colorTarget] converts as for [decode], after the reduction, and [cancellationCheck]
      * runs as for [decode].
      *
      * @throws IllegalArgumentException if [reduction] is not 1, 2, 4 or 8
@@ -553,6 +560,7 @@ public object ImageKodec {
             ImageFormat.JPEG -> JpegDecoder.decode(data, scale = reduction.countTrailingZeroBits(), cancel = cancel)
             ImageFormat.JP2 -> jp2ToBitmap(data, reduction, cancel)
             ImageFormat.JXR -> JxrDecoder.decodeReduced(data, reduction, cancel) ?: decodeRaw(data, cancel).reducedBy(reduction)
+            ImageFormat.PNG, ImageFormat.TIFF -> reducedInBands(data, reduction, cancel) ?: decodeRaw(data, cancel).reducedBy(reduction)
             // A BMP that holds a JPEG reduces inside that JPEG's inverse DCT.
             ImageFormat.BMP -> BmpDecoder.embedded(data)?.let { reducedRaw(it, reduction, cancel) } ?: decodeRaw(data, cancel).reducedBy(reduction)
             else -> decodeRaw(data, cancel).reducedBy(reduction)
@@ -572,8 +580,9 @@ public object ImageKodec {
      * image made of a `grid` of tiles reduces while it decodes: one row of tiles at a time is
      * decoded, converted to RGB and fed to the box filter, so the full-size pixels never exist
      * either, and the result equals the full decode then [scaled], pixel for pixel. Its tiles still
-     * decode at full size, so this saves memory, not time. Other formats decode in full and filter
-     * once. [colorTarget] converts as for [decode], and [cancellationCheck] runs as for [decode],
+     * decode at full size, so this saves memory, not time. A PNG and the first page of a TIFF do the same with
+     * a few rows at a time, but for an interlaced PNG, a TIFF whose CMYK converts through its profile and one with an old-style JPEG. Other
+     * formats decode in full and filter once. [colorTarget] converts as for [decode], and [cancellationCheck] runs as for [decode],
      * and at least once a tile of a grid.
      *
      * @throws IllegalArgumentException if [maxWidth] or [maxHeight] is not positive
@@ -594,6 +603,11 @@ public object ImageKodec {
     ): KiteBitmap {
         require(maxWidth > 0 && maxHeight > 0) { "target must be positive: ${maxWidth}x$maxHeight" }
         return cancellable(cancellationCheck) { cancel ->
+            if (decodesInBands(data)) {
+                val stored = probeOrNull(data)
+                val size = stored?.let { fittedSize(if (applyOrientation) it.displayWidth else it.width, if (applyOrientation) it.displayHeight else it.height, maxWidth, maxHeight) }
+                size?.let { (w, h) -> scaledInBands(data, stored, w, h, applyOrientation, colorTarget, cancel) }?.let { return@cancellable it }
+            }
             if (!reducesWhileDecoding(data)) return@cancellable decodeWith(data, applyOrientation, colorTarget, cancel).scaled(maxWidth, maxHeight)
             val info = probe(data)
             val width = if (applyOrientation) info.displayWidth else info.width
@@ -608,8 +622,8 @@ public object ImageKodec {
      * Decode [data] at exactly [width] by [height], the size
      * `decode(data, applyOrientation).downscaledTo(width, height)` gives. The caller chooses the
      * aspect ratio: use it for the size of a centre crop, computed from [probe], or for a size a
-     * layout has already worked out. It reduces a JPEG, JPEG 2000 or JPEG XR, and a HEIC or AVIF
-     * grid, while decoding as [decodeScaled] does. [colorTarget] converts as for [decode], and [cancellationCheck] runs
+     * layout has already worked out. It reduces a JPEG, JPEG 2000 or JPEG XR, a HEIC or AVIF
+     * grid, a PNG and a TIFF while decoding, as [decodeScaled] does. [colorTarget] converts as for [decode], and [cancellationCheck] runs
      * as for [decode].
      *
      * @throws IllegalArgumentException if [width] or [height] is not positive or exceeds the side of
@@ -631,9 +645,52 @@ public object ImageKodec {
     ): KiteBitmap {
         require(width > 0 && height > 0) { "target must be positive: ${width}x$height" }
         return cancellable(cancellationCheck) { cancel ->
+            if (decodesInBands(data)) {
+                probeOrNull(data)?.let { scaledInBands(data, it, width, height, applyOrientation, colorTarget, cancel) }?.let { return@cancellable it }
+            }
             if (!reducesWhileDecoding(data)) return@cancellable decodeWith(data, applyOrientation, colorTarget, cancel).downscaledTo(width, height)
             if (isHeif(data)) heifReducedTo(data, probe(data), width, height, applyOrientation, colorTarget, cancel)
             else reducedTo(data, probe(data), width, height, applyOrientation, colorTarget, cancel)
+        }
+    }
+
+    /**
+     * Decode the [width] by [height] pixels of [data] whose top left corner is ([x], [y]): the pixels
+     * `decode(data, applyOrientation, colorTarget).cropped(x, y, width, height)` gives. Use it for a viewer
+     * that zooms into a part of a map or a scan.
+     *
+     * A PNG decodes a few rows at a time and stops after the last row of the region, so the full-size pixels
+     * never exist. PNG data has no index, so a region at the bottom takes as long as the whole picture. A TIFF
+     * unpacks only the strips or tiles that the region touches, which saves time too. An interlaced PNG, a TIFF
+     * whose CMYK is converted through its profile or that holds an old-style JPEG, and every other format decode in
+     * full first.
+     *
+     * Only the data that the region needs is read, so a fault elsewhere in the file does not always show.
+     * With [applyOrientation] the region is one of the turned picture. [colorTarget] converts as for
+     * [decode], and [cancellationCheck] runs as for [decode].
+     *
+     * @throws IllegalArgumentException if the region is empty or reaches outside the picture
+     * @throws ImageDecodeException on malformed input, on truncated input but for a JPEG as
+     *   [decode] says, or on an unknown format
+     * @throws UnsupportedImageException on formats recognised but not yet decodable
+     */
+    @Throws(ImageDecodeException::class, IllegalArgumentException::class)
+    @JvmStatic
+    @JvmOverloads
+    public fun decodeRegion(
+        data: ByteArray,
+        x: Int,
+        y: Int,
+        width: Int,
+        height: Int,
+        applyOrientation: Boolean = false,
+        colorTarget: ColorTarget = ColorTarget.Source,
+        cancellationCheck: (() -> Unit)? = null,
+    ): KiteBitmap {
+        require(x >= 0 && y >= 0 && width > 0 && height > 0) { "region ${width}x$height at ($x, $y) is empty or starts outside the picture" }
+        return cancellable(cancellationCheck) { cancel ->
+            regionInBands(data, x, y, width, height, applyOrientation, colorTarget, cancel)
+                ?: decodeWith(data, applyOrientation, colorTarget, cancel).cropped(x, y, width, height)
         }
     }
 
@@ -642,13 +699,130 @@ public object ImageKodec {
     /**
      * Whether [decodeScaled] reduces [data] inside its decoder, so that a smaller result costs less:
      * [decodeReduced] does for a JPEG, JPEG 2000 or JPEG XR, and a HEIC or AVIF grid scales band by
-     * band (#151).
+     * band (#151). A PNG and a TIFF go through [scaledInBands] before this is asked.
      */
     private fun reducesWhileDecoding(data: ByteArray): Boolean = when (detect(data)) {
         ImageFormat.JPEG, ImageFormat.JP2, ImageFormat.JXR -> true
         ImageFormat.BMP -> BmpDecoder.embedded(data)?.let { detect(it) == ImageFormat.JPEG } ?: false
         ImageFormat.AVIF, ImageFormat.HEIC -> AvifDecoder.reducesWhileDecoding(data)
         else -> false
+    }
+
+    /** Whether [bands] can hand on the rows of [data] as they decode. */
+    private fun decodesInBands(data: ByteArray): Boolean = detect(data).let { it == ImageFormat.PNG || it == ImageFormat.TIFF }
+
+    /**
+     * Hands [band] the rows from [from] to [until] of a PNG or of the first page of a TIFF, a few at a time from the
+     * top, converted as [inColor] converts the whole picture. Columns outside [left] to [right] may hold anything. A
+     * band is used again for the next one. Returns false, with no band handed on, where that needs the whole picture.
+     */
+    private fun bands(
+        data: ByteArray, from: Int, until: Int, left: Int, right: Int, colorTarget: ColorTarget, cancel: (() -> Unit)?, band: (KiteBitmap) -> Unit,
+    ): Boolean {
+        val conversion = conversion(data, 0, colorTarget)
+        val converter = conversion?.converter
+        // Ink is read from the whole page.
+        if (converter?.channels == 4) return false
+        val wide = conversion != null && conversion.bitDepth > 8
+        // A gray profile applies only to gray pixels, which only a gray picture promises band by band.
+        val grayOnly = converter?.channels == 1
+        val converted = { narrow: KiteBitmap?, deep: KiteBitmap16? ->
+            band(
+                when {
+                    deep != null -> (applied(converter!!, deep, cancel) ?: deep).toBitmap()
+                    converter != null -> applied(converter, narrow!!, cancel) ?: narrow
+                    else -> narrow!!
+                },
+            )
+        }
+        return when (detect(data)) {
+            ImageFormat.PNG -> PngDecoder.bands(data, from, until, wide, grayOnly, cancel, converted)
+            ImageFormat.TIFF -> TiffDecoder.bands(data, from, until, left, right, wide, grayOnly, cancel, converted)
+            else -> false
+        }
+    }
+
+    /**
+     * [data], whose header [info] describes, at exactly [width] by [height], scaled band by band as it decodes (#332,
+     * #333), or null where only the whole picture will do.
+     */
+    private fun scaledInBands(
+        data: ByteArray, info: ImageInfo, width: Int, height: Int, applyOrientation: Boolean, colorTarget: ColorTarget, cancel: (() -> Unit)?,
+    ): KiteBitmap? {
+        val orientation = if (applyOrientation) info.orientation else Orientation.Normal
+        val storedWidth = if (orientation.swapsAxes) height else width
+        val storedHeight = if (orientation.swapsAxes) width else height
+        // The full decode says what is wrong with a size past the picture's, and one of its size is not scaled.
+        if (storedWidth > info.width || storedHeight > info.height || storedWidth == info.width && storedHeight == info.height) return null
+        // Made with the first band, when the decoder has checked the size that the header gives.
+        var made: BandScaler? = null
+        val whole = bands(data, 0, info.height, 0, info.width, colorTarget, cancel) { band ->
+            val scaler = made ?: BandScaler(info.width, info.height, storedWidth, storedHeight).also { made = it }
+            for (y in 0 until band.height) scaler.add(band.argb, y * band.width)
+        }
+        return if (whole) made!!.result().oriented(orientation) else null
+    }
+
+    /** The stored pixels of [data] averaged as [reducedBy] averages them, band by band, or null as [scaledInBands] gives it. */
+    private fun reducedInBands(data: ByteArray, reduction: Int, cancel: (() -> Unit)?): KiteBitmap? {
+        val info = probeOrNull(data) ?: return null
+        val width = info.width
+        val outWidth = ceilDiv(width, reduction)
+        // Both are used from the first band on, when the decoder has checked the size that the header gives.
+        val out by lazy(LazyThreadSafetyMode.NONE) { IntArray(outWidth * ceilDiv(info.height, reduction)) }
+        val block by lazy(LazyThreadSafetyMode.NONE) { minOf(reduction, info.height).let { KiteBitmap(width, it, IntArray(width * it)) } }
+        var rows = 0
+        val whole = bands(data, 0, info.height, 0, width, ColorTarget.Source, cancel) { band ->
+            for (y in 0 until band.height) {
+                band.argb.copyInto(block.argb, rows % reduction * width, y * width, (y + 1) * width)
+                rows++
+                val held = (rows - 1) % reduction + 1
+                if (held < reduction && rows < info.height) continue
+                val filled = if (held == block.height) block else KiteBitmap(width, held, block.argb.copyOf(width * held))
+                filled.reducedBy(reduction).argb.copyInto(out, (rows - 1) / reduction * outWidth)
+            }
+        }
+        return if (whole) KiteBitmap(outWidth, ceilDiv(info.height, reduction), out) else null
+    }
+
+    /** What [decodeRegion] gives, from the bands with rows of the region, or null where only the whole picture will do. */
+    private fun regionInBands(
+        data: ByteArray, x: Int, y: Int, width: Int, height: Int, applyOrientation: Boolean, colorTarget: ColorTarget, cancel: (() -> Unit)?,
+    ): KiteBitmap? {
+        if (!decodesInBands(data)) return null
+        val info = probeOrNull(data) ?: return null
+        val orientation = if (applyOrientation) info.orientation else Orientation.Normal
+        val shownWidth = if (orientation.swapsAxes) info.height else info.width
+        val shownHeight = if (orientation.swapsAxes) info.width else info.height
+        require(x.toLong() + width <= shownWidth && y.toLong() + height <= shownHeight) {
+            "region ${width}x$height at ($x, $y) is outside ${shownWidth}x$shownHeight"
+        }
+        if (width == shownWidth && height == shownHeight) return null
+        // The stored rectangle that the orientation turns into the region.
+        val fromRight = shownWidth - x - width
+        val fromBottom = shownHeight - y - height
+        val (left, top) = when (orientation) {
+            Orientation.Normal -> x to y
+            Orientation.FlipHorizontal -> fromRight to y
+            Orientation.Rotate180 -> fromRight to fromBottom
+            Orientation.FlipVertical -> x to fromBottom
+            Orientation.Transpose -> y to x
+            Orientation.Rotate90 -> y to fromRight
+            Orientation.Transverse -> fromBottom to fromRight
+            Orientation.Rotate270 -> fromBottom to x
+        }
+        val storedWidth = if (orientation.swapsAxes) height else width
+        val storedHeight = if (orientation.swapsAxes) width else height
+        val out by lazy(LazyThreadSafetyMode.NONE) { IntArray(storedWidth * storedHeight) }
+        var at = 0
+        val whole = bands(data, top, top + storedHeight, left, left + storedWidth, colorTarget, cancel) { band ->
+            for (row in 0 until band.height) {
+                val start = row * band.width + left
+                band.argb.copyInto(out, at, start, start + storedWidth)
+                at += storedWidth
+            }
+        }
+        return if (whole) KiteBitmap(storedWidth, storedHeight, out).oriented(orientation) else null
     }
 
     private fun isHeif(data: ByteArray): Boolean = detect(data).let { it == ImageFormat.AVIF || it == ImageFormat.HEIC }
@@ -982,7 +1156,7 @@ public object ImageKodec {
         ImageFormat.JPEG -> JpegDecoder.decode(data, cancel = cancel)
         ImageFormat.JP2 -> jp2ToBitmap(data, cancel = cancel)
         ImageFormat.WEBP -> WebpDecoder.decode(data, cancel, salvage)
-        ImageFormat.TIFF -> TiffDecoder.decode(data, cancel = cancel)
+        ImageFormat.TIFF -> TiffDecoder.decode(data, cancel = cancel, salvage = salvage)
         ImageFormat.AVIF, ImageFormat.HEIC -> AvifDecoder.decode(data, cancel)
         ImageFormat.JXL -> JxlDecoder.decode(data, cancel)
         ImageFormat.JXR -> JxrDecoder.decode(data, cancel)
@@ -1043,14 +1217,14 @@ public object ImageKodec {
      * in `tRNS`, RGB, or gray or RGB with an alpha channel. Gray and RGB carry a `tRNS` colour
      * key in place of alpha when every transparent pixel is one colour that no opaque pixel has.
      * An ICC profile in [metadata] keeps the type gray or colour as its colour space is. The
-     * overload without options keeps writing 8-bit RGB or RGBA, byte for byte as before.
+     * overload without options always writes 8-bit RGB or RGBA.
      *
      * [cancellationCheck] runs between rows and through the compression, and may throw to stop
      * the encode; what it throws comes out of this call.
      *
      * @throws IllegalArgumentException if the fixed [PngEncodeOptions.colorType] or
      *   [PngEncodeOptions.bitDepth] cannot hold the pixels exactly, if it disagrees with the ICC
-     *   profile's colour space, or if the rows need more than 2 GB
+     *   profile's colour space, or if the file would pass 2 GB
      */
     @Throws(IllegalArgumentException::class)
     @JvmStatic

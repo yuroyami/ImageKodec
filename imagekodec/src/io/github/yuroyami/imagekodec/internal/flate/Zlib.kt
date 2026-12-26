@@ -1,5 +1,7 @@
 package io.github.yuroyami.imagekodec.internal.flate
 
+import io.github.yuroyami.archivekodec.base.ArchiveFormatException
+import io.github.yuroyami.archivekodec.codec.ByteSource
 import io.github.yuroyami.archivekodec.codec.deflate.DeflateOptions
 import io.github.yuroyami.archivekodec.codec.deflate.InflateBlockListener
 import io.github.yuroyami.archivekodec.codec.deflate.InflateOptions
@@ -18,6 +20,27 @@ internal object Zlib {
 
     /** [compress] at the level and strategy of [options]. */
     fun compress(data: ByteArray, options: DeflateOptions): ByteArray = ArchiveZlib.compress(data, options)
+
+    /**
+     * What the zlib stream that [open] gives holds, inflated as it is read. The Adler-32 after it is not looked at. A
+     * source that checks it would fail before it gives the last 32 KiB.
+     */
+    fun source(limits: ArchiveLimits, open: () -> ByteSource): DeflateData = InflateSource(limits, trailer = 4) { open().also(::skipHeader) }
+
+    private fun skipHeader(input: ByteSource) {
+        val header = ByteArray(2)
+        var at = 0
+        while (at < 2) {
+            val n = input.read(header, at, 2 - at)
+            if (n < 0) throw ArchiveFormatException("zlib: truncated header", at.toLong())
+            at += n
+        }
+        val cmf = header[0].toInt() and 0xFF
+        val flags = header[1].toInt() and 0xFF
+        // RFC 1950 2.2: the method is DEFLATE, the window at most 32 KiB, and the check bits make a multiple of 31.
+        if (cmf and 15 != 8 || cmf ushr 4 > 7 || (cmf * 256 + flags) % 31 != 0) throw ArchiveFormatException("zlib: invalid header", 0)
+        if (flags and 0x20 != 0) throw ArchiveFormatException("zlib: the stream needs a preset dictionary", 0)
+    }
 
     /**
      * Decompress the zlib stream between [from] and [until] in [input]. With [checkAdler], the Adler-32 after the last block must match the

@@ -467,6 +467,11 @@ public final class io/github/yuroyami/imagekodec/ImageKodec {
 	public static final fun decodeReduced ([BIZLio/github/yuroyami/imagekodec/ColorTarget;)Lio/github/yuroyami/imagekodec/KiteBitmap;
 	public static final fun decodeReduced ([BIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
 	public static synthetic fun decodeReduced$default ([BIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeRegion ([BIIII)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeRegion ([BIIIIZ)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeRegion ([BIIIIZLio/github/yuroyami/imagekodec/ColorTarget;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static final fun decodeRegion ([BIIIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;)Lio/github/yuroyami/imagekodec/KiteBitmap;
+	public static synthetic fun decodeRegion$default ([BIIIIZLio/github/yuroyami/imagekodec/ColorTarget;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/yuroyami/imagekodec/KiteBitmap;
 	public static final fun decodeScaled ([BII)Lio/github/yuroyami/imagekodec/KiteBitmap;
 	public static final fun decodeScaled ([BIIZ)Lio/github/yuroyami/imagekodec/KiteBitmap;
 	public static final fun decodeScaled ([BIIZLio/github/yuroyami/imagekodec/ColorTarget;)Lio/github/yuroyami/imagekodec/KiteBitmap;
@@ -993,6 +998,7 @@ public final class io/github/yuroyami/imagekodec/JxlEncodeOptions {
 	public fun <init> (ILjava/lang/Double;ZIZ)V
 	public synthetic fun <init> (ILjava/lang/Double;ZIZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Lkotlin/jvm/functions/Function1;)V
+	public final fun getCompressMetadata ()Z
 	public final fun getContainer ()Z
 	public final fun getDistance ()Ljava/lang/Double;
 	public final fun getEffectiveDistance ()D
@@ -1006,12 +1012,14 @@ public final class io/github/yuroyami/imagekodec/JxlEncodeOptions {
 public final class io/github/yuroyami/imagekodec/JxlEncodeOptions$Builder {
 	public fun <init> ()V
 	public final fun build ()Lio/github/yuroyami/imagekodec/JxlEncodeOptions;
+	public final synthetic fun getCompressMetadata ()Z
 	public final synthetic fun getContainer ()Z
 	public final synthetic fun getDistance ()Ljava/lang/Double;
 	public final synthetic fun getEffort ()I
 	public final synthetic fun getLossless ()Z
 	public final synthetic fun getOrientation ()Lio/github/yuroyami/imagekodec/Orientation;
 	public final synthetic fun getQuality ()I
+	public final fun setCompressMetadata (Z)V
 	public final fun setContainer (Z)V
 	public final fun setDistance (Ljava/lang/Double;)V
 	public final fun setEffort (I)V
@@ -1228,9 +1236,11 @@ public final class io/github/yuroyami/imagekodec/TiffCompression : java/lang/Enu
 	public static final field CcittG4 Lio/github/yuroyami/imagekodec/TiffCompression;
 	public static final field Deflate Lio/github/yuroyami/imagekodec/TiffCompression;
 	public static final field Jpeg Lio/github/yuroyami/imagekodec/TiffCompression;
+	public static final field Lzma Lio/github/yuroyami/imagekodec/TiffCompression;
 	public static final field Lzw Lio/github/yuroyami/imagekodec/TiffCompression;
 	public static final field None Lio/github/yuroyami/imagekodec/TiffCompression;
 	public static final field PackBits Lio/github/yuroyami/imagekodec/TiffCompression;
+	public static final field Zstd Lio/github/yuroyami/imagekodec/TiffCompression;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/imagekodec/TiffCompression;
 	public static fun values ()[Lio/github/yuroyami/imagekodec/TiffCompression;

@@ -2,6 +2,7 @@ package io.github.yuroyami.imagekodec
 
 import io.github.yuroyami.archivekodec.codec.deflate.Deflate
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -124,6 +125,15 @@ class PngCgbiTest {
         }
         val decoded = ImageKodec.decode(cgbi(w, h, 6, out.toByteArray(), interlace = 1))
         for (i in px.indices) assertEquals(px[i], decoded.argb[i], "pixel $i")
+    }
+
+    @Test
+    fun aTallCgbiFileDecodesAcrossItsBands() {
+        // 49 rows fill a band of 64 KiB here, so an Up row follows a band, and the last band is a short one.
+        for ((w, h) in listOf(330 to 200, 120 to 120, 330 to 49, 330 to 50)) {
+            val px = IntArray(w * h) { i -> argb(255, i * 3 and 0xFF, i / w * 5 and 0xFF, i * 7 / 3 and 0xFF) }
+            assertContentEquals(px, ImageKodec.decode(cgbi(w, h, 6, bgraRows(px, w, h))).argb, "${w}x$h")
+        }
     }
 
     @Test

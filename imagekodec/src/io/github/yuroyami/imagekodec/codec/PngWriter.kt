@@ -9,7 +9,7 @@ import io.github.yuroyami.imagekodec.PngEncodeOptions
 import io.github.yuroyami.archivekodec.codec.deflate.DeflateOptions
 import io.github.yuroyami.archivekodec.codec.deflate.DeflateStrategy
 import io.github.yuroyami.imagekodec.internal.flate.ByteArrayBuilder
-import io.github.yuroyami.imagekodec.internal.flate.Zlib
+import io.github.yuroyami.imagekodec.internal.flate.MAX_ARRAY
 
 /**
  * The PNG writer behind [PngEncodeOptions] (#182): every colour type and bit depth of PNG, Third
@@ -32,10 +32,7 @@ internal object PngWriter {
     private const val RGBA = 6
 
     /** Filter strategies: 0 to 4 put that filter on every row; [ADAPTIVE] picks one a row. */
-    private const val ADAPTIVE = PngEncoder.ADAPTIVE
-
-    /** The largest array of filtered rows this writer allocates. */
-    private const val MAX_BUFFER = Int.MAX_VALUE - 64
+    private const val ADAPTIVE = PngRows.ADAPTIVE
 
     /** Adam7 passes as x start, y start, x step, y step (PNG, Third Edition, 8.2). */
     private val ADAM7 = arrayOf(
@@ -241,25 +238,11 @@ internal object PngWriter {
                     (survey.gray && (l.colorType == RGB || l.colorType == RGBA) && layouts.any { it.colorType == GRAY || it.colorType == GRAY_ALPHA })
             }.ifEmpty { layouts }
         }
-        var data: ByteArray? = null
-        var bestSize = 0
-        var bestLayout: Layout? = null
-        for (layout in tries) {
-            val orders = if (layout.colorType == PALETTE && options.effort == 3) listOf(false, true) else listOf(BY_FREQUENCY)
-            for (byFrequency in orders) {
-                val ordered = ordered(layout, survey.colours, byFrequency)
-                val z = compressed(packed(src, ordered, survey.colours, options.interlace, cancel), ordered, options.effort, cancel)
-                // A palette's PLTE and tRNS count against it.
-                val size = z.size + ordered.tableBytes
-                if (data == null || size < bestSize) {
-                    data = z
-                    bestSize = size
-                    bestLayout = ordered
-                }
-            }
+        val orders = tries.flatMap { layout ->
+            (if (layout.colorType == PALETTE && options.effort == 3) listOf(false, true) else listOf(BY_FREQUENCY)).map { ordered(layout, survey.colours, it) }
         }
-        val layout = bestLayout!!
-        val out = ByteArrayBuilder(data!!.size + 1024)
+        val (data, layout) = smallest(src, orders, survey.colours, options, cancel)
+        val out = ByteArrayBuilder(data.size + 1024)
         head(out, src.width, src.height, layout, options.interlace, metadata)
         PngEncoder.appendChunk(out, "IDAT", data)
         PngEncoder.appendChunk(out, "IEND", ByteArray(0))
@@ -504,55 +487,63 @@ internal object PngWriter {
         }
     }
 
-    /** ArchiveKodec's deflate level and strategy for one trial: zlib's search limits for that level. */
-    private class Setting(val level: Int, val strategy: DeflateStrategy) {
-        val options: DeflateOptions = DeflateOptions { level = this@Setting.level; strategy = this@Setting.strategy }
+    /** ArchiveKodec's deflate level and strategy for one trial: zlib's search limits for a level up to 9. */
+    private fun setting(level: Int, strategy: DeflateStrategy = DeflateStrategy.DEFAULT) = DeflateOptions {
+        this.level = level
+        this.strategy = strategy
     }
 
-    private val FAST = Setting(3, DeflateStrategy.DEFAULT)
-    private val DEFAULT = Setting(6, DeflateStrategy.DEFAULT)
+    private val FAST = setting(3)
+    private val DEFAULT = setting(6)
+
+    /** ArchiveKodec's search for a near-optimal parse, its highest level. */
+    private val THOROUGH = setting(12)
 
     /** Huffman coding alone, which noisy filtered rows, such as a gray photograph's, often favour. */
-    private val HUFFMAN = Setting(6, DeflateStrategy.HUFFMAN_ONLY)
+    private val HUFFMAN = setting(6, DeflateStrategy.HUFFMAN_ONLY)
 
-    /** Matches of 6 bytes or more only: zlib's Z_FILTERED strategy. */
-    private val FILTERED = Setting(3, DeflateStrategy.FILTERED)
-
-    /** A filter strategy and a search, and the zlib stream they gave. */
-    private class Attempt(val bytes: ByteArray, val strategy: Int, val setting: Setting)
-
-    private fun attempt(raw: Packed, layout: Layout, strategy: Int, setting: Setting, cancel: (() -> Unit)?): Attempt {
-        val rows = filtered(raw, layout, strategy, cancel)
-        cancel?.invoke()
-        return Attempt(Zlib.compress(rows, setting.options), strategy, setting)
+    /** A filter strategy for the rows of a layout, and the zlib stream one search gave for it. */
+    private class Attempt(val layout: Layout, val strategy: Int, val bytes: ByteArray) {
+        /** A palette's PLTE and tRNS count against it. */
+        val size: Int get() = bytes.size + layout.tableBytes
     }
 
     /**
-     * The smallest zlib stream of [raw] that [effort] looks for. At 1, the rule's filters with a
-     * short search. At 2, adaptive filters and none with the default search, and adaptive
-     * filters with Huffman coding alone. At 3, those of 2, and the three best of each of the six
-     * filter strategies with a short search, with Huffman coding alone and with long matches
-     * only, each compressed again with a long lazy search. A trial with a short search ranks
-     * the filters well, but not against the default search, so the two are kept apart.
+     * The smallest zlib stream of [src] that the effort looks for, and which of [layouts] it holds. At 1, the rule's
+     * filters with a short search. At 2, adaptive filters and none with the default search, and adaptive filters with
+     * Huffman coding alone. At 3, what 2 tries, every filter strategy with a short search and with Huffman coding alone,
+     * then the best few of the short searches again with the near-optimal one.
      */
-    private fun compressed(raw: Packed, layout: Layout, effort: Int, cancel: (() -> Unit)?): ByteArray {
-        fun smallest(plan: List<Pair<Int, Setting>>): List<Attempt> =
-            plan.map { (strategy, setting) -> attempt(raw, layout, strategy, setting, cancel) }.sortedBy { it.bytes.size }
-        if (effort == 1) return smallest(listOf(ruleStrategy(layout) to FAST))[0].bytes
-        var best = smallest(listOf(ADAPTIVE to DEFAULT, 0 to DEFAULT, ADAPTIVE to HUFFMAN))[0].bytes
-        if (effort == 2) return best
-        val trials = smallest((0..ADAPTIVE).flatMap { listOf(it to FAST, it to HUFFMAN, it to FILTERED) })
-        for (trial in trials.take(TRIALS_KEPT)) {
-            val z = if (trial.setting.strategy == DeflateStrategy.HUFFMAN_ONLY) trial.bytes
-            else attempt(raw, layout, trial.strategy, Setting(LONG_LEVEL, trial.setting.strategy), cancel).bytes
-            if (z.size < best.size) best = z
+    private fun smallest(src: Source, layouts: List<Layout>, colours: Colours, options: PngEncodeOptions, cancel: (() -> Unit)?): Pair<ByteArray, Layout> {
+        fun attempt(layout: Layout, strategy: Int, deflate: DeflateOptions): Attempt {
+            val raw = packed(src, layout, colours, options.interlace)
+            val rows = PngRows(deflate, cancel)
+            for (pass in raw.passes) {
+                rows.add(pass.rows, pass.rowBytes, layout.filterUnit, strategy) { row, into ->
+                    packRow(src, layout, colours, pass.y0 + row * pass.dy, pass.x0, pass.dx, pass.cols, into, 0)
+                }
+            }
+            return Attempt(layout, strategy, rows.finish())
         }
-        return best
+        val attempts = when (options.effort) {
+            1 -> layouts.map { attempt(it, ruleStrategy(it), FAST) }
+            2 -> layouts.flatMap { listOf(attempt(it, ADAPTIVE, DEFAULT), attempt(it, 0, DEFAULT), attempt(it, ADAPTIVE, HUFFMAN)) }
+            else -> {
+                val trials = layouts.flatMap { l -> (0..ADAPTIVE).map { l to it } }
+                val huffman = trials.map { (layout, strategy) -> attempt(layout, strategy, HUFFMAN) }
+                val short = trials.map { (layout, strategy) -> attempt(layout, strategy, FAST) }.sortedBy { it.size }
+                // The near-optimal search makes shorter blocks, which can cost a plain picture more than the default search.
+                val usual = layouts.flatMap { listOf(attempt(it, ADAPTIVE, DEFAULT), attempt(it, 0, DEFAULT)) }
+                usual + huffman + short.take(TRIALS_KEPT).map { attempt(it.layout, it.strategy, THOROUGH) }
+            }
+        }
+        // The first of equal ones wins.
+        return attempts.minBy { it.size }.let { it.bytes to it.layout }
     }
 
     /** The zlib stream of [src] in [layout], filtered and compressed as [options] effort says. */
     private fun idat(src: Source, layout: Layout, colours: Colours, options: PngEncodeOptions, cancel: (() -> Unit)?): ByteArray =
-        compressed(packed(src, layout, colours, options.interlace, cancel), layout, options.effort, cancel)
+        smallest(src, listOf(layout), colours, options, cancel).first
 
     /**
      * No filter for a palette or samples under 8 bits, and one chosen a row otherwise, as PNG,
@@ -560,40 +551,28 @@ internal object PngWriter {
      */
     private fun ruleStrategy(layout: Layout): Int = if (layout.colorType == PALETTE || layout.depth < 8) 0 else ADAPTIVE
 
-    /** Unfiltered rows: [bytes] holds every pass's rows, [passes] where each starts and how wide it is. */
-    private class Packed(val bytes: ByteArray, val passes: List<IntArray>)
+    /** The rows a picture is written in: all of them, or those of one Adam7 pass. */
+    private class Pass(val x0: Int, val y0: Int, val dx: Int, val dy: Int, val cols: Int, val rows: Int, val rowBytes: Int)
 
-    /** [src]'s rows in [layout], in the seven Adam7 passes when [interlace]: each pass as rows, row bytes, offset. */
-    private fun packed(src: Source, layout: Layout, colours: Colours, interlace: Boolean, cancel: (() -> Unit)?): Packed {
+    /** A picture in the layout to write. [packRow] makes each of its rows when an attempt asks for it. */
+    private class Packed(val src: Source, val colours: Colours, val passes: List<Pass>)
+
+    /** [src] in [layout], in the seven Adam7 passes when [interlace]. */
+    private fun packed(src: Source, layout: Layout, colours: Colours, interlace: Boolean): Packed {
         val geometry = if (interlace) ADAM7 else arrayOf(intArrayOf(0, 0, 1, 1))
-        val passes = ArrayList<IntArray>()
-        var raw = 0L
-        var filteredSize = 0L
+        val passes = ArrayList<Pass>()
         for (p in geometry) {
             val cols = if (src.width > p[0]) (src.width - p[0] + p[2] - 1) / p[2] else 0
             val rows = if (src.height > p[1]) (src.height - p[1] + p[3] - 1) / p[3] else 0
             if (cols == 0 || rows == 0) continue
             val rowBytes = (cols.toLong() * layout.bitsPerPixel + 7) / 8
-            raw += rows * rowBytes
-            filteredSize += rows * (rowBytes + 1)
-            require(filteredSize <= MAX_BUFFER) {
-                "a ${src.width}x${src.height} PNG at ${layout.bitsPerPixel} bits a pixel needs more than ${MAX_BUFFER} bytes of rows"
+            require(rowBytes < MAX_ARRAY) {
+                "a ${src.width}x${src.height} PNG at ${layout.bitsPerPixel} bits a pixel has rows of $rowBytes bytes, more than an array holds"
             }
-            passes += intArrayOf(p[0], p[1], p[2], p[3], cols, rows, rowBytes.toInt(), (raw - rows * rowBytes).toInt())
+            passes += Pass(p[0], p[1], p[2], p[3], cols, rows, rowBytes.toInt())
         }
-        val bytes = ByteArray(raw.toInt())
         if (layout.colorType == PALETTE) colours.index(layout.palette!!)
-        for (pass in passes) {
-            val (x0, y0, dx, dy) = pass
-            val cols = pass[4]
-            val rows = pass[5]
-            val rowBytes = pass[6]
-            for (r in 0 until rows) {
-                cancel?.invoke()
-                packRow(src, layout, colours, y0 + r * dy, x0, dx, cols, bytes, pass[7] + r * rowBytes)
-            }
-        }
-        return Packed(bytes, passes)
+        return Packed(src, colours, passes)
     }
 
     /** [count] pixels of row [y] of [src] from [x0], [dx] apart, as [layout]'s samples into [out] at [at]. */
@@ -635,24 +614,8 @@ internal object PngWriter {
         if (bits > 0) out[o] = (acc shl (8 - bits)).toByte()
     }
 
-    /** [raw]'s rows with a filter byte each, by [strategy], each pass filtered on its own (PNG, Third Edition, 8.2). */
-    private fun filtered(raw: Packed, layout: Layout, strategy: Int, cancel: (() -> Unit)?): ByteArray {
-        var size = 0
-        for (p in raw.passes) size += p[5] * (p[6] + 1)
-        val out = ByteArray(size)
-        var at = 0
-        for (p in raw.passes) {
-            PngEncoder.filterRows(raw.bytes, p[7], p[5], p[6], layout.filterUnit, strategy, out, at, cancel)
-            at += p[5] * (p[6] + 1)
-        }
-        return out
-    }
-
-    /** The zlib level of effort 3's last pass, its longest search. */
-    private const val LONG_LEVEL = 9
-
-    /** Effort 3's trials compressed again with the long search. */
-    private const val TRIALS_KEPT = 3
+    /** The trials with a short search that effort 3 makes again with the near-optimal one. */
+    private const val TRIALS_KEPT = 4
 
     /** The palette order of efforts 1 and 2: by frequency when true, by luminance otherwise. */
     private const val BY_FREQUENCY = true

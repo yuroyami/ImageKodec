@@ -51,11 +51,21 @@ public object CcittFax {
     @Throws(ImageDecodeException::class)
     public fun decodeStrict(input: ByteArray, k: Int, options: CcittOptions): ByteArray = decode(input, k, options, strict = true)
 
-    private fun decode(input: ByteArray, k: Int, options: CcittOptions, strict: Boolean): ByteArray {
+    /**
+     * [decodeStrict] with [cancel], which runs every few rows. With [partial], a fault goes there and the rows before it
+     * are the result.
+     */
+    internal fun decodeStrict(
+        input: ByteArray, k: Int, options: CcittOptions, cancel: (() -> Unit)?, partial: ((ImageDecodeException) -> Unit)?,
+    ): ByteArray = decode(input, k, options, strict = true, cancel, partial)
+
+    private fun decode(
+        input: ByteArray, k: Int, options: CcittOptions, strict: Boolean, cancel: (() -> Unit)? = null, partial: ((ImageDecodeException) -> Unit)? = null,
+    ): ByteArray {
         val reader = BitReader(input)
         return when {
-            k < 0 -> decodeGroup4(reader, options, strict)
-            else -> decodeGroup3(reader, options, mixed = k > 0, strict)
+            k < 0 -> decodeGroup4(reader, options, strict, cancel, partial)
+            else -> decodeGroup3(reader, options, mixed = k > 0, strict, cancel, partial)
         }
     }
 
@@ -689,7 +699,9 @@ private fun checkRoomForRow(rows: Int, cols: Int) {
  * bytes; rows are MSB-packed and zero-padded at the line end. Every row is coded against the one
  * above it, so damage ends the page, or with [strict] throws.
  */
-internal fun decodeGroup4(reader: BitReader, opts: CcittOptions, strict: Boolean): ByteArray {
+internal fun decodeGroup4(
+    reader: BitReader, opts: CcittOptions, strict: Boolean, cancel: (() -> Unit)? = null, partial: ((ImageDecodeException) -> Unit)? = null,
+): ByteArray {
     checkGeometry(opts)
     val cols = opts.columns
     // Reference line: implicit all-white (a virtual change at column = cols).
@@ -707,9 +719,10 @@ internal fun decodeGroup4(reader: BitReader, opts: CcittOptions, strict: Boolean
             return output.result()
         }
         checkRoomForRow(row, cols)
+        if (row and 15 == 0) cancel?.invoke()
         val fault = decodeOneG4Row(reader, reference, coding)
         if (fault != null) {
-            if (strict) throw ImageDecodeException("CCITT: row $row $fault")
+            if (strict) refuse("CCITT: row $row $fault", partial)
             break
         }
         output.add(coding)
@@ -719,8 +732,15 @@ internal fun decodeGroup4(reader: BitReader, opts: CcittOptions, strict: Boolean
         row++
         if (opts.encodedByteAlign) reader.alignToByte()
     }
-    if (strict && row < opts.rows) throw ImageDecodeException("CCITT: decoded $row of ${opts.rows} rows")
+    if (strict && row < opts.rows) refuse("CCITT: decoded $row of ${opts.rows} rows", partial)
     return output.result()
+}
+
+/** Throws for a fault, or tells [partial] of it. */
+private fun refuse(message: String, partial: ((ImageDecodeException) -> Unit)?) {
+    val e = ImageDecodeException(message)
+    if (partial == null) throw e
+    partial(e)
 }
 
 private fun peekEofb(reader: BitReader): Boolean {
@@ -826,7 +846,9 @@ private fun decodeOneG4Row(reader: BitReader, reference: Changes, coding: Change
  * coding of its row; PDF does not distinguish positive K values. A row that does not decode throws with
  * [strict]; otherwise the decoder goes on at the next EOL.
  */
-private fun decodeGroup3(reader: BitReader, opts: CcittOptions, mixed: Boolean, strict: Boolean): ByteArray {
+private fun decodeGroup3(
+    reader: BitReader, opts: CcittOptions, mixed: Boolean, strict: Boolean, cancel: (() -> Unit)?, partial: ((ImageDecodeException) -> Unit)?,
+): ByteArray {
     checkGeometry(opts)
     val cols = opts.columns
     var reference = Changes(cols).finish()
@@ -850,6 +872,7 @@ private fun decodeGroup3(reader: BitReader, opts: CcittOptions, mixed: Boolean, 
         val hadEol = eolRead || (mixed || opts.endOfLine || reader.peekBits(12) <= 1) && consumeOptionalEol(reader)
         eolRead = false
         checkRoomForRow(row, cols)
+        if (row and 15 == 0) cancel?.invoke()
         val start = reader.bitsConsumed
         // What is left of a damaged row or EOL can read as a row, in mixed data easily, since a tag and
         // the code 1 for an unchanged row are two bits. So a missing EOL is damage where rows have them,
@@ -881,7 +904,8 @@ private fun decodeGroup3(reader: BitReader, opts: CcittOptions, mixed: Boolean, 
         if (strict) {
             // Two EOLs with nothing between them start the return to control.
             if (!mixed && opts.rows == 0 && opts.endOfBlock && consumeOptionalEol(reader)) return output.result()
-            throw ImageDecodeException("CCITT: row $row $fault")
+            refuse("CCITT: row $row $fault", partial)
+            return output.result()
         }
         // Rows padded to a byte can hold eleven zeros without an EOL, so there it takes the caller's word.
         if (eols == 0 && (opts.encodedByteAlign && !opts.endOfLine || !eolAhead(reader, coding, mixed))) break
@@ -894,7 +918,7 @@ private fun decodeGroup3(reader: BitReader, opts: CcittOptions, mixed: Boolean, 
         }
         if (next == Resume.End || next == Resume.LostLastRow) break
     }
-    if (strict && row < opts.rows) throw ImageDecodeException("CCITT: decoded $row of ${opts.rows} rows")
+    if (strict && row < opts.rows) refuse("CCITT: decoded $row of ${opts.rows} rows", partial)
     return output.result()
 }
 

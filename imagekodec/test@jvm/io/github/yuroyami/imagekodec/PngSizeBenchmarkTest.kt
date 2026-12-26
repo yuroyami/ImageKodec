@@ -9,9 +9,9 @@ import kotlin.test.assertTrue
 /**
  * File sizes of the PNG writer (#182): the call without options (8-bit RGB or RGBA, as before),
  * [PngColorType.Auto] at each effort, and `optipng -o2` on the file without options where it is
- * installed, over the photo-like scenes and some pictures of few colours. Printed as a table; the
- * only bound is that Auto at the default effort is never larger than the file without options,
- * which it also tries to be (the same filters and search on the same type, or a smaller type).
+ * installed, over the photo-like scenes and some pictures of few colours. Printed as a table. Auto at the
+ * default effort is never larger than the file without options, since it also tries the same filters and
+ * search on the same type, and effort 3 has a bound for the total.
  */
 class PngSizeBenchmarkTest {
 
@@ -129,6 +129,8 @@ class PngSizeBenchmarkTest {
             e3Total += runs[2].first.size
             optiTotal += opti ?: 0
         }
+        // One pass at DEFLATE level 12 over the rows of effort 1 gives this many bytes, so effort 3 has to do better (#336).
+        assertTrue(e3Total < 1_084_764, "effort 3 wrote $e3Total bytes")
         println("| total | | $today | | $e2Total | $e3Total | ${if (optiTotal > 0) optiTotal else "-"} | | |")
     }
 }

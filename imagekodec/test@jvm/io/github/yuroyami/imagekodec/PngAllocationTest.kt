@@ -50,7 +50,7 @@ class PngAllocationTest {
     }
 
     private companion object {
-        /** The inflater's tables and the chunk headers. */
-        const val SLACK = 64L * 1024
+        /** The streaming inflater's window, buffers and tables, one band of rows and the chunk headers. */
+        const val SLACK = 576L * 1024
     }
 }

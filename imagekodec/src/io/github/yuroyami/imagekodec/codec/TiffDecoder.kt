@@ -5,6 +5,12 @@ import io.github.yuroyami.archivekodec.base.ArchiveFormatException
 import io.github.yuroyami.archivekodec.codec.ByteSink
 import io.github.yuroyami.archivekodec.codec.ByteSource
 import io.github.yuroyami.archivekodec.codec.Codec
+import io.github.yuroyami.archivekodec.codec.Decoder
+import io.github.yuroyami.archivekodec.codec.deflate.FlateCodecs
+import io.github.yuroyami.archivekodec.codec.deflate.InflateBlockListener
+import io.github.yuroyami.archivekodec.codec.deflate.InflateException
+import io.github.yuroyami.archivekodec.codec.deflate.InflateOptions
+import io.github.yuroyami.archivekodec.codec.document.DocumentCodecs
 import io.github.yuroyami.archivekodec.codec.lzma.LzmaCodecs
 import io.github.yuroyami.archivekodec.codec.zstd.ZstdCodecs
 import io.github.yuroyami.archivekodec.codec.lzw.Lzw
@@ -13,11 +19,14 @@ import io.github.yuroyami.archivekodec.codec.packbits.PackBits
 import io.github.yuroyami.archivekodec.codec.packbits.PackBitsOptions
 import io.github.yuroyami.archivekodec.security.ArchiveLimits
 import io.github.yuroyami.archivekodec.security.DecompressionBombException
+import io.github.yuroyami.archivekodec.wrapper.Zlib as ArchiveZlib
 import io.github.yuroyami.imagekodec.ImageDecodeException
+import io.github.yuroyami.imagekodec.ImageKodec
 import io.github.yuroyami.imagekodec.KiteBitmap
 import io.github.yuroyami.imagekodec.KiteBitmap16
 import io.github.yuroyami.imagekodec.UnsupportedImageException
 import io.github.yuroyami.imagekodec.internal.Budget
+import io.github.yuroyami.imagekodec.internal.Salvage
 import io.github.yuroyami.imagekodec.internal.color.Ink
 import io.github.yuroyami.imagekodec.internal.flate.Zlib
 
@@ -64,6 +73,12 @@ internal object TiffDecoder {
      * after the allocator gives up.
      */
     private const val MAX_BUFFER_BYTES = 1L shl 30
+
+    /** A strip or tile that unpacks to more than this is unpacked a piece at a time. */
+    private const val STREAMED_BYTES = 1 shl 20
+
+    /** How much of a strip is unpacked before its rows are converted, and how often a long decode can be cancelled. */
+    internal const val BAND_BYTES = 1 shl 16
 
     /** The window a zstd or xz strip far longer than its rows may ask for: twice that of `xz -9`. */
     private const val MAX_WINDOW_BYTES = 1L shl 27
@@ -282,7 +297,8 @@ internal object TiffDecoder {
     }
 
     /** Decodes page [page], counting from 0. */
-    fun decode(data: ByteArray, page: Int = 0, cancel: (() -> Unit)? = null): KiteBitmap = read(data, page, cancel).argb()
+    fun decode(data: ByteArray, page: Int = 0, cancel: (() -> Unit)? = null, salvage: Salvage? = null): KiteBitmap =
+        read(data, page, cancel, salvage).argb()
 
     /** Decodes page [page] at 16 bits a sample, in the channels it stores. */
     fun decode16(data: ByteArray, page: Int = 0, cancel: (() -> Unit)? = null): KiteBitmap16 = read(data, page, cancel).wide()
@@ -293,15 +309,30 @@ internal object TiffDecoder {
      */
     fun decodeInk(data: ByteArray, page: Int = 0, wide: Boolean = false, cancel: (() -> Unit)? = null): Ink? = read(data, page, cancel).ink(wide)
 
-    /** A page whose samples are read and ready to convert, at 8 or at 16 bits a channel. */
+    /**
+     * Hands [band] the rows from [from] to [until] of the first page, a few at a time from the top, as [decode] or with
+     * [wide] as [decode16] gives them (#333). An 8-bit band is used again for the next one. Only the strips and tiles
+     * with a pixel of those rows and of the columns from [left] to [right] are unpacked; what a band holds in other
+     * columns means nothing. Returns false, with no band handed on, for a page of colour with [grayOnly].
+     */
+    fun bands(
+        data: ByteArray, from: Int, until: Int, left: Int, right: Int, wide: Boolean, grayOnly: Boolean, cancel: (() -> Unit)?,
+        band: (KiteBitmap?, KiteBitmap16?) -> Unit,
+    ): Boolean = read(data, 0, cancel).bands(from, until, left, right, wide, grayOnly, band)
+
+    /** A page whose fields are read. Its samples are unpacked a strip, a part of one or a row of tiles at a time. */
     private interface Raster {
         fun argb(): KiteBitmap
         fun wide(): KiteBitmap16
         fun ink(wide: Boolean): Ink?
+        fun bands(from: Int, until: Int, left: Int, right: Int, wide: Boolean, grayOnly: Boolean, band: (KiteBitmap?, KiteBitmap16?) -> Unit): Boolean
     }
 
-    /** [cancel] runs before each strip or tile, the coarse step of a TIFF decode (#123). */
-    private fun read(data: ByteArray, page: Int, cancel: (() -> Unit)? = null): Raster {
+    /**
+     * [cancel] runs before each strip or tile, and every few rows inside a long one (#123, #339). With [salvage], what
+     * cannot be read of a strip or tile is reported there and left transparent (#341).
+     */
+    private fun read(data: ByteArray, page: Int, cancel: (() -> Unit)? = null, salvage: Salvage? = null): Raster {
         val r = reader(data)
         val le = r.le
         val chain = pages(data, limit = page + 1)
@@ -522,7 +553,8 @@ internal object TiffDecoder {
             err("sample buffer of ${planeRowBytes.toLong() * planeRows * planes} bytes exceeds safety limits")
         }
 
-        val blocks = ArrayList<ByteArray>(planes)
+        // The planes of the rows at hand: a band, a strip or a row of tiles.
+        val blocks = Array(planes) { ByteArray(0) }
         val tileWidth = if (tiled) single(322).toInt() else width
         val tileLength = if (tiled) single(323).toInt() else 0
         if (tiled) {
@@ -551,11 +583,14 @@ internal object TiffDecoder {
         // An old-style JPEG reads its blocks as libtiff does, skipping an empty or missing one.
         var claimed = 0L
         if (oldJpeg == null) for (index in 0 until requiredBlocks.toInt()) {
-            if (offsets[index] < 0 || offsets[index] >= data.size) err("block $index offset out of range")
+            if (offsets[index] < 0 || offsets[index] >= data.size) {
+                if (salvage != null) continue
+                err("block $index offset out of range")
+            }
             if (compression != 1 && counts[index] == 0L) {
                 // A count of 0 for the only block is one the writer never filled in (libtiff's EstimateStripByteCounts).
-                if (offsets.size > 1) err("block $index is empty")
-                counts[index] = Long.MAX_VALUE
+                if (offsets.size == 1) counts[index] = Long.MAX_VALUE
+                else if (salvage == null) err("block $index is empty")
             }
             // An uncompressed block is read by its geometry, which the image bounds.
             if (compression != 1) claimed += minOf(counts[index], data.size - offsets[index])
@@ -579,34 +614,54 @@ internal object TiffDecoder {
             if (jpegPixels > jpegCap) err("the JPEG blocks hold more than $jpegCap pixels for a page of ${width}x$height")
         }
 
+        // Early writers packed the LZW codes from the lowest bit. As in libtiff, the clear code that opens a block
+        // tells the two apart (#340).
+        fun lzwOf(block: Slice): LzwOptions {
+            val old = block.length >= 2 && block.bytes[block.offset].toInt() == 0 && block.bytes[block.offset + 1].toInt() and 1 != 0
+            return if (old) LzwOptions.TIFF_OLD_STYLE else LzwOptions.DEFAULT
+        }
+
+        /** Where block [index] starts in the file. */
+        fun start(index: Int): Int {
+            if (offsets[index] < 0 || offsets[index] > data.size) err("block $index offset out of range")
+            return offsets[index].toInt()
+        }
+
+        /** The compressed bytes of block [index], in the bit order its codec reads. */
+        fun stored(index: Int): Slice {
+            val ofs = start(index)
+            val len = minOf(counts[index], (data.size - ofs).toLong()).toInt()
+            // libtiff never reverses the bits of a JPEG stream, whatever FillOrder says.
+            return if (fillOrder == 1 || jpeg) Slice(data, ofs, len) else Slice(normalizeFillOrder(data.copyOfRange(ofs, ofs + len), fillOrder), 0, len)
+        }
+
+        // A JPEG that ends early decodes, with gray for the rest of it.
+        var jpegCutShort = false
+
         /**
-         * Decompress block [index], whose rows take [expect] bytes. Some writers fill the last strip
+         * Decompress block [index] in one go, whose rows take [expect] bytes. Some writers fill the last strip
          * up to RowsPerStrip, and others leave a stray byte behind the rows: as libtiff does, this
          * takes the rows and ignores what follows them (#260).
          */
-        fun block(index: Int, expect: Int, rows: Int, columns: Int): ByteArray {
-            cancel?.invoke()
-            if (index >= offsets.size) err("block $index beyond the ${offsets.size} declared")
-            val ofs = offsets[index].toInt()
-            if (ofs < 0 || ofs > data.size) err("block $index offset out of range")
+        fun unpacked(index: Int, expect: Int, rows: Int, columns: Int, partial: ((ImageDecodeException) -> Unit)? = null): ByteArray {
+            val ofs = start(index)
             if (compression == 1) {
                 // TIFF's uncompressed size is determined by geometry. Like libtiff,
                 // recover a bogus byte count only when all those bytes are present.
                 if (expect > data.size - ofs) err("block $index ends early: need $expect bytes, have ${data.size - ofs}")
                 return normalizeFillOrder(data.copyOfRange(ofs, ofs + expect), fillOrder)
             }
-            val len = minOf(counts[index], (data.size - ofs).toLong()).toInt()
-            // libtiff never reverses the bits of a JPEG stream, whatever FillOrder says.
-            if (jpeg) return jpegBlock(index, data.copyOfRange(ofs, ofs + len), jpegTables, rows, columns, samplesPerPlane, jpegRgb, jpeg12, le, cancel, ::countJpeg)
-            val comp = normalizeFillOrder(data.copyOfRange(ofs, ofs + len), fillOrder)
+            val slice = stored(index)
+            val comp by lazy(LazyThreadSafetyMode.NONE) { slice.toByteArray() }
+            if (jpeg) return jpegBlock(index, comp, jpegTables, rows, columns, samplesPerPlane, jpegRgb, jpeg12, le, cancel, ::countJpeg) { jpegCutShort = true }
             fun fax(k: Int, byteAligned: Boolean, endOfLine: Boolean = false): ByteArray {
                 if (bits != 1 || spp != 1) err("CCITT requires one bilevel sample")
-                return ccittStrip(comp, k, columns, rows, byteAligned, endOfLine)
+                return ccittStrip(comp, k, columns, rows, byteAligned, endOfLine, cancel, partial)
             }
             val decoded = when (compression) {
-                5 -> tiffLzw(comp, expect)
+                5 -> tiffLzw(comp, expect, lzwOf(slice))
                 8, 32946 -> try {
-                    Zlib.decompress(comp, expect.toLong(), cancel = cancel, stopAtMaximum = true)
+                    Zlib.decompress(slice.bytes, expect.toLong(), cancel = cancel, stopAtMaximum = true, from = slice.offset, until = slice.offset + slice.length)
                 } catch (e: ArchiveException) {
                     throw ImageDecodeException("TIFF: strip inflate failed: ${e.message}", e)
                 }
@@ -621,8 +676,135 @@ internal object TiffDecoder {
                 4 -> fax(k = -1, byteAligned = false)
                 else -> throw UnsupportedImageException("TIFF: compression $compression is not supported")
             }
-            if (decoded.size != expect) err("block $index decoded ${decoded.size} bytes, expected $expect")
+            if (decoded.size != expect && partial == null) err("block $index decoded ${decoded.size} bytes, expected $expect")
             return decoded
+        }
+
+        // Three codecs give their output as it is asked for, and two hand it on as it comes.
+        val pulled: Decoder? = when (compression) {
+            8, 32946 -> FlateCodecs.ZLIB
+            34925 -> LzmaCodecs.XZ
+            50000 -> ZstdCodecs.ZSTD
+            else -> null
+        }
+        val pushed = compression == 5 || compression == 32773
+
+        /** Block [index] of [expect] bytes, to be read a piece at a time. */
+        fun pull(index: Int, expect: Int, rows: Int, columns: Int): TiffStrip {
+            val whole = { unpacked(index, expect, rows, columns) }
+            if (pulled != null) return TiffStrip(pulled, stored(index), unpackLimit, onlyStrip, cancel, whole)
+            val ofs = start(index)
+            if (expect > data.size - ofs) err("block $index ends early: need $expect bytes, have ${data.size - ofs}")
+            return TiffStrip(null, Slice(data, ofs, expect), unpackLimit, onlyStrip, cancel, whole)
+        }
+
+        /** Hands [take] the [expect] bytes of block [index] in pieces, until it throws [RowsFull]. */
+        fun push(index: Int, expect: Int, rows: Int, columns: Int, take: (ByteArray, Int, Int) -> Unit) {
+            var fed = 0
+            fun feed(bytes: ByteArray, offset: Int, length: Int) {
+                val end = offset + minOf(length, expect - fed)
+                for (at in offset until end step BAND_BYTES) {
+                    cancel?.invoke()
+                    val n = minOf(BAND_BYTES, end - at)
+                    fed += n
+                    take(bytes, at, n)
+                }
+                if (fed == expect) throw RowsFull()
+            }
+            try {
+                val input = stored(index)
+                try {
+                    val decoder = if (compression == 5) DocumentCodecs.decoder(lzwOf(input)) else DocumentCodecs.decoder(PackBitsOptions.DEFAULT)
+                    decoder.decompress(ByteSource.of(input.bytes, input.offset, input.length), ByteSink { b, o, n -> feed(b, o, n) }, unpackLimits(Long.MAX_VALUE))
+                } catch (_: ArchiveException) {
+                    // A fault behind the rows is none, and the rows before it may not have come yet: the codec keeps up to 1 MiB.
+                }
+                val whole = unpacked(index, expect, rows, columns)
+                feed(whole, fed, expect - fed)
+            } catch (_: RowsFull) {
+            }
+        }
+
+        /** Block [index], which takes [expect] bytes. [cancel] runs inside a long one too. */
+        fun block(index: Int, expect: Int, rows: Int, columns: Int): ByteArray {
+            cancel?.invoke()
+            // The platform may have a faster zlib, which works on a stream.
+            if (expect <= (if (pulled === FlateCodecs.ZLIB) BAND_BYTES else STREAMED_BYTES) || pulled == null && !pushed) return unpacked(index, expect, rows, columns)
+            val out = ByteArray(expect)
+            if (pulled != null) {
+                val strip = pull(index, expect, rows, columns)
+                strip.read(out, expect)
+                strip.finish()
+            } else {
+                var at = 0
+                push(index, expect, rows, columns) { bytes, offset, length ->
+                    bytes.copyInto(out, at, offset, offset + length)
+                    at += length
+                }
+            }
+            return out
+        }
+
+        /** What of a block could be read. [sure] is false when any byte may be wrong: a check of the whole block failed, or a JPEG ends early. */
+        class Part(val bytes: ByteArray, val sure: Boolean = true)
+
+        /** [block], or with [salvage] the bytes of it before a fault. */
+        fun part(index: Int, expect: Int, rows: Int, columns: Int): Part {
+            if (salvage == null) return Part(block(index, expect, rows, columns))
+            // The budget is spent, and the block that passed it was reported.
+            if (jpegPixels > jpegCap) return Part(ByteArray(0))
+            jpegCutShort = false
+            try {
+                val bytes = block(index, expect, rows, columns)
+                if (jpegCutShort) salvage.report(ImageDecodeException("TIFF: JPEG block $index ends early"))
+                return Part(bytes, sure = !jpegCutShort)
+            } catch (e: UnsupportedImageException) {
+                throw e
+            } catch (e: ImageDecodeException) {
+                salvage.report(e)
+                // A JPEG can fail after all its work, so it takes its part of the budget too.
+                if (jpeg) ImageKodec.probeOrNull(stored(index).toByteArray())?.let { jpegPixels += it.width.toLong() * it.height }
+            }
+            return try {
+                when {
+                    compression == 1 -> start(index).let { ofs -> Part(normalizeFillOrder(data.copyOfRange(ofs, minOf(data.size.toLong(), ofs.toLong() + expect).toInt()), fillOrder)) }
+                    pulled === FlateCodecs.ZLIB -> {
+                        val input = stored(index)
+                        val result = ArchiveZlib.decompress(input.bytes, input.offset, input.length, InflateOptions {
+                            limits = unpackLimits(expect.toLong())
+                            stopAfterBytes = expect.toLong()
+                            sizeHint = expect.toLong()
+                            allowTrailingData = true
+                            keepPartialOutput = true
+                            if (cancel != null) onBlock = InflateBlockListener { _, _ -> cancel() }
+                        })
+                        // Any other error is a wrong checksum, and the damage can be anywhere.
+                        Part(result.output, sure = result.output.size < expect && (result.error == null || result.error is InflateException))
+                    }
+                    pulled != null -> {
+                        val out = ByteArray(expect)
+                        val strip = pull(index, expect, rows, columns)
+                        val got = strip.readable(out)
+                        val unchecked = if (strip.failed && pulled === ZstdCodecs.ZSTD) withoutChecks(stored(index)) else null
+                        // Without the checks it decodes to its end, so the damage can be anywhere.
+                        if (unchecked != null) {
+                            val all = ByteArray(expect)
+                            val frame = TiffStrip(pulled, unchecked, unpackLimit, onlyStrip, cancel) { all }
+                            val size = frame.readable(all)
+                            if (!frame.failed) return Part(all.copyOf(size), sure = false)
+                        }
+                        Part(out.copyOf(got), sure = got < expect)
+                    }
+                    compression == 5 -> Part(stored(index).let { Lzw.decode(it.toByteArray(), lzwOf(it), expect.toLong(), keepPartialOutput = true).output })
+                    compression == 32773 -> Part(stored(index).toByteArray().let { PackBits.decode(it, PackBitsOptions.DEFAULT, expect.toLong(), keepPartialOutput = true).output })
+                    compression in 2..4 -> Part(unpacked(index, expect, rows, columns, partial = {}))
+                    else -> Part(ByteArray(0))
+                }
+            } catch (_: ArchiveException) {
+                Part(ByteArray(0))
+            } catch (_: ImageDecodeException) {
+                Part(ByteArray(0))
+            }
         }
 
         // TIFF 6.0 sections 14/15: prediction starts anew at each tile row,
@@ -663,80 +845,165 @@ internal object TiffDecoder {
             }
         }
 
-        if (oldJpeg != null) {
-            blocks.add(oldJpegSamples(oldJpeg, width, height, spp, planeRowBytes, planeRows, ycbcrUnits, unitsAcross, unitBytes))
-        } else if (tiled) {
-            val across = (width + tileWidth - 1) / tileWidth
-            val down = (height + tileLength - 1) / tileLength
-            // Tiles are always padded to their full size, even at the right and
-            // bottom edges: the padding is real data on the wire, just discarded.
-            val tilesPerPlane = across * down
-            for (p in 0 until planes) {
-                val plane = ByteArray(planeRowBytes * planeRows)
-                if (jpegPlanes && p > 0) {
-                    jpegChromaTiles(plane, across, down, tileWidth / subH, tileLength / subV, (width + subH - 1) / subH,
-                        (height + subV - 1) / subV) { index, w, h -> block(p * tilesPerPlane + index, w * h, h, w) }
-                    blocks.add(plane)
-                    continue
-                }
-                for (ty in 0 until down) {
-                    for (tx in 0 until across) {
-                        val index = p * tilesPerPlane + ty * across + tx
-                        val tile = block(index, tileRowBytes * tileRows, tileLength, tileWidth)
-                        restorePredictor(tile, tileRowBytes, tileRows)
-                        val copyBytes = minOf(tileRowBytes, planeRowBytes - tx * tileRowBytes)
-                        if (copyBytes <= 0) continue
-                        for (row in 0 until minOf(tileRows, planeRows - ty * tileRows)) {
-                            val src = row * tileRowBytes
-                            if (src + copyBytes > tile.size) break
-                            tile.copyInto(
-                                plane,
-                                destinationOffset = (ty * tileRows + row) * planeRowBytes + tx * tileRowBytes,
-                                startIndex = src,
-                                endIndex = src + copyBytes,
-                            )
-                        }
-                    }
-                }
-                blocks.add(plane)
-            }
-        } else {
-            if (jpegPlanes && rowsPerStrip < height && rowsPerStrip % subV != 0) {
-                err("strips of $rowsPerStrip rows do not hold whole rows of ${subH}x$subV chroma")
-            }
-            for (p in 0 until planes) {
-                val plane = ByteArray(planeRowBytes * planeRows)
-                var at = 0
-                // A chroma plane in a JPEG strip is at its subsampled size, packed from the start.
-                val chroma = jpegPlanes && p > 0
-                val columns = if (chroma) (width + subH - 1) / subH else width
-                for (s in 0 until stripsPerPlane) {
-                    val pixelRows = minOf(rowsPerStrip, height - s * rowsPerStrip)
-                    val stripRows = if (chroma) (pixelRows + subV - 1) / subV else unitRows(pixelRows)
-                    val expect = if (chroma) columns * stripRows else planeRowBytes * stripRows
-                    val strip = block(p * stripsPerPlane + s, expect, stripRows, columns)
-                    restorePredictor(strip, planeRowBytes, stripRows)
-                    strip.copyInto(plane, at, 0, minOf(expect, strip.size))
-                    at += expect
-                }
-                blocks.add(plane)
-            }
-        }
-
         // --- sample access --------------------------------------------------------
         // Samples of any other depth or format become 16-bit unsigned ones here, so what
         // follows reads one of the five layouts it always has. A 12-bit JPEG strip is
         // already 16-bit.
         val widened = !jpeg12 && widens(bits, format)
         val sampleRowBytes = if (widened) width * samplesPerPlane * 2 else planeRowBytes
-        if (widened) {
-            for (p in blocks.indices) {
-                blocks[p] = widen(blocks[p], planeRowBytes, planeRows, width * samplesPerPlane, bits, format, le, index = photometric == 3)
+
+        /** Makes [rows] rows of [plane] the ones at hand in plane [p]. */
+        fun load(p: Int, plane: ByteArray, rows: Int) {
+            blocks[p] = if (widened) widen(plane, planeRowBytes, rows, width * samplesPerPlane, bits, format, le, index = photometric == 3) else plane
+        }
+
+        // What a damaged block takes from the rows at hand: columns from the first number to the second and rows from the
+        // third to the fourth, transparent when the fifth is 1.
+        val lost = ArrayList<IntArray>()
+
+        /** Hands the rows of strip [s] to [rows] a band at a time, from the first that reaches [from] to [until]. */
+        fun stripBands(s: Int, from: Int, until: Int, rows: (top: Int, count: Int) -> Unit) {
+            val top = s * rowsPerStrip
+            val pixelRows = minOf(rowsPerStrip, height - top)
+            val lines = unitRows(pixelRows)
+            val expect = planeRowBytes * lines
+            val lineHeight = if (ycbcrUnits) subV else 1
+            val most = (BAND_BYTES / (planeRowBytes.toLong() * planes)).coerceIn(1, lines.toLong()).toInt()
+            val wanted = unitRows(minOf(until - top, pixelRows))
+            val bands = Array(planes) { ByteArray(planeRowBytes * most) }
+            var done = 0
+            fun hand(count: Int) {
+                val first = done * lineHeight
+                val n = minOf(count * lineHeight, pixelRows - first)
+                done += count
+                if (top + first + n <= from) return
+                for (p in 0 until planes) {
+                    if (compression == 1) normalizeFillOrder(bands[p], fillOrder)
+                    restorePredictor(bands[p], planeRowBytes, count)
+                    load(p, bands[p], count)
+                }
+                rows(top + first, n)
+            }
+            if (pushed) {
+                var filled = 0
+                push(s, expect, lines, width) { bytes, offset, length ->
+                    var at = offset
+                    while (at < offset + length) {
+                        val count = minOf(most, lines - done)
+                        val n = minOf(offset + length - at, count * planeRowBytes - filled)
+                        bytes.copyInto(bands[0], filled, at, at + n)
+                        filled += n
+                        at += n
+                        if (filled == count * planeRowBytes) {
+                            filled = 0
+                            hand(count)
+                            if (done >= wanted) throw RowsFull()
+                        }
+                    }
+                }
+                return
+            }
+            val strips = List(planes) { p -> pull(p * stripsPerPlane + s, expect, lines, width) }
+            while (done < wanted) {
+                val count = minOf(most, wanted - done)
+                for (p in 0 until planes) strips[p].read(bands[p], count * planeRowBytes)
+                hand(count)
+            }
+            if (wanted == lines) for (strip in strips) strip.finish()
+        }
+
+        /**
+         * Makes the rows from [from] to [until] the ones at hand, a chunk at a time from the top, and calls [rows] with
+         * the first row of each chunk and how many it holds. A chunk can start before [from] and end after [until].
+         * Tiles with no column from [left] to [right] are left out.
+         */
+        fun chunks(from: Int, until: Int, left: Int, right: Int, rows: (top: Int, count: Int) -> Unit) {
+            if (oldJpeg != null) {
+                load(0, oldJpegSamples(oldJpeg, width, height, spp, planeRowBytes, planeRows, ycbcrUnits, unitsAcross, unitBytes), planeRows)
+                if (salvage != null && oldJpeg.cutShort) {
+                    salvage.report(ImageDecodeException("TIFF: the old-style JPEG data ends early"))
+                    lost += intArrayOf(0, width, 0, height, 0)
+                }
+                rows(0, height)
+            } else if (tiled) {
+                val across = (width + tileWidth - 1) / tileWidth
+                // Tiles are always padded to their full size, even at the right and
+                // bottom edges: the padding is real data on the wire, just discarded.
+                val tilesPerPlane = across * ((height + tileLength - 1) / tileLength)
+                for (ty in from / tileLength..(until - 1) / tileLength) {
+                    val top = ty * tileLength
+                    val pixelRows = minOf(tileLength, height - top)
+                    val lines = unitRows(pixelRows)
+                    lost.clear()
+                    /** Tile [tx] of plane [p], whole, with what is missing of it in [lost]. */
+                    fun tile(p: Int, tx: Int, expect: Int, tileRows: Int, columns: Int): ByteArray {
+                        val part = part(p * tilesPerPlane + ty * across + tx, expect, tileRows, columns)
+                        val good = (part.bytes.size.toLong() * tileRows / expect).toInt().let { it * (tileLength / tileRows) }
+                        val x0 = tx * tileWidth
+                        val x1 = minOf(x0 + tileWidth, width)
+                        if (!part.sure) lost += intArrayOf(x0, x1, 0, pixelRows, 0)
+                        if (good < pixelRows) lost += intArrayOf(x0, x1, good, pixelRows, 1)
+                        return if (part.bytes.size < expect) part.bytes.copyOf(expect) else part.bytes
+                    }
+                    for (p in 0 until planes) {
+                        if (jpegPlanes && p > 0) {
+                            val chromaWidth = (width + subH - 1) / subH
+                            val chromaRows = (pixelRows + subV - 1) / subV
+                            val plane = ByteArray(chromaWidth * chromaRows)
+                            jpegChromaTiles(plane, across, tileWidth / subH, tileLength / subV, chromaWidth, chromaRows) { tx, w, h -> tile(p, tx, w * h, h, w) }
+                            load(p, plane, lines)
+                            continue
+                        }
+                        val plane = ByteArray(planeRowBytes * lines)
+                        for (tx in left / tileWidth..(right - 1) / tileWidth) {
+                            val samples = tile(p, tx, tileRowBytes * tileRows, tileRows, tileWidth)
+                            restorePredictor(samples, tileRowBytes, tileRows)
+                            val copyBytes = minOf(tileRowBytes, planeRowBytes - tx * tileRowBytes)
+                            if (copyBytes <= 0) continue
+                            for (row in 0 until lines) {
+                                samples.copyInto(plane, row * planeRowBytes + tx * tileRowBytes, row * tileRowBytes, row * tileRowBytes + copyBytes)
+                            }
+                        }
+                        load(p, plane, lines)
+                    }
+                    rows(top, pixelRows)
+                }
+            } else {
+                if (jpegPlanes && rowsPerStrip < height && rowsPerStrip % subV != 0) {
+                    err("strips of $rowsPerStrip rows do not hold whole rows of ${subH}x$subV chroma")
+                }
+                val inBands = salvage == null && planeRowBytes.toLong() * planeRowsPerStrip * planes > STREAMED_BYTES &&
+                    (compression == 1 || pulled != null || pushed && planes == 1)
+                for (s in from / rowsPerStrip..(until - 1) / rowsPerStrip) {
+                    if (inBands) {
+                        stripBands(s, from, until, rows)
+                        continue
+                    }
+                    val top = s * rowsPerStrip
+                    val pixelRows = minOf(rowsPerStrip, height - top)
+                    lost.clear()
+                    for (p in 0 until planes) {
+                        // A chroma plane in a JPEG strip is at its subsampled size.
+                        val chroma = jpegPlanes && p > 0
+                        val columns = if (chroma) (width + subH - 1) / subH else width
+                        val lines = if (chroma) (pixelRows + subV - 1) / subV else unitRows(pixelRows)
+                        val lineBytes = if (chroma) columns else planeRowBytes
+                        val part = part(p * stripsPerPlane + s, lineBytes * lines, lines, columns)
+                        val good = part.bytes.size / lineBytes * if (chroma || ycbcrUnits) subV else 1
+                        if (!part.sure) lost += intArrayOf(0, width, 0, pixelRows, 0)
+                        if (good < pixelRows) lost += intArrayOf(0, width, good, pixelRows, 1)
+                        val strip = if (part.bytes.size < lineBytes * lines) part.bytes.copyOf(lineBytes * lines) else part.bytes
+                        restorePredictor(strip, lineBytes, lines)
+                        load(p, strip, lines)
+                    }
+                    rows(top, pixelRows)
+                }
             }
         }
+
         val sBits = if (widened || jpeg12) 16 else bits
 
-        /** Sample [c] of pixel ([x], [y]) at its native bit depth. */
+        /** Sample [c] of pixel ([x], [y]) at its native bit depth, [y] counted from the top of the rows at hand. */
         fun sample(x: Int, y: Int, c: Int): Int {
             val plane = if (planar == 2) blocks[c] else blocks[0]
             val index = if (planar == 2) x else x * spp + c
@@ -770,24 +1037,32 @@ internal object TiffDecoder {
         }
         fun opacity(x: Int, y: Int): Int = if (alpha.sample >= 0) sample(x, y, alpha.sample) else sampleMax
 
-        return object : Raster {
-        override fun argb(): KiteBitmap {
-            val argb = IntArray(width * height)
+        val withAlpha = alpha.sample >= 0
+        val rgbRanges by lazy(LazyThreadSafetyMode.NONE) { references?.rgbTables(bits, sBits) }
+        val rgbRanges16 by lazy(LazyThreadSafetyMode.NONE) { references?.rgbTables16(bits, sBits) }
+        val ycbcrRanges by lazy(LazyThreadSafetyMode.NONE) { references?.ycbcrTables() }
+        // The ColorMap holds 16-bit entries: all the reds, then the greens and the blues.
+        val colorMap by lazy(LazyThreadSafetyMode.NONE) {
+            values(entries[320] ?: err("palette image without ColorMap")).also { if (it.size < 3 * (1 shl bits)) err("ColorMap too small") }
+        }
+
+        /** Rows [y0] until [y1] of those at hand as ARGB, into [out] from [at] on. */
+        fun argbRows(y0: Int, y1: Int, out: IntArray, at: Int) {
             when (pixels) {
                 0, 1 -> {
                     val invert = photometric == 0    // WhiteIsZero
-                    for (y in 0 until height) for (x in 0 until width) {
+                    for (y in y0 until y1) for (x in 0 until width) {
                         val opacity = opacity(x, y)
                         var g = scale8(straight(sample(x, y, 0), opacity))
                         if (invert) g = 255 - g
                         if (alpha.associated && opacity == 0) g = 0
                         val a = scale8(opacity)
-                        argb[y * width + x] = (a shl 24) or (g shl 16) or (g shl 8) or g
+                        out[at + (y - y0) * width + x] = (a shl 24) or (g shl 16) or (g shl 8) or g
                     }
                 }
                 2 -> {
-                    val ranges = references?.rgbTables(bits, sBits)
-                    for (y in 0 until height) for (x in 0 until width) {
+                    val ranges = rgbRanges
+                    for (y in y0 until y1) for (x in 0 until width) {
                         val opacity = opacity(x, y)
                         val a = scale8(opacity)
                         fun channel(c: Int): Int {
@@ -795,16 +1070,14 @@ internal object TiffDecoder {
                             val value = straight(sample(x, y, c), opacity)
                             return ranges?.get(c)?.get(value) ?: scale8(value)
                         }
-                        argb[y * width + x] = (a shl 24) or
+                        out[at + (y - y0) * width + x] = (a shl 24) or
                             (channel(0) shl 16) or (channel(1) shl 8) or channel(2)
                     }
                 }
                 3 -> {
-                    val mapEntry = entries[320] ?: err("palette image without ColorMap")
-                    val map = values(mapEntry)
+                    val map = colorMap
                     val n = 1 shl bits
-                    if (map.size < 3 * n) err("ColorMap too small")
-                    for (y in 0 until height) for (x in 0 until width) {
+                    for (y in y0 until y1) for (x in 0 until width) {
                         val idx = sample(x, y, 0)
                         if (idx >= n) err("palette index $idx out of $n entries")
                         // ColorMap entries are 16-bit; take the high byte.
@@ -812,10 +1085,10 @@ internal object TiffDecoder {
                         val rr = straight(map[idx].toInt(), opacity, 65535) ushr 8
                         val gg = straight(map[n + idx].toInt(), opacity, 65535) ushr 8
                         val bb = straight(map[2 * n + idx].toInt(), opacity, 65535) ushr 8
-                        argb[y * width + x] = (scale8(opacity) shl 24) or (rr shl 16) or (gg shl 8) or bb
+                        out[at + (y - y0) * width + x] = (scale8(opacity) shl 24) or (rr shl 16) or (gg shl 8) or bb
                     }
                 }
-                5 -> for (y in 0 until height) for (x in 0 until width) {
+                5 -> for (y in y0 until y1) for (x in 0 until width) {
                     val opacity = opacity(x, y)
                     val rgb = if (alpha.associated && opacity == 0) 0 else if (sBits == 8) {
                         // putRGBcontig8bitCMYKtile, truncating as libtiff does.
@@ -827,21 +1100,19 @@ internal object TiffDecoder {
                         fun channel(c: Int) = cmyk16(straight(sample(x, y, c), opacity), straight(sample(x, y, 3), opacity)) ushr 8
                         (channel(0) shl 16) or (channel(1) shl 8) or channel(2)
                     }
-                    argb[y * width + x] = (scale8(opacity) shl 24) or rgb
+                    out[at + (y - y0) * width + x] = (scale8(opacity) shl 24) or rgb
                 }
                 6 -> {
-                    val ranges = references?.ycbcrTables()
-                    for (y in 0 until height) for (x in 0 until width) {
+                    val ranges = ycbcrRanges
+                    for (y in y0 until y1) for (x in 0 until width) {
                         val yy: Int
                         val cb: Int
                         val cr: Int
                         if (ycbcrUnits) {
                             // Chunky subsampled layout: each unit is subH×subV luma
                             // samples followed by one Cb and one Cr for the whole unit.
-                            val rowInStrip = y % rowsPerStrip
-                            val unitRow = y / rowsPerStrip * planeRowsPerStrip + rowInStrip / subV
-                            val base = (unitRow * unitsAcross + x / subH) * unitBytes
-                            val within = (rowInStrip % subV) * subH + (x % subH)
+                            val base = (y / subV * unitsAcross + x / subH) * unitBytes
+                            val within = (y % subV) * subH + (x % subH)
                             val plane = blocks[0]
                             if (base + unitBytes > plane.size) err("YCbCr unit past the data")
                             yy = plane[base + within].toInt() and 0xFF
@@ -859,18 +1130,27 @@ internal object TiffDecoder {
                             cb = sample(x, y, 1)
                             cr = sample(x, y, 2)
                         }
-                        argb[y * width + x] = if (references != null && ranges != null) {
+                        out[at + (y - y0) * width + x] = if (references != null && ranges != null) {
                             references.ycbcrToArgb(yy, cb, cr, ranges)
                         } else ycbcrToArgb(yy, cb, cr)
                     }
                 }
                 else -> throw UnsupportedImageException("TIFF: photometric $pixels is not supported")
             }
-
-            return KiteBitmap(width, height, argb)
         }
 
-        override fun wide(): KiteBitmap16 {
+        /** [argbRows] as [wideRows] gives rows. */
+        fun widenedRows(y0: Int, y1: Int, out: ShortArray, start: Int) {
+            val rows = KiteBitmap(width, y1 - y0, IntArray(width * (y1 - y0)))
+            argbRows(y0, y1, rows.argb, 0)
+            KiteBitmap16.widened(rows, alpha = withAlpha && pixels != 6).samples.copyInto(out, start)
+        }
+
+        // Gray and RGB, each with alpha when the page has it. CMYK and YCbCr come out as RGB.
+        val wideChannels = (if (pixels == 0 || pixels == 1) 1 else 3) + if (withAlpha && pixels != 6) 1 else 0
+
+        /** Rows [y0] until [y1] of those at hand at 16 bits a sample, [wideChannels] a pixel, into [out] from [start] on. */
+        fun wideRows(y0: Int, y1: Int, out: ShortArray, start: Int) {
             // Narrower samples replicate up, as scale8 replicates them to 8 bits, so the
             // high byte of each value is exactly what argb() gives.
             fun scale16(v: Int): Int = when (sBits) {
@@ -880,30 +1160,24 @@ internal object TiffDecoder {
                 8 -> v * 257
                 else -> v
             }
-            val withAlpha = alpha.sample >= 0
-            return when (pixels) {
+            when (pixels) {
                 0, 1 -> {
-                    val channels = if (withAlpha) 2 else 1
-                    val out = ShortArray(width * height * channels)
                     val invert = photometric == 0    // WhiteIsZero
-                    for (y in 0 until height) for (x in 0 until width) {
+                    for (y in y0 until y1) for (x in 0 until width) {
                         val opacity = opacity(x, y)
                         var g = scale16(straight(sample(x, y, 0), opacity))
                         if (invert) g = 65535 - g
                         if (alpha.associated && opacity == 0) g = 0
-                        val at = (y * width + x) * channels
+                        val at = start + ((y - y0) * width + x) * wideChannels
                         out[at] = g.toShort()
                         if (withAlpha) out[at + 1] = scale16(opacity).toShort()
                     }
-                    KiteBitmap16(width, height, channels, out)
                 }
                 2 -> {
-                    val ranges = references?.rgbTables16(bits, sBits)
-                    val channels = if (withAlpha) 4 else 3
-                    val out = ShortArray(width * height * channels)
-                    for (y in 0 until height) for (x in 0 until width) {
+                    val ranges = rgbRanges16
+                    for (y in y0 until y1) for (x in 0 until width) {
                         val opacity = opacity(x, y)
-                        val at = (y * width + x) * channels
+                        val at = start + ((y - y0) * width + x) * wideChannels
                         for (c in 0 until 3) {
                             out[at + c] = if (alpha.associated && opacity == 0) 0 else {
                                 val value = straight(sample(x, y, c), opacity)
@@ -912,58 +1186,108 @@ internal object TiffDecoder {
                         }
                         if (withAlpha) out[at + 3] = scale16(opacity).toShort()
                     }
-                    KiteBitmap16(width, height, channels, out)
                 }
                 3 -> {
-                    // The ColorMap holds 16-bit entries, all of which survive here.
-                    val mapEntry = entries[320] ?: err("palette image without ColorMap")
-                    val map = values(mapEntry)
+                    val map = colorMap
                     val n = 1 shl bits
-                    if (map.size < 3 * n) err("ColorMap too small")
-                    val channels = if (withAlpha) 4 else 3
-                    val out = ShortArray(width * height * channels)
-                    for (y in 0 until height) for (x in 0 until width) {
+                    for (y in y0 until y1) for (x in 0 until width) {
                         val idx = sample(x, y, 0)
                         if (idx >= n) err("palette index $idx out of $n entries")
                         val opacity = opacity(x, y)
-                        val at = (y * width + x) * channels
+                        val at = start + ((y - y0) * width + x) * wideChannels
                         for (c in 0 until 3) out[at + c] = straight(map[c * n + idx].toInt(), opacity, 65535).toShort()
                         if (withAlpha) out[at + 3] = scale16(opacity).toShort()
                     }
-                    KiteBitmap16(width, height, channels, out)
                 }
                 5 -> if (sBits == 8) {
                     // Exactly what argb() draws, widened.
-                    KiteBitmap16.widened(argb(), alpha = withAlpha)
+                    widenedRows(y0, y1, out, start)
                 } else {
-                    val channels = if (withAlpha) 4 else 3
-                    val out = ShortArray(width * height * channels)
-                    for (y in 0 until height) for (x in 0 until width) {
+                    for (y in y0 until y1) for (x in 0 until width) {
                         val opacity = opacity(x, y)
-                        val at = (y * width + x) * channels
+                        val at = start + ((y - y0) * width + x) * wideChannels
                         if (!(alpha.associated && opacity == 0)) {
                             val k = straight(sample(x, y, 3), opacity)
                             for (c in 0 until 3) out[at + c] = cmyk16(straight(sample(x, y, c), opacity), k).toShort()
                         }
                         if (withAlpha) out[at + 3] = opacity.toShort()
                     }
-                    KiteBitmap16(width, height, channels, out)
                 }
                 // YCbCr is 8-bit here, so its 8-bit conversion widens without loss.
-                else -> KiteBitmap16.widened(argb(), alpha = false)
+                else -> widenedRows(y0, y1, out, start)
             }
         }
+
+        // A band to convert at a time: a chunk can be the whole page.
+        val slice = (BAND_BYTES / width).coerceIn(1, 64)
+
+        return object : Raster {
+            override fun argb(): KiteBitmap {
+                var argb: IntArray? = null
+                salvage?.start(height)
+                if (pixels == 3) colorMap
+                chunks(0, height, 0, width) { top, count ->
+                    val out = argb ?: IntArray(width * height).also { argb = it }
+                    if (salvage == null) return@chunks argbRows(0, count, out, top * width)
+                    for (y in 0 until count) try {
+                        argbRows(y, y + 1, out, (top + y) * width)
+                    } catch (e: UnsupportedImageException) {
+                        throw e
+                    } catch (e: ImageDecodeException) {
+                        // A palette index without a colour. One in a part that is lost anyway is no news.
+                        if (lost.none { y >= it[2] && y < it[3] }) salvage.report(e)
+                        lost += intArrayOf(0, width, y, y + 1, 1)
+                    }
+                    for ((x0, x1, y0, y1, blank) in lost) for (y in y0 until y1) {
+                        salvage.lose(top + y)
+                        if (blank == 1) out.fill(0, (top + y) * width + x0, (top + y) * width + x1)
+                    }
+                }
+                return KiteBitmap(width, height, argb!!)
+            }
+
+            override fun wide(): KiteBitmap16 {
+                var samples: ShortArray? = null
+                chunks(0, height, 0, width) { top, count ->
+                    val out = samples ?: ShortArray(width * height * wideChannels).also { samples = it }
+                    wideRows(0, count, out, top * width * wideChannels)
+                }
+                return KiteBitmap16(width, height, wideChannels, samples!!)
+            }
+
+            override fun bands(
+                from: Int, until: Int, left: Int, right: Int, wide: Boolean, grayOnly: Boolean, band: (KiteBitmap?, KiteBitmap16?) -> Unit,
+            ): Boolean {
+                if (grayOnly && pixels != 0 && pixels != 1) return false
+                var last: KiteBitmap? = null
+                chunks(from, until, left, right) { top, count ->
+                    val end = minOf(count, until - top)
+                    for (y in maxOf(0, from - top) until end step slice) {
+                        cancel?.invoke()
+                        val rows = minOf(slice, end - y)
+                        if (wide) {
+                            val samples = ShortArray(width * rows * wideChannels)
+                            wideRows(y, y + rows, samples, 0)
+                            band(null, KiteBitmap16(width, rows, wideChannels, samples))
+                        } else {
+                            val out = last?.takeIf { it.height == rows } ?: KiteBitmap(width, rows, IntArray(width * rows)).also { last = it }
+                            argbRows(y, y + rows, out.argb, 0)
+                            band(out, null)
+                        }
+                    }
+                }
+                return true
+            }
 
         override fun ink(wide: Boolean): Ink? {
             if (pixels != 5) return null
             val n = width * height
-            val withAlpha = alpha.sample >= 0
             val ink8 = if (wide) null else ByteArray(n * 4)
             val ink16 = if (wide) ShortArray(n * 4) else null
             val alpha8 = if (withAlpha && !wide) ByteArray(n) else null
             val alpha16 = if (withAlpha && wide) ShortArray(n) else null
-            for (y in 0 until height) for (x in 0 until width) {
-                val i = y * width + x
+            chunks(0, height, 0, width) { top, count -> for (y in 0 until count) for (x in 0 until width) {
+                val i = (top + y) * width + x
                 val opacity = opacity(x, y)
                 for (c in 0 until 4) {
                     // Associated alpha over nothing leaves no ink to read.
@@ -973,7 +1297,7 @@ internal object TiffDecoder {
                 }
                 if (alpha8 != null) alpha8[i] = scale8(opacity).toByte()
                 if (alpha16 != null) alpha16[i] = (if (sBits == 8) opacity * 257 else opacity).toShort()
-            }
+            } }
             return Ink(width, height, ink8, ink16, alpha8, alpha16)
         }
         }
@@ -1001,13 +1325,14 @@ internal object TiffDecoder {
         le: Boolean,
         cancel: (() -> Unit)?,
         count: (Long) -> Unit,
+        cutShort: () -> Unit,
     ): ByteArray {
         val stream = if (tables == null) block else {
             val head = if (tables.size >= 4 && marker(tables, tables.size - 2) == 0xD9) tables.size - 2 else tables.size
             val skip = if (block.size >= 2 && marker(block, 0) == 0xD8) 2 else 0
             tables.copyOf(head) + block.copyOfRange(skip, block.size)
         }
-        if (wide) return jpegBlock12(index, stream, rows, columns, samples, ycbcr, le, cancel, count)
+        if (wide) return jpegBlock12(index, stream, rows, columns, samples, ycbcr, le, cancel, count, cutShort)
         val decoded = try {
             JpegDecoder.decodeComponents(stream, cancel = cancel)
         } catch (e: UnsupportedImageException) {
@@ -1016,6 +1341,7 @@ internal object TiffDecoder {
             throw ImageDecodeException("TIFF: JPEG block $index: ${e.message}", e)
         }
         val c = decoded.components
+        if (decoded.cutShort) cutShort()
         count(c.width.toLong() * c.height)
         if (c.width != columns || c.height < rows) {
             err("JPEG block $index codes ${c.width}x${c.height} pixels for a ${columns}x$rows block")
@@ -1045,7 +1371,7 @@ internal object TiffDecoder {
      */
     private fun jpegBlock12(
         index: Int, stream: ByteArray, rows: Int, columns: Int, samples: Int, ycbcr: Boolean, le: Boolean, cancel: (() -> Unit)?,
-        count: (Long) -> Unit,
+        count: (Long) -> Unit, cutShort: () -> Unit,
     ): ByteArray {
         val c = try {
             JpegDecoder.decodeWideComponents(stream, ycbcr, cancel)
@@ -1054,8 +1380,9 @@ internal object TiffDecoder {
         } catch (e: ImageDecodeException) {
             throw ImageDecodeException("TIFF: JPEG block $index: ${e.message}", e)
         }
-        if (c.precision != 12) err("JPEG block $index has ${c.precision}-bit samples on a 12-bit page")
+        if (c.cutShort) cutShort()
         count(c.width.toLong() * c.height)
+        if (c.precision != 12) err("JPEG block $index has ${c.precision}-bit samples on a 12-bit page")
         if (c.width != columns || c.height < rows) {
             err("JPEG block $index codes ${c.width}x${c.height} pixels for a ${columns}x$rows block")
         }
@@ -1067,18 +1394,18 @@ internal object TiffDecoder {
 
     /**
      * Fills [plane], the subsampled chroma plane of a JPEG page in separate planes and tiles,
-     * [across] by [down] tiles of [tileWidth] by [tileLength] chroma samples, packed in rows of
-     * [width] samples for [height] rows. [tile] decodes one tile by its index in the plane.
+     * one row of [across] tiles of [tileWidth] by [tileLength] chroma samples, packed in rows of
+     * [width] samples for [height] rows. [tile] decodes one tile by its place in the row.
      */
     private fun jpegChromaTiles(
-        plane: ByteArray, across: Int, down: Int, tileWidth: Int, tileLength: Int, width: Int, height: Int,
+        plane: ByteArray, across: Int, tileWidth: Int, tileLength: Int, width: Int, height: Int,
         tile: (index: Int, width: Int, height: Int) -> ByteArray,
     ) {
-        for (ty in 0 until down) for (tx in 0 until across) {
-            val samples = tile(ty * across + tx, tileWidth, tileLength)
+        for (tx in 0 until across) {
+            val samples = tile(tx, tileWidth, tileLength)
             val columns = minOf(tileWidth, width - tx * tileWidth)
-            for (row in 0 until minOf(tileLength, height - ty * tileLength)) {
-                samples.copyInto(plane, (ty * tileLength + row) * width + tx * tileWidth, row * tileWidth, row * tileWidth + columns)
+            for (row in 0 until minOf(tileLength, height)) {
+                samples.copyInto(plane, row * width + tx * tileWidth, row * tileWidth, row * tileWidth + columns)
             }
         }
     }
@@ -1317,18 +1644,19 @@ internal object TiffDecoder {
 
     /** CCITT run colors become TIFF samples; PhotometricInterpretation is applied later. */
     private fun ccittStrip(
-        comp: ByteArray, k: Int, width: Int, rows: Int, byteAligned: Boolean, endOfLine: Boolean = false,
+        comp: ByteArray, k: Int, width: Int, rows: Int, byteAligned: Boolean, endOfLine: Boolean,
+        cancel: (() -> Unit)?, partial: ((ImageDecodeException) -> Unit)?,
     ): ByteArray {
         val opts = CcittOptions(
             columns = width, rows = rows, endOfBlock = false,
             blackIs1 = true, encodedByteAlign = byteAligned, endOfLine = endOfLine,
         )
-        return CcittFax.decodeStrict(comp, k, opts)
+        return CcittFax.decodeStrict(comp, k, opts, cancel, partial)
     }
 
-    /** TIFF LZW (MSB-first codes with early change), decoded by ArchiveKodec. */
-    private fun tiffLzw(input: ByteArray, expected: Int): ByteArray = try {
-        Lzw.decode(input, LzwOptions.DEFAULT, expectedSize = expected.toLong()).output
+    /** TIFF LZW, decoded by ArchiveKodec: in the code layout of [options]. */
+    private fun tiffLzw(input: ByteArray, expected: Int, options: LzwOptions): ByteArray = try {
+        Lzw.decode(input, options, expectedSize = expected.toLong()).output
     } catch (e: ArchiveException) {
         throw ImageDecodeException("TIFF: ${e.message}", e)
     }
@@ -1362,14 +1690,53 @@ internal object TiffDecoder {
         throw ImageDecodeException("TIFF: $name strip failed: ${e.message}", e)
     }
 
+    /**
+     * The first zstd frame in [input] with a header that declares no checksum and no content size, or null when the
+     * frame is cut short (RFC 8878 3.1.1). When one of the two is wrong, the decoder gives no output of the last block.
+     */
+    private fun withoutChecks(input: Slice): Slice? {
+        fun byte(at: Int) = input.bytes[input.offset + at].toInt() and 0xFF
+        if (input.length < 6) return null
+        val descriptor = byte(4)
+        val single = descriptor and 0x20 != 0
+        val dictionaryBytes = intArrayOf(0, 1, 2, 4)[descriptor and 3]
+        val sizeBytes = if (descriptor ushr 6 == 0 && !single) 0 else 1 shl (descriptor ushr 6)
+        val dictionary = if (single) 5 else 6
+        val blocks = dictionary + dictionaryBytes + sizeBytes
+        if (blocks > input.length) return null
+        // A frame of a single segment has its content size as its window: the next power of two, from 1 KiB.
+        var window = byte(5)
+        if (single) {
+            var size = if (sizeBytes == 2) 256L else 0L
+            for (i in 0 until sizeBytes) size += byte(dictionary + dictionaryBytes + i).toLong() shl (8 * i)
+            if (size !in 0..MAX_WINDOW_BYTES) return null
+            var exponent = 0
+            while (1024L shl exponent < size) exponent++
+            window = exponent shl 3
+        }
+        var at = blocks
+        while (true) {
+            if (at > input.length - 3) return null
+            val header = byte(at) or (byte(at + 1) shl 8) or (byte(at + 2) shl 16)
+            // A block of type 1 holds one byte, which repeats.
+            at += 3 + if (header ushr 1 and 3 == 1) 1 else header ushr 3
+            if (at > input.length) return null
+            if (header and 1 != 0) break
+        }
+        val from = input.offset
+        val frame = input.bytes.copyOfRange(from, from + 4) + byteArrayOf((descriptor and 3).toByte(), window.toByte()) +
+            input.bytes.copyOfRange(from + dictionary, from + dictionary + dictionaryBytes) + input.bytes.copyOfRange(from + blocks, from + at)
+        return Slice(frame, 0, frame.size)
+    }
+
     /** The ratio check is off: a blank strip of zstd or xz can pass 10,000:1. */
-    private fun unpackLimits(maximum: Long) = ArchiveLimits {
+    internal fun unpackLimits(maximum: Long) = ArchiveLimits {
         maxUncompressedBytes = maximum
         maxCompressionRatio = Int.MAX_VALUE
         maxDecoderMemory = MAX_WINDOW_BYTES
     }
 
-    /** Ends a streamed decode once the rows are full. */
+    /** Ends a streamed decode once the rows are full, or once no more of them are wanted. */
     private class RowsFull : RuntimeException()
 
     /** The first [expected] bytes of [input], with no more than its window of the rest in memory. */

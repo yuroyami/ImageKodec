@@ -78,7 +78,11 @@ class TiffEncodeOptionsOracleTest {
 
     private val compressions = listOf(
         TiffCompression.None to "None", TiffCompression.PackBits to "PackBits", TiffCompression.Lzw to "LZW", TiffCompression.Deflate to "AdobeDeflate",
+        TiffCompression.Zstd to "ZSTD", TiffCompression.Lzma to "LZMA",
     )
+
+    /** Extensions of libtiff, which ImageIO does not read. */
+    private val extensions = listOf(TiffCompression.Zstd, TiffCompression.Lzma)
 
     @Test
     fun libtiffAndImageIoReadEveryLosslessVariant() {
@@ -108,7 +112,7 @@ class TiffEncodeOptionsOracleTest {
                     val text = info(file)
                     assertTrue("Compression Scheme: $schemeName" in text, "$name:\n$text")
                     assertTrue(photometricNames.getValue(photometric) in text, "$name:\n$text")
-                    val predicts = predictor && photometric != TiffPhotometric.Palette && (compression == TiffCompression.Lzw || compression == TiffCompression.Deflate)
+                    val predicts = predictor && photometric != TiffPhotometric.Palette && compression != TiffCompression.None && compression != TiffCompression.PackBits
                     assertEquals(predicts, "Predictor: horizontal differencing" in text, "$name:\n$text")
                     when (layout) {
                         "rows" -> assertTrue("Rows/Strip: 5" in text, "$name:\n$text")
@@ -120,6 +124,8 @@ class TiffEncodeOptionsOracleTest {
                     if (!src.hasTransparency()) assertEquals(ours.argb.toList(), tiff2rgba(file).argb.toList(), "$name: tiff2rgba")
                     // tiffcmp reads scanlines, which a tiled file has none of.
                     if (layout != "tiles") assertEquals(0, run(Tools.require("tiffcmp").path, plain.path, file.path).first, "$name: tiffcmp against the uncompressed file")
+                    checked++
+                    if (compression in extensions) continue
                     val io = imageIo(data)
                     if (photometric == TiffPhotometric.Gray) {
                         // ImageIO's gray colour space is linear, so getRGB would convert; its samples are what is stored.
@@ -132,7 +138,6 @@ class TiffEncodeOptionsOracleTest {
                     } else {
                         assertArgb("$name: ImageIO", ours, io)
                     }
-                    checked++
                 }
             }
         }
@@ -161,7 +166,7 @@ class TiffEncodeOptionsOracleTest {
                 assertEquals(src.argb.toList(), ImageKodec.decode(data).argb.toList(), "$name: ImageKodec")
                 assertEquals(src.argb.toList(), tiff2rgba(file).argb.toList(), "$name: tiff2rgba")
                 if (!tiled) assertEquals(0, run(Tools.require("tiffcmp").path, plain.path, file.path).first, "$name: tiffcmp")
-                assertArgb("$name: ImageIO", src, imageIo(data))
+                if (compression !in extensions) assertArgb("$name: ImageIO", src, imageIo(data))
             }
         }
     }
@@ -227,6 +232,7 @@ class TiffEncodeOptionsOracleTest {
                     val plain = temp(".tif").apply { writeBytes(if (wide) ImageKodec.encodeTiffCmyk(w, h, ink16, none) else ImageKodec.encodeTiffCmyk(w, h, ink, none)) }
                     assertEquals(0, run(Tools.require("tiffcmp").path, plain.path, file.path).first, "$name: tiffcmp")
                 }
+                if (compression in extensions) continue
                 // ImageIO keeps the ink as it is stored. It refuses the predictor on 16-bit samples, so it reads them without.
                 val raster = imageIo(if (wide) ImageKodec.encodeTiffCmyk(w, h, ink16, unpredicted(options)) else data).raster
                 for (i in 0 until w * h) for (c in 0 until 4) {
@@ -246,6 +252,7 @@ class TiffEncodeOptionsOracleTest {
                     val plain = temp(".tif").apply { writeBytes(ImageKodec.encodeTiff16(src, TiffEncodeOptions(TiffCompression.None))) }
                     assertEquals(0, run(Tools.require("tiffcmp").path, plain.path, file.path).first, "$name: tiffcmp")
                 }
+                if (compression in extensions) continue
                 val raster = imageIo(ImageKodec.encodeTiff16(src, unpredicted(options))).raster
                 for (i in 0 until w * h) for (c in 0 until channels) {
                     assertEquals(src.samples[i * channels + c].toInt() and 0xFFFF, raster.getSample(i % w, i / w, c), "$name: ImageIO's pixel $i sample $c")

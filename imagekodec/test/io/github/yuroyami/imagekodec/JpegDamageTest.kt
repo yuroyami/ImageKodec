@@ -180,5 +180,13 @@ class JpegDamageTest {
         val distances = cuts.flatMap { listOf(it, it + 3, it + 8) }.map { distance(ImageKodec.decode(whole.copyOf(it)), picture) }
         for (d in distances) assertTrue(d < 12, "$distances")
         assertTrue(distances.last() < distances.first(), "$distances")
+        // Behind the frame header after the EXP, and behind the segment that follows it.
+        for (cut in cuts) {
+            var at = cut + 5
+            repeat(2) {
+                at += 2 + (whole[at + 2].toInt() and 0xFF) * 256 + (whole[at + 3].toInt() and 0xFF)
+                assertTrue(distance(ImageKodec.decode(whole.copyOf(at)), picture) < 12, "cut at $at")
+            }
+        }
     }
 }

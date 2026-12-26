@@ -241,12 +241,16 @@ val bmp4 = ImageKodec.encodeBmp(icon, BmpEncodeOptions { bitsPerPixel = 4; rle =
 
 - TIFF compressions: none (1), PackBits (32773), LZW (5), Deflate (8, the default), CCITT Group 4
   (4) and Group 3 one-dimensional with EOLs (3) for a bi-level page, and JPEG (7) as Technical Note
-  2 defines it. `predictor` adds the horizontal differencing predictor to LZW and Deflate on samples
-  of 8 or 16 bits.
-- `effort` sets how hard Deflate works, from 1 to 3 (#319). The default, 2, writes the same bytes as the
+  2 defines it. Zstandard (50000) and LZMA (34925) are extensions of libtiff (#338). libtiff and the programs that
+  use it read them, and other readers may refuse them. They gain on large strips and tiles, so without `rowsPerStrip`
+  their strips are about 256 KiB. `predictor` adds the horizontal differencing predictor to LZW, Deflate, Zstandard and
+  LZMA on samples of 8 or 16 bits.
+- `effort` sets how hard Deflate, Zstandard and LZMA work, from 1 to 3 (#319). The following numbers are for Deflate. The default, 2, writes the same bytes as the
   calls without options. On photo-like and flat pictures of the tests, 1 is up to three times as fast and
-  2 to 20 percent larger, and 3, which compresses each strip four ways and keeps the smallest, is three
-  to six times slower and 2 to 16 percent smaller.
+  2 to 20 percent larger, and 3, which compresses each strip three ways and keeps the smallest, is about six
+  times slower and 2 to 23 percent smaller. On the photo-like scenes of the tests, Zstandard is 14 to 17 percent smaller than Deflate at the default
+  effort, and LZMA 24 percent. LZMA takes about five times as long to write. Zstandard at 3 is 9 percent smaller than at 2, and LZMA gains
+  almost nothing from 3.
 - JPEG writes the quantization and Huffman tables once, in JPEGTables, and each strip or tile as an
   abbreviated stream of the core's baseline encoder, at `quality` as `encodeJpeg` reads it. Colour is
   YCbCr (photometric 6), 4:2:0 at quality 90 and below and 4:4:4 above; a gray page is one gray
@@ -326,7 +330,7 @@ val jb2File = ImageKodec.encodeJbig2(page, Jbig2EncodeOptions { standalone = tru
 
 ## PNG colour types, bit depths and interlace
 
-`encodePng(bitmap)` writes 8-bit RGB, or RGBA when a pixel has alpha, and keeps writing it byte for byte as before. The overloads that take a `PngEncodeOptions` write every colour type and bit depth of PNG, Third Edition (#182):
+`encodePng(bitmap)` writes 8-bit RGB, or RGBA when a pixel has alpha, and always writes those two types. The overloads that take a `PngEncodeOptions` write every colour type and bit depth of PNG, Third Edition (#182):
 
 ```kotlin
 val small = ImageKodec.encodePng(bitmap, PngEncodeOptions())                       // Auto
@@ -343,31 +347,31 @@ val apng = ImageKodec.encodePng(animation, PngEncodeOptions { effort = 3 })
 - `effort` runs from 1 to 3 and sets the search for the smallest file; the output is the same on every platform at every effort:
   - 1 takes the type of fewest bytes before compression, filters by the rule of PNG, Third Edition, 12.8 (no filter for a palette or samples under 8 bits, one chosen a row otherwise), and compresses with a short match search. It is two to four times as fast as 2, and 5 to 10 percent larger on the photographs.
   - 2, the default, also tries the best type without a palette, and compresses each type with row filters and without, and with Huffman coding alone, keeping the smallest. It is never larger than `encodePng(bitmap)`.
-  - 3 tries every type, both palette orders (by frequency and by luminance), six filter choices and three match searches, then compresses the best three again with a long lazy search. It is 7 to 24 times slower than 2.
+  - 3 tries every type, both palette orders (by frequency and by luminance) and six filter choices with a short match search and with Huffman coding alone. Then it compresses the best four again with a search for a near-optimal result. It is 8 to 10 times slower than 2 on a photograph, and more on a small picture of few colours. It is never larger.
 - An animation takes one colour type for every frame, chosen by Auto's rule over all of them. Gray and palette frames take 8 bits unless `bitDepth` asks for fewer, as ffmpeg 6 reads the frames after the first wrong at fewer. Frames drawn over the canvas need an alpha channel or a palette.
 
-On the photo-like scenes of the tests, and on some pictures of few colours, the sizes are as follows. "Today" is `encodePng(bitmap)`; optipng 0.7.8 ran with `-o2` on that file. Times are from the JVM on one core of the test machine.
+On the photo-like scenes of the tests, and on some pictures of few colours, the sizes in bytes are as follows. "No options" is `encodePng(bitmap)`.
 
-| Picture | Colours | Today | Auto, effort 1 | Auto, effort 2 | Auto, effort 3 | optipng -o2 | Type at effort 2 | ms: today, 1, 2, 3 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| landscape | >256 | 190864 | 204044 | 190864 | 174318 | 184451 | RGB 8 | 84, 93, 157, 1522 |
-| portrait | >256 | 174100 | 191505 | 174100 | 165428 | 164011 | RGB 8 | 176, 63, 158, 2228 |
-| foliage | >256 | 188940 | 199166 | 188940 | 180498 | 180755 | RGB 8 | 73, 34, 113, 960 |
-| city | >256 | 121505 | 131683 | 121505 | 117851 | 116346 | RGB 8 | 84, 26, 116, 1218 |
-| night | >256 | 208859 | 224422 | 208859 | 201365 | 206289 | RGB 8 | 61, 33, 114, 1034 |
-| bokeh | >256 | 92183 | 97074 | 92183 | 85130 | 84959 | RGB 8 | 51, 21, 90, 871 |
-| landscape 6 levels | 9 | 30161 | 18465 | 17442 | 16860 | 16972 | palette 4 | 33, 6, 123, 1368 |
-| portrait 6 levels | 11 | 24793 | 18145 | 16683 | 15520 | 15538 | palette 4 | 50, 8, 93, 1074 |
-| foliage 6 levels | 7 | 29062 | 19473 | 17115 | 16636 | 17073 | palette 4 | 65, 14, 96, 930 |
-| landscape gray | 98 | 122350 | 98370 | 83343 | 83343 | 83551 | gray 8 | 59, 35, 49, 1049 |
-| portrait gray | 125 | 111672 | 88952 | 73168 | 73063 | 73313 | gray 8 | 97, 19, 67, 1597 |
-| chart | 10 | 1630 | 680 | 519 | 440 | 479 | palette 4 | 13, 10, 39, 284 |
-| text | 2 | 4157 | 954 | 925 | 893 | 925 | gray 1 | 10, 2, 3, 46 |
-| icon | 249 | 1304 | 1764 | 1304 | 1184 | 1304 | RGBA 8 | 7, 2, 11, 137 |
-| ramp 200 | 200 | 740 | 1493 | 740 | 739 | 740 | RGB 8 | 5, 6, 46, 339 |
-| total | | 1302320 | | 1187690 | 1133268 | 1146706 | | |
+| Picture | Colours | No options | Auto, effort 1 | Auto, effort 2 | Auto, effort 3 | Type at effort 2 |
+| --- | --- | --- | --- | --- | --- | --- |
+| landscape | >256 | 193045 | 202341 | 193045 | 162218 | RGB 8 |
+| portrait | >256 | 175703 | 190297 | 175703 | 148898 | RGB 8 |
+| foliage | >256 | 187411 | 196568 | 187411 | 174707 | RGB 8 |
+| city | >256 | 131986 | 130000 | 126880 | 109593 | RGB 8 |
+| night | >256 | 212816 | 220451 | 212816 | 188243 | RGB 8 |
+| bokeh | >256 | 90536 | 96704 | 90536 | 81983 | RGB 8 |
+| landscape 6 levels | 9 | 30015 | 18917 | 17342 | 14425 | palette 4 |
+| portrait 6 levels | 11 | 24653 | 18624 | 16237 | 14213 | palette 4 |
+| foliage 6 levels | 7 | 28656 | 20040 | 17195 | 16000 | palette 4 |
+| landscape gray | 98 | 136242 | 97762 | 83544 | 83512 | gray 8 |
+| portrait gray | 125 | 122085 | 88358 | 73304 | 73145 | gray 8 |
+| chart | 10 | 1631 | 963 | 528 | 438 | palette 4 |
+| text | 2 | 4116 | 1075 | 908 | 892 | gray 1 |
+| icon | 249 | 1312 | 1851 | 1289 | 1095 | RGBA 8 |
+| ramp 200 | 200 | 739 | 1763 | 739 | 739 | RGB 8 |
+| total |  | 1340946 |  | 1197477 | 1070101 |  |
 
-At effort 2 the six photographs come out byte for byte as today, since RGB with the same filters and search is still the smallest choice; the pictures that a palette or gray holds are 32 to 78 percent smaller, and the icon and the ramp, whose palettes cost more than they save, stay RGBA and RGB. Effort 3 is 3 to 9 percent smaller than effort 2 on the photographs, and 1.2 percent smaller than optipng -o2 over the whole set.
+At effort 2 a photograph keeps its size or gets smaller, and the pictures that a palette or gray holds are 34 to 78 percent smaller. The icon and the ramp, whose palettes cost more than they save, stay RGBA and RGB. Effort 3 is 7 to 16 percent smaller than effort 2 on the photographs.
 
 ## Keeping a photo's metadata
 
@@ -394,7 +398,7 @@ val bmp = ImageKodec.encodeBmp(upright, BmpEncodeOptions(), kept)    // ICC only
 | WebP | `EXIF` | `XMP ` | `ICCP` |
 | HEIC, AVIF | `Exif` item | `mime` item | `colr` `prof` |
 | JPEG 2000 (JP2) | UUID box `JpgTiffExif->JP2` | XMP UUID box | colour specification, when gray or RGB |
-| JPEG XL | `Exif` box | `xml ` box | the codestream |
+| JPEG XL | `Exif` box, or in a `brob` box | `xml ` box, or in a `brob` box | the codestream |
 | TIFF | directories of the first page, rebuilt | tag 700 | tag 34675, every page |
 | JPEG XR | directories of the file, rebuilt | tag 0x02BC | tag 0x8773 |
 | GIF | none | `XMP DataXMP` extension | `ICCRGBG1` `012` extension |
@@ -405,7 +409,7 @@ val bmp = ImageKodec.encodeBmp(upright, BmpEncodeOptions(), kept)    // ICC only
 - `readMetadata` gives a TIFF or JPEG XR file an EXIF block only when the file points to an EXIF or GPS directory; the tags of a plain scan are not EXIF.
 - An encoder writes an ICC profile only when it is of the colour space the file is in (#283). `decode` gives RGB pixels, so the CMYK profile of a print photo is left out of every format but a CMYK TIFF or JPEG XR. A gray profile stays with a gray picture, which JPEG and PNG then write as gray samples, and is left out of a picture with colour and of WebP, GIF and BMP, which have no gray samples. An RGB profile stays with a gray picture, which every format then holds in colour, since the profile describes three channels; only a bi-level TIFF page and a JPEG of `JpegGrayscale.Always` go without it. TIFF, JPEG 2000, JPEG XL and PNG with options refuse a gray profile on a picture with colour.
 - JPEG writes an EXIF block or an XMP packet only when it fits one segment, about 64 KB. A profile of any size up to 255 segments goes in.
-- JPEG XL reads `Exif` and `xml ` boxes also when a `brob` box holds them compressed with Brotli, as `exiftool -api Compress=1` and libjxl write them. ArchiveKodec decompresses them.
+- JPEG XL reads `Exif` and `xml ` boxes also when a `brob` box holds them compressed with Brotli, as `exiftool -api Compress=1` and libjxl write them. `encodeJxl` writes such a box where it is smaller than the plain one and the metadata is under 8 MB (#342). `JxlEncodeOptions { compressMetadata = false }` writes plain boxes, for a reader that knows no `brob`.
 - GIF and BMP have no place for EXIF, and BMP none for XMP: those blocks are left out. A GIF's pixels and a BMP's pixels are those the calls without metadata write, and with empty metadata the bytes are the same.
 - HEIC and AVIF set the EXIF orientation to the orientation the options write as `irot` and `imir`, and JPEG XR writes it as its Transformation tag. JPEG XL writes the EXIF orientation into the image header, which is what its readers go by; `JxlEncodeOptions.orientation` gives another, and the EXIF tag then takes it too (#214).
 - `upright()` sets the EXIF orientation to 1. Keep the original orientation only when you write the pixels as they were stored.

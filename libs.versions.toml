@@ -14,6 +14,7 @@ coroutines = "1.12.0-rc01"
 
 [libraries] ######################################################################################
 # imagekodec: DEFLATE, zlib and CRC-32 (flate), LZW and PackBits (document), and one module for each other codec.
+archivekodec-accel-node = { module = "io.github.yuroyami:archivekodec-accel-node", version.ref = "archivekodec" }
 archivekodec-brotli = { module = "io.github.yuroyami:archivekodec-brotli", version.ref = "archivekodec" }
 archivekodec-document = { module = "io.github.yuroyami:archivekodec-document", version.ref = "archivekodec" }
 archivekodec-flate = { module = "io.github.yuroyami:archivekodec-flate", version.ref = "archivekodec" }

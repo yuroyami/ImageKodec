@@ -171,6 +171,7 @@ class CancellationTest {
         stops("decodeReduced") { ImageKodec.decodeReduced(jpeg, 2, cancellationCheck = it) }
         stops("decodeScaled") { ImageKodec.decodeScaled(jpeg, 100, 100, cancellationCheck = it) }
         stops("decodeDownscaledTo") { ImageKodec.decodeDownscaledTo(png, 100, 100, cancellationCheck = it) }
+        for (file in listOf(jpeg, png)) stops("decodeRegion") { ImageKodec.decodeRegion(file, 1, 2, 100, 100, cancellationCheck = it) }
         stops("decodeJpegComponents") { ImageKodec.decodeJpegComponents(jpeg, cancellationCheck = it) }
         stops("srgb") { ImageKodec.decode(jpeg, colorTarget = ColorTarget.Srgb(), cancellationCheck = it) }
     }
@@ -281,6 +282,7 @@ internal fun decodeEntryPoints(width: Int, height: Int): List<Pair<String, (data
     "decodeReduced" to { d, c -> ImageKodec.decodeReduced(d, 2, cancellationCheck = c) },
     "decodeScaled" to { d, c -> ImageKodec.decodeScaled(d, width, height, cancellationCheck = c) },
     "decodeDownscaledTo" to { d, c -> ImageKodec.decodeDownscaledTo(d, width, height, cancellationCheck = c) },
+    "decodeRegion" to { d, c -> ImageKodec.decodeRegion(d, 0, 0, width, height, cancellationCheck = c) },
     "decodeAnimation" to { d, c -> ImageKodec.decodeAnimation(d, cancellationCheck = c) },
     "decodeAnimationDownscaledTo" to { d, c -> ImageKodec.decodeAnimationDownscaledTo(d, width, height, cancellationCheck = c) },
     "decodeAnimationFrames" to { d, c -> ImageKodec.decodeAnimationFrames(d, cancellationCheck = c) {} },

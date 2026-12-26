@@ -58,7 +58,7 @@ internal object TiffOldJpeg {
      * shape, they come back upsampled and [subH] and [subV] are 1, as libtiff then has
      * libjpeg upsample.
      */
-    class Image(val subH: Int, val subV: Int, val planes: JpegDecoder.Planes?, val upsampled: JpegComponents?)
+    class Image(val subH: Int, val subV: Int, val planes: JpegDecoder.Planes?, val upsampled: JpegComponents?, val cutShort: Boolean)
 
     private class Segment(val start: Int, val end: Int, val strile: Boolean)
 
@@ -332,11 +332,12 @@ internal object TiffOldJpeg {
         val stream = out.toByteArray()
         return try {
             if (upsample) {
-                val c = JpegDecoder.decodeComponents(stream).components
-                Image(1, 1, null, if (across > 1) sideBySide(c, across, down, s.strileWidth, s.strileLength) else c)
+                val decoded = JpegDecoder.decodeComponents(stream)
+                val c = decoded.components
+                Image(1, 1, null, if (across > 1) sideBySide(c, across, down, s.strileWidth, s.strileLength) else c, decoded.cutShort)
             } else {
                 val planes = JpegDecoder.decodePlanes(stream)
-                Image(subH, subV, if (across > 1) sideBySide(planes, across, down, s.strileWidth, s.strileLength) else planes, null)
+                Image(subH, subV, if (across > 1) sideBySide(planes, across, down, s.strileWidth, s.strileLength) else planes, null, planes.cutShort)
             }
         } catch (e: UnsupportedImageException) {
             throw UnsupportedImageException("TIFF: old-style JPEG: ${e.message}", e)
@@ -382,7 +383,7 @@ internal object TiffOldJpeg {
             }
             JpegDecoder.Plane(out, stride, stride, down * l, p.h, p.v)
         }
-        return JpegDecoder.Planes(across * tileWidth, down * tileLength, planes.hMax, planes.vMax, moved)
+        return JpegDecoder.Planes(across * tileWidth, down * tileLength, planes.hMax, planes.vMax, moved, planes.cutShort)
     }
 
     /** [sideBySide] for components upsampled to full size and interleaved. */

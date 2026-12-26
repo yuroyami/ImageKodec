@@ -5,15 +5,20 @@ ImageKodec does not do, and the bounds it puts on hostile input.
 
 ## Input and output
 
-- Every entry point takes a complete `ByteArray`. There is no streaming or partial-decode API.
-  `decodeScaled`, `decodeDownscaledTo` and `decodeReduced` shrink a JPEG, JPEG 2000 or JPEG XR image
-  inside the decoder, and `scaled` works after a full-size decode. `decodeScaled` and
+- Every entry point takes a complete `ByteArray`. A file cannot be fed in pieces.
+- `decodeScaled`, `decodeDownscaledTo` and `decodeReduced` shrink a JPEG, JPEG 2000 or JPEG XR image
+  inside the decoder, and `scaled` works after a full-size decode. The three also shrink a PNG or a TIFF a few
+  rows at a time as it decodes, so the full-size picture is never in memory. Every row still decodes, so this
+  saves memory and not much time. An interlaced PNG, a picture whose CMYK profile converts, an old-style JPEG in a
+  TIFF, and a TIFF strip or tile that is itself large and holds JPEG or CCITT data still decode whole. `decodeScaled` and
   `decodeDownscaledTo` also reduce a HEIC or AVIF `grid` while it decodes. The decoder converts and
   scales one row of tiles at a time, so memory holds two rows of tiles and the output, not the
   picture, and the pixels equal those of `decode` then `scaled`. The tiles still decode at full size,
   so this saves memory, not time. An alpha image that is one coded item, not a grid, decodes whole
   beside the rows. A grid whose alpha is neither one coded item nor a grid of the same layout, and
   any other HEIF image, decodes in full first (#151).
+- `decodeRegion` keeps only the region in memory for a PNG or a TIFF. It stops below the region, and a TIFF skips the strips
+  and tiles outside it, which also saves time. Any other format decodes in full and is then cropped.
 - `KiteBitmap` holds 8 bits a channel, so `decode` narrows a deeper sample: AVIF and HEIC round it to
   the nearest 8-bit level, and a 16-bit sample of another format keeps only its high byte. `decode16` keeps the whole sample for PNG, TIFF, JPEG 2000, JPEG XL, JPEG XR and 12-bit or
   lossless JPEG, a TIFF sample of another depth or a floating-point one at 16 bits, and it converts
@@ -26,8 +31,7 @@ ImageKodec does not do, and the bounds it puts on hostile input.
   with `IllegalArgumentException`; T.4 pages are 1728 to 4864 wide. `encodeJbig2` writes one generic
   region a page, with no symbol coding.
 - The PNG encoder writes a palette only for 256 colours or fewer, and APNG at 8 bits a sample at
-  most. Its rows must fit one array: a file whose filtered rows pass 2 GB, such as a
-  16-bit RGBA picture of more than 268 million pixels, throws `IllegalArgumentException`.
+  most. A file that would pass 2 GB throws `IllegalArgumentException`.
 - The JPEG encoder writes baseline, progressive, arithmetic, 12-bit and lossless files (2 to 16
   bits), but no hierarchical, CMYK or alpha file. It keeps every coefficient of an image in memory,
   two bytes each, so a 4:2:0 encode takes about three bytes a pixel besides the bitmap.

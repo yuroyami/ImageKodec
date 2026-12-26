@@ -34,6 +34,20 @@ public enum class TiffCompression {
      * tile is an abbreviated JPEG stream. Colour is stored as YCbCr (photometric 6). Lossy.
      */
     Jpeg,
+
+    /**
+     * Compression 50000: Zstandard, as libtiff writes it (#338). For large strips or tiles: close to Deflate in
+     * size at the lower efforts and well under it at `effort` 3, and quick to decode. It is an extension of
+     * libtiff and not part of TIFF 6.0, so a reader without libtiff may refuse the file.
+     */
+    Zstd,
+
+    /**
+     * Compression 34925: LZMA2 in an xz stream, as libtiff writes it (#338). Often the smallest file, and
+     * the slowest to encode and decode. It is an extension of libtiff and not part of TIFF 6.0, so a
+     * reader without libtiff may refuse the file.
+     */
+    Lzma,
 }
 
 /** The kind of samples [ImageKodec.encodeTiff] writes (TIFF 6.0 PhotometricInterpretation, tag 262). */
@@ -84,25 +98,26 @@ public enum class TiffPhotometric {
  * @property compression how each strip or tile is compressed.
  * @property photometric the kind of samples written.
  * @property predictor difference each sample from the one to its left first (TIFF Predictor 2),
- *   which makes LZW and Deflate smaller on photographs. Used with [TiffCompression.Lzw] and
- *   [TiffCompression.Deflate] on samples of 8 or 16 bits, and never on palette indices; ignored
- *   otherwise.
+ *   which makes the file smaller on photographs. Used with [TiffCompression.Lzw], [TiffCompression.Deflate],
+ *   [TiffCompression.Zstd] and [TiffCompression.Lzma] on samples of 8 or 16 bits, and never on palette
+ *   indices; ignored otherwise.
  * @property quality 0 to 100, higher is better: the JPEG quality, as [ImageKodec.encodeJpeg] reads
  *   it (0 is read as 1). From 91 up the chroma is kept whole (YCbCr 4:4:4), below it is halved
  *   both ways (4:2:0). Used by [TiffCompression.Jpeg] only.
  * @property rowsPerStrip the rows in each strip, or 0 for strips of about 8 KiB of samples, as the
- *   calls without options write. A JPEG strip that is not the last must hold a whole number of
+ *   calls without options write, or of about 256 KiB for [TiffCompression.Zstd] and [TiffCompression.Lzma],
+ *   which gain little on short ones. A JPEG strip that is not the last must hold a whole number of
  *   rows of blocks: a multiple of 16 rows at 4:2:0 and of 8 at 4:4:4.
  * @property tileWidth the width of each tile, a positive multiple of 16, or 0 to write strips.
  * @property tileLength the height of each tile, a positive multiple of 16, or 0 to write strips.
  *   The tiles at the right and bottom edges are written whole, padded with zero samples (or, under
  *   JPEG, with the edge pixels).
- * @property effort how hard [TiffCompression.Deflate] works for a small file, from 1 (fast) to 3
- *   (thorough), default 2. At 1 each strip or tile is compressed with a short match search: up to
+ * @property effort how hard [TiffCompression.Deflate], [TiffCompression.Zstd] and [TiffCompression.Lzma] work for a
+ *   small file, from 1 (fast) to 3 (thorough), default 2. Zstandard takes level 3, 9 or 19 and LZMA preset 1, 6 or
+ *   the extreme 9. With Deflate, at 1 each strip or tile is compressed with a short match search: up to
  *   three times as fast as 2, and 2 to 20 percent larger. At 2 it takes the usual search. At 3 it is
- *   compressed four ways, with the usual search, with a long one, with a long one that leaves short
- *   matches out, and with Huffman coding alone, and the smallest is kept: three to six times slower
- *   than 2, 2 to 16 percent smaller, and never larger. These figures are from the photo-like and flat
+ *   compressed three ways, with the usual search, with one for a near-optimal result, and with Huffman coding
+ *   alone, and the smallest is kept: about six times slower than 2, 2 to 23 percent smaller, and never larger. These figures are from the photo-like and flat
  *   pictures of the tests, and other pictures can lie outside them. Every effort is lossless, and gives
  *   the same bytes on every platform. The other compressions ignore it.
  */
