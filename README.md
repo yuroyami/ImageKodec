@@ -1,4 +1,9 @@
-# ImageKodec
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="art/readme/hero-dark.svg">
+    <img src="art/readme/hero-light.svg" width="100%" alt="ImageKodec, image codecs in pure Kotlin for Kotlin Multiplatform. PNG, JPEG, GIF, BMP, TIFF, WebP, JPEG 2000, AVIF, JPEG XL and JPEG XR. Targets: Android, iOS, macOS, JVM, Linux, Windows, JS and Wasm. The Gradle line is implementation(&quot;io.github.yuroyami:imagekodec:0.7.0&quot;).">
+  </picture>
+</p>
 
 Image codecs written in Kotlin for Kotlin Multiplatform: decode and encode PNG, JPEG, GIF,
 BMP, TIFF, WebP, JPEG 2000, AVIF, JPEG XL and JPEG XR, with the same code on every target,
