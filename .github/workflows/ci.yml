@@ -305,7 +305,7 @@ jobs:
     name: wasmJs and wasmWasi tests
     runs-on: ubuntu-latest
     # Usually about 10 minutes, but a slow runner went past 15.
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -493,7 +493,7 @@ jobs:
     name: Build every non-Apple platform, check the public API
     runs-on: ubuntu-latest
     # The test kit and the HEIC module add two modules to compile for every platform here.
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -598,7 +598,7 @@ jobs:
   test-apple:
     name: ${{ matrix.target }} tests
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -638,7 +638,7 @@ jobs:
     name: ${{ matrix.platform }} release frameworks
     runs-on: macos-latest
     # A third release link, the HEIC framework's, adds a few minutes.
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

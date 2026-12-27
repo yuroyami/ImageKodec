@@ -32,8 +32,9 @@ reviewable in the diff.
 - A TIFF decodes a strip, or a part of a long strip, at a time (#333).
 - A PNG with more than 64 KiB of rows inflates with the zlib of the platform on the JVM, on Android, on Apple platforms
   and on Node.js. A TIFF does so for strips and tiles of more than 64 KiB, but not on Node.js. In the tests it unpacked
-  rows 1.5 to 5 times faster on the JVM, 6 to 14 times on macOS and 1.4 to 27 times on Node.js. Android was not
-  measured. The pixels and the errors are the same as before (#343).
+  rows 1.5 to 5 times faster on the JVM, 6 to 14 times on macOS and 1.4 to 27 times on Node.js. For 64 KiB and more it
+  was 4 to 8 times faster on an Android emulator and 4 to 7 times on an iOS simulator. The pixels and the errors are
+  the same as before (#343).
 - PNG `effort` 3 writes files that are 5 percent smaller on the pictures of the tests (#336).
 - TIFF `effort` 3 writes Deflate strips that are 4 to 6 percent smaller (#337).
 - The bytes of a PNG can differ from those of 0.6.1. The pixels are the same.
