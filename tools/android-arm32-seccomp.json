@@ -1,0 +1,11 @@
+{
+  "defaultAction": "SCMP_ACT_ALLOW",
+  "syscalls": [
+    {
+      "comment": "Android's 32-bit C library calls personality() before main and aborts when it fails. Docker's own profile refuses the call as QEMU passes it on, and a kernel without 32-bit support refuses it too. Error 0 answers it with success.",
+      "names": ["personality"],
+      "action": "SCMP_ACT_ERRNO",
+      "errnoRet": 0
+    }
+  ]
+}

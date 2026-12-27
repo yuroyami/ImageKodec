@@ -49,6 +49,7 @@ jobs:
         run: >
           tar -I 'zstd -T0' -cf android-tests.tar.zst
           build/tasks/*_linkAndroidNative*TestRelease/*.kexe build/tasks/libandroid tools/run-shards.sh
+          tools/run-test-share.sh tools/android-arm32-seccomp.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -64,7 +65,8 @@ jobs:
     name: androidNative${{ matrix.target }} tests
     needs: link-android-native
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    # The emulated Arm32 tests take 40 minutes on a fast machine, the others at most 20.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -78,14 +80,27 @@ jobs:
           - target: Arm64
             runner: ubuntu-24.04-arm
             image: termux/termux-docker@sha256:79a8f193dbe58ff951313341e5951588183b3a48debc082395939fdf415f2f32
-          # No runner has a 32-bit Arm processor, so QEMU emulates one. The fuzz suite and a test
-          # with two seconds for its work would pass their deadlines there; AndroidNativeX86 runs them
-          # with the same 32-bit words.
+          # No runner has a 32-bit Arm processor, so QEMU emulates one. The fuzz suite and the tests with a
+          # limit in seconds would pass their deadlines there, so `without` names them; AndroidNativeX86
+          # runs them with the same 32-bit words. The other tests are split over four processes, each once.
           - target: Arm32
             runner: ubuntu-latest
             image: termux/termux-docker@sha256:6bfeab1b2220579050fcca7e5b0d16c94fb87e6648b91228d3938376eebe586f
             platform: --platform linux/arm/v7
-            arguments: --ktest_filter=*-*Fuzz*:*.aMegabyteOfEmptyFixedBlocksInflatesQuickly
+            security: --security-opt seccomp=tools/android-arm32-seccomp.json
+            without: "*Fuzz*:\
+              *.aMegabyteOfEmptyFixedBlocksInflatesQuickly:\
+              *.aWideNestOfOneItemProbesQuickly:\
+              *.aDeepNestDecodesItsOneItemOnce:\
+              *.longReferenceListsAreReadOnce:\
+              *.manyReferencesOfAnotherKindDoNotSlowEachLookup:\
+              *.anOverlayConvertsOnlyWhatItsCanvasShows:\
+              *.paddingAfterAHeaderIsNotRead:\
+              *.onlyThumbnailsThatMayBeShownArePlanned:\
+              *.aGridThatCoversItsRegionManyTimesOverIsRefusedAtOnce:\
+              *.malformedTileGeometryIsRefusedBeforeProcessing:\
+              *.megabytesOfHostileXmpTakeOnePass:\
+              *.imagesThatOverlapAreNotReadAgainAndAgain"
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -104,18 +119,20 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
           PLATFORM: ${{ matrix.platform }}
-          ARGUMENTS: ${{ matrix.arguments }}
+          SECURITY: ${{ matrix.security }}
+          WITHOUT: ${{ matrix.without }}
         run: |
           tar -I zstd -xf android-tests.tar.zst
-          set -f # ARGUMENTS holds a pattern for the program, not for the shell.
           docker pull --quiet $PLATFORM "$IMAGE"
           run() {
-            tools/run-shards.sh "$1" docker run --rm --user 1000 --env IMAGEKODEC_FUZZ_SHARD \
+            share=()
+            if [ -n "$WITHOUT" ]; then share=(tools/run-test-share.sh "$WITHOUT"); fi
+            tools/run-shards.sh "$1" "${share[@]}" docker run --rm --user 1000 --env IMAGEKODEC_FUZZ_SHARD \
               --env LD_LIBRARY_PATH=/tests/libandroid/${{ matrix.target }} \
-              --volume "$PWD/build/tasks:/tests:ro" --entrypoint "/tests/$2" $PLATFORM "$IMAGE" $ARGUMENTS
+              --volume "$PWD/build/tasks:/tests:ro" --entrypoint "/tests/$2" $PLATFORM $SECURITY "$IMAGE"
           }
           run 4 _imagekodec_linkAndroidNative${{ matrix.target }}TestRelease/imagekodec_test.kexe
-          run 1 _imagekodec-heic_linkAndroidNative${{ matrix.target }}TestRelease/imagekodec-heic_test.kexe
+          run ${{ matrix.without && 4 || 1 }} _imagekodec-heic_linkAndroidNative${{ matrix.target }}TestRelease/imagekodec-heic_test.kexe
 
   # One Mac for everything that needs one, one program after the other.
   test-apple:
