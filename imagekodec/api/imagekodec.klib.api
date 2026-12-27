@@ -1073,12 +1073,12 @@ final class io.github.yuroyami.imagekodec/JpxComponents { // io.github.yuroyami.
 }
 
 final class io.github.yuroyami.imagekodec/JxlEncodeOptions { // io.github.yuroyami.imagekodec/JxlEncodeOptions|null[0]
-    final val compressMetadata // io.github.yuroyami.imagekodec/JxlEncodeOptions.compressMetadata|{}compressMetadata[0]
-        final fun <get-compressMetadata>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JxlEncodeOptions.compressMetadata.<get-compressMetadata>|<get-compressMetadata>(){}[0]
     constructor <init>() // io.github.yuroyami.imagekodec/JxlEncodeOptions.<init>|<init>(){}[0]
     constructor <init>(kotlin/Function1<io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder, kotlin/Unit>) // io.github.yuroyami.imagekodec/JxlEncodeOptions.<init>|<init>(kotlin.Function1<io.github.yuroyami.imagekodec.JxlEncodeOptions.Builder,kotlin.Unit>){}[0]
     constructor <init>(kotlin/Int = ..., kotlin/Double? = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ...) // io.github.yuroyami.imagekodec/JxlEncodeOptions.<init>|<init>(kotlin.Int;kotlin.Double?;kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
 
+    final val compressMetadata // io.github.yuroyami.imagekodec/JxlEncodeOptions.compressMetadata|{}compressMetadata[0]
+        final fun <get-compressMetadata>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JxlEncodeOptions.compressMetadata.<get-compressMetadata>|<get-compressMetadata>(){}[0]
     final val container // io.github.yuroyami.imagekodec/JxlEncodeOptions.container|{}container[0]
         final fun <get-container>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JxlEncodeOptions.container.<get-container>|<get-container>(){}[0]
     final val distance // io.github.yuroyami.imagekodec/JxlEncodeOptions.distance|{}distance[0]
@@ -1097,11 +1097,11 @@ final class io.github.yuroyami.imagekodec/JxlEncodeOptions { // io.github.yuroya
     final fun toString(): kotlin/String // io.github.yuroyami.imagekodec/JxlEncodeOptions.toString|toString(){}[0]
 
     final class Builder { // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder|null[0]
+        constructor <init>() // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.<init>|<init>(){}[0]
+
         final var compressMetadata // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.compressMetadata|{}compressMetadata[0]
             final fun <get-compressMetadata>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.compressMetadata.<get-compressMetadata>|<get-compressMetadata>(){}[0]
             final fun <set-compressMetadata>(kotlin/Boolean) // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.compressMetadata.<set-compressMetadata>|<set-compressMetadata>(kotlin.Boolean){}[0]
-        constructor <init>() // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.<init>|<init>(){}[0]
-
         final var container // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.container|{}container[0]
             final fun <get-container>(): kotlin/Boolean // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.container.<get-container>|<get-container>(){}[0]
             final fun <set-container>(kotlin/Boolean) // io.github.yuroyami.imagekodec/JxlEncodeOptions.Builder.container.<set-container>|<set-container>(kotlin.Boolean){}[0]
