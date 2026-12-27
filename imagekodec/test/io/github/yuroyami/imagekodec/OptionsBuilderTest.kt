@@ -99,10 +99,10 @@ class OptionsBuilderTest {
         assertEquals(9, TiffEncodeOptions { rowsPerStrip = 9 }.rowsPerStrip)
         assertEquals(9, TiffEncodeOptions(rowsPerStrip = 9).rowsPerStrip)
         val jxl = "JxlEncodeOptions(quality=7, distance=2.5, lossless=true, effort=3, container=true, orientation="
-        assertEquals(jxl + "null)", JxlEncodeOptions(7, 2.5, true, 3, true).toString())
+        assertEquals(jxl + "null, compressMetadata=true)", JxlEncodeOptions(7, 2.5, true, 3, true).toString())
         assertEquals(
-            jxl + "Rotate90)",
-            JxlEncodeOptions { quality = 7; distance = 2.5; lossless = true; effort = 3; container = true; orientation = Orientation.Rotate90 }.toString(),
+            jxl + "Rotate90, compressMetadata=false)",
+            JxlEncodeOptions { quality = 7; distance = 2.5; lossless = true; effort = 3; container = true; orientation = Orientation.Rotate90; compressMetadata = false }.toString(),
         )
     }
 
